@@ -2,10 +2,17 @@
   constructor() {
     this.projectiles = [];
     this.fireTimer = 0;
-    this.fireInterval = 0.45; // ampuu noin 2.2 kertaa sekunnissa
+    this.fireInterval = 2.2;  // ampuu selvästi harvemmin testauksen helpottamiseksi
     this.bulletSpeed = 28.0;  // solua / sekunti
     this.hitRadius = 1.1;     // osumaetäisyys soluina
-    this.maxRange = 45.0;     // poistuu, jos lentää liian kauas
+    this.maxRange = 11.0;     // lyhyempi kantama soluina
+    this.kills = 0;
+  }
+
+  reset() {
+    this.projectiles = [];
+    this.fireTimer = 0;
+    this.kills = 0;
   }
 
   findNearestEnemy(fromX, fromY, enemies) {
@@ -57,7 +64,7 @@
       b.y += stepY;
       b.traveled += Math.hypot(stepX, stepY);
 
-      // Poista ammus, jos se menee ruudun ulkopuolelle tai liian pitkälle
+      // Poista ammus, jos se menee ruudun ulkopuolelle tai kantama täyttyy
       if (
         b.x < 0 ||
         b.y < 0 ||
@@ -78,6 +85,7 @@
           enemy.hp -= 1;
           if (enemy.hp <= 0) {
             enemies.splice(j, 1);
+            this.kills += 1;
           }
           hit = true;
           break;

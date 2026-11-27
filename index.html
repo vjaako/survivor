@@ -15,16 +15,146 @@
       font-family: "JetBrains Mono", "Fira Code", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       touch-action: none;
       user-select: none;
+      -webkit-user-select: none;
     }
     canvas {
       display: block;
       width: 100vw;
       height: 100vh;
+      touch-action: none;
+    }
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: linear-gradient(to bottom, rgba(11, 14, 20, 0.92), rgba(11, 14, 20, 0.45), transparent);
+      pointer-events: none;
+      font-size: clamp(12px, 3.6vw, 15px);
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    .hud-pill {
+      background: rgba(22, 27, 34, 0.88);
+      border: 1px solid rgba(88, 166, 255, 0.28);
+      border-radius: 8px;
+      padding: 5px 9px;
+      white-space: nowrap;
+    }
+    .hud-hp {
+      color: #ff6b6b;
+      border-color: rgba(255, 107, 107, 0.4);
+    }
+    .hud-time {
+      color: #58a6ff;
+    }
+    .hud-kills {
+      color: #ffd43b;
+    }
+    #game-over {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(7, 9, 14, 0.82);
+      backdrop-filter: blur(2px);
+    }
+    #game-over.visible {
+      display: flex;
+    }
+    .go-card {
+      width: 100%;
+      max-width: 360px;
+      background: #121722;
+      border: 1px solid #2b3850;
+      border-radius: 14px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+    }
+    .go-title {
+      font-size: 24px;
+      color: #ff6b6b;
+      margin-bottom: 10px;
+    }
+    .go-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 14px 0 20px;
+    }
+    .go-stat {
+      background: #0b0e14;
+      border: 1px solid #1f293a;
+      border-radius: 10px;
+      padding: 10px;
+    }
+    .go-stat-label {
+      display: block;
+      font-size: 11px;
+      color: #8b949e;
+      margin-bottom: 4px;
+    }
+    .go-stat-val {
+      font-size: 17px;
+      font-weight: 700;
+      color: #e6edf3;
+    }
+    #restart-btn {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 16px;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0b0e14;
+      background: #58a6ff;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    #restart-btn:active {
+      transform: scale(0.98);
+      background: #79b8ff;
     }
   </style>
 </head>
 <body>
+  <header id="hud" aria-live="polite">
+    <span class="hud-pill hud-hp" id="hud-hp">HP 5/5</span>
+    <span class="hud-pill hud-time" id="hud-time">00:00</span>
+    <span class="hud-pill hud-kills" id="hud-kills">KO 0</span>
+  </header>
+
   <canvas id="screen"></canvas>
+
+  <section id="game-over" role="dialog" aria-modal="true" aria-labelledby="go-heading">
+    <div class="go-card">
+      <h1 class="go-title" id="go-heading">GAME OVER</h1>
+      <p style="color:#9da7b3; font-size:13px;">Parvi saavutti sinut. Kokeile heti uudelleen!</p>
+      <div class="go-stats">
+        <div class="go-stat">
+          <span class="go-stat-label">SELVIYTYMISAIKA</span>
+          <span class="go-stat-val" id="go-time">00:00</span>
+        </div>
+        <div class="go-stat">
+          <span class="go-stat-label">TUHOTUT VIHOLLISET</span>
+          <span class="go-stat-val" id="go-kills">0</span>
+        </div>
+      </div>
+      <button id="restart-btn" type="button">Aloita uudelleen</button>
+    </div>
+  </section>
+
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

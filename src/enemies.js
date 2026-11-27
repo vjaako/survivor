@@ -2,27 +2,35 @@
   constructor() {
     this.list = [];
     this.spawnTimer = 0;
-    this.spawnInterval = 1.2; // uusi vihollinen 1.2 sekunnin välein
+    this.spawnInterval = 0.65; // uusi vihollinen 0.65 sekunnin välein (tiheämpi spawn)
+  }
+
+  reset() {
+    this.list = [];
+    this.spawnTimer = 0;
   }
 
   spawnOnEdge(cols, rows) {
+    const maxX = Math.max(2, cols - 2);
+    const maxY = Math.max(2, rows - 2);
+
     // Valitaan satunnainen reuna: 0 = ylä, 1 = oikea, 2 = ala, 3 = vasen
     const edge = Math.floor(Math.random() * 4);
-    let x = 0;
-    let y = 0;
+    let x = 1;
+    let y = 1;
 
     if (edge === 0) {
-      x = Math.random() * (cols - 2) + 1;
+      x = Math.random() * (maxX - 1) + 1;
       y = 1;
     } else if (edge === 1) {
-      x = cols - 2;
-      y = Math.random() * (rows - 2) + 1;
+      x = maxX;
+      y = Math.random() * (maxY - 1) + 1;
     } else if (edge === 2) {
-      x = Math.random() * (cols - 2) + 1;
-      y = rows - 2;
+      x = Math.random() * (maxX - 1) + 1;
+      y = maxY;
     } else {
       x = 1;
-      y = Math.random() * (rows - 2) + 1;
+      y = Math.random() * (maxY - 1) + 1;
     }
 
     this.list.push({

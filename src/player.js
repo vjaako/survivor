@@ -1,5 +1,10 @@
 export class Player {
   constructor(x, y) {
+    this.maxHp = 5;
+    this.hp = this.maxHp;
+    this.invulnDuration = 0.75; // kuolemattomuusaika osuman jälkeen (sekuntia)
+    this.invulnTimer = 0;
+
     this.x = x;
     this.y = y;
     this.vx = 0;       // nykyinen nopeus X (solua / s)
@@ -11,7 +16,31 @@ export class Player {
     this.trailDist = 0;
   }
 
+  reset(x, y) {
+    this.hp = this.maxHp;
+    this.invulnTimer = 0;
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.trail = [];
+    this.trailDist = 0;
+  }
+
+  takeDamage(amount = 1) {
+    if (this.invulnTimer > 0 || this.hp <= 0) {
+      return false;
+    }
+    this.hp = Math.max(0, this.hp - amount);
+    this.invulnTimer = this.invulnDuration;
+    return true;
+  }
+
   update(dt, inputX, inputY, cols, rows) {
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    }
+
     let dirX = inputX;
     let dirY = inputY;
     const len = Math.hypot(dirX, dirY);
@@ -77,6 +106,11 @@ export class Player {
       }
       grid.setCell(t.x, t.y, ch, color, 2);
     }
-    grid.setCell(this.x, this.y, "@", "#58a6ff", 10);
+
+    let playerColor = "#58a6ff";
+    if (this.invulnTimer > 0) {
+      playerColor = Math.floor(this.invulnTimer * 18) % 2 === 0 ? "#ffffff" : "#ff9f43";
+    }
+    grid.setCell(this.x, this.y, "@", playerColor, 10);
   }
 }
