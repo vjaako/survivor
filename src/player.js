@@ -2,28 +2,58 @@ export class Player {
   constructor(x, y) {
     this.x = x;
     this.y = y;
-    this.speed = 16.0; // solua sekunnissa
-    this.trail = [];   // { x, y, life }
+    this.vx = 0;       // nykyinen nopeus X (solua / s)
+    this.vy = 0;       // nykyinen nopeus Y (solua / s)
+    this.maxSpeed = 16.0;
+    this.accel = 95.0;    // kuinka nopeasti kiihdyttää
+    this.friction = 75.0; // kuinka nopeasti jarruttaa, kun näppäin irrotetaan
+    this.trail = [];
+    this.trailDist = 0;
   }
 
   update(dt, inputX, inputY, cols, rows) {
-    let dx = inputX;
-    let dy = inputY;
-    const len = Math.hypot(dx, dy);
+    let dirX = inputX;
+    let dirY = inputY;
+    const len = Math.hypot(dirX, dirY);
+
     if (len > 0) {
-      dx /= len;
-      dy /= len;
+      dirX /= len;
+      dirY /= len;
 
-      const prevX = this.x;
-      const prevY = this.y;
+      // Kiihdytä kohti haluttua suuntaa (myös viistoon sulavasti)
+      this.vx += dirX * this.accel * dt;
+      this.vy += dirY * this.accel * dt;
 
-      this.x = Math.max(1, Math.min(cols - 2, this.x + dx * this.speed * dt));
-      this.y = Math.max(1, Math.min(rows - 2, this.y + dy * this.speed * dt));
-
-      // Jätä jälki, kun pelaaja on liikkunut riittävästi
-      if (Math.hypot(this.x - prevX, this.y - prevY) > 0.35) {
-        this.trail.push({ x: prevX, y: prevY, life: 0.35 });
+      // Rajoita maksiminopeus
+      const speed = Math.hypot(this.vx, this.vy);
+      if (speed > this.maxSpeed) {
+        this.vx = (this.vx / speed) * this.maxSpeed;
+        this.vy = (this.vy / speed) * this.maxSpeed;
       }
+    } else {
+      // Pysähdy pehmeästi, kun ohjausta ei ole
+      const speed = Math.hypot(this.vx, this.vy);
+      if (speed > 0) {
+        const drop = Math.min(speed, this.friction * dt);
+        const factor = (speed - drop) / speed;
+        this.vx *= factor;
+        this.vy *= factor;
+      }
+    }
+
+    const prevX = this.x;
+    const prevY = this.y;
+
+    this.x = Math.max(1, Math.min(cols - 2, this.x + this.vx * dt));
+    this.y = Math.max(1, Math.min(rows - 2, this.y + this.vy * dt));
+
+    const moved = Math.hypot(this.x - prevX, this.y - prevY);
+    this.trailDist += moved;
+
+    // Lisää jälkipiste noin 0.65 solun välein
+    if (this.trailDist >= 0.65) {
+      this.trailDist = 0;
+      this.trail.push({ x: prevX, y: prevY, life: 0.85 });
     }
 
     for (let i = this.trail.length - 1; i >= 0; i--) {
@@ -36,8 +66,15 @@ export class Player {
 
   draw(grid) {
     for (const t of this.trail) {
-      const ch = t.life > 0.17 ? "∙" : "·";
-      const color = t.life > 0.17 ? "#2b4c7e" : "#1a2b47";
+      let ch = "·";
+      let color = "#1a2b47";
+      if (t.life > 0.55) {
+        ch = "•";
+        color = "#3b6ea5";
+      } else if (t.life > 0.25) {
+        ch = "∙";
+        color = "#28476e";
+      }
       grid.setCell(t.x, t.y, ch, color, 2);
     }
     grid.setCell(this.x, this.y, "@", "#58a6ff", 10);
