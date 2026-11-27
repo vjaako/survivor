@@ -1,0 +1,99 @@
+﻿export class AutoWeapon {
+  constructor() {
+    this.projectiles = [];
+    this.fireTimer = 0;
+    this.fireInterval = 0.45; // ampuu noin 2.2 kertaa sekunnissa
+    this.bulletSpeed = 28.0;  // solua / sekunti
+    this.hitRadius = 1.1;     // osumaetäisyys soluina
+    this.maxRange = 45.0;     // poistuu, jos lentää liian kauas
+  }
+
+  findNearestEnemy(fromX, fromY, enemies) {
+    let nearest = null;
+    let bestDist = Infinity;
+
+    for (const enemy of enemies) {
+      const dist = Math.hypot(enemy.x - fromX, enemy.y - fromY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearest = enemy;
+      }
+    }
+    return nearest;
+  }
+
+  fireAt(fromX, fromY, target) {
+    const dx = target.x - fromX;
+    const dy = target.y - fromY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.001) return;
+
+    this.projectiles.push({
+      x: fromX,
+      y: fromY,
+      vx: (dx / dist) * this.bulletSpeed,
+      vy: (dy / dist) * this.bulletSpeed,
+      traveled: 0,
+      ch: "*",
+      color: "#ffd43b",
+    });
+  }
+
+  update(dt, playerX, playerY, enemies, cols, rows) {
+    this.fireTimer += dt;
+    if (this.fireTimer >= this.fireInterval && enemies.length > 0) {
+      const target = this.findNearestEnemy(playerX, playerY, enemies);
+      if (target) {
+        this.fireTimer = 0;
+        this.fireAt(playerX, playerY, target);
+      }
+    }
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const b = this.projectiles[i];
+      const stepX = b.vx * dt;
+      const stepY = b.vy * dt;
+      b.x += stepX;
+      b.y += stepY;
+      b.traveled += Math.hypot(stepX, stepY);
+
+      // Poista ammus, jos se menee ruudun ulkopuolelle tai liian pitkälle
+      if (
+        b.x < 0 ||
+        b.y < 0 ||
+        b.x >= cols ||
+        b.y >= rows ||
+        b.traveled >= this.maxRange
+      ) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // Tarkista osuma vihollisiin (käydään taulukko lopusta alkuun poistamisen takia)
+      let hit = false;
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        const enemy = enemies[j];
+        const dist = Math.hypot(enemy.x - b.x, enemy.y - b.y);
+        if (dist <= this.hitRadius) {
+          enemy.hp -= 1;
+          if (enemy.hp <= 0) {
+            enemies.splice(j, 1);
+          }
+          hit = true;
+          break;
+        }
+      }
+
+      if (hit) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  draw(grid) {
+    for (const b of this.projectiles) {
+      // Prioriteetti 8: näkyy vihollisten (prio 6) päällä, mutta pelaajan (@, prio 10) alla
+      grid.setCell(b.x, b.y, b.ch, b.color, 8);
+    }
+  }
+}
