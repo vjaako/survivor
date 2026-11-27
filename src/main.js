@@ -1,9 +1,11 @@
-import { GridBuffer } from "./grid.js";
+﻿import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
+import { EnemyManager } from "./enemies.js";
 
 const canvas = document.getElementById("screen");
 const grid = new GridBuffer(canvas, 11, 17);
 const player = new Player(Math.floor(grid.cols / 2), Math.floor(grid.rows / 2));
+const enemies = new EnemyManager();
 
 const keys = new Set();
 let pointerActive = false;
@@ -59,8 +61,10 @@ function loop(now) {
 
   const move = getMoveVector();
   player.update(dt, move.x, move.y, grid.cols, grid.rows);
+  enemies.update(dt, player.x, player.y, grid.cols, grid.rows);
 
   grid.clear();
+  enemies.draw(grid);
   player.draw(grid);
   grid.render();
 
