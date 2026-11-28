@@ -1,5 +1,11 @@
+import { GRID_CONFIG, PALETTE } from "./config.js";
+
 export class GridBuffer {
-  constructor(canvas, targetCols = 50, aspectRatio = 17 / 11) {
+  constructor(
+    canvas,
+    targetCols = GRID_CONFIG.targetCols,
+    aspectRatio = GRID_CONFIG.aspectRatio
+  ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.targetCols = targetCols;
@@ -16,8 +22,8 @@ export class GridBuffer {
 
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -35,7 +41,7 @@ export class GridBuffer {
   clear() {
     const size = this.cols * this.rows;
     this.chars = new Array(size).fill(" ");
-    this.colors = new Array(size).fill("#0b0e14");
+    this.colors = new Array(size).fill(PALETTE.bg);
     this.prios = new Int16Array(size); // 0 = tyhjä
   }
 
@@ -53,11 +59,11 @@ export class GridBuffer {
 
   render() {
     const ctx = this.ctx;
-    ctx.fillStyle = "#0b0e14";
+    ctx.fillStyle = PALETTE.bg;
     ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
 
     const fontSize = Math.max(7, Math.floor(this.cellH - 1));
-    ctx.font = `${fontSize}px monospace`;
+    ctx.font = `${fontSize}px "JetBrains Mono", "Cascadia Mono", Consolas, monospace`;
     ctx.textBaseline = "top";
 
     for (let y = 0; y < this.rows; y++) {

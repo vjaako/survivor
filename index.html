@@ -10,8 +10,8 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #0b0e14;
-      color: #e6edf3;
+      background: #0d1117;
+      color: #f8fafc;
       font-family: "JetBrains Mono", "Fira Code", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       touch-action: none;
       user-select: none;
@@ -23,54 +23,184 @@
       height: 100vh;
       touch-action: none;
     }
-    #hud {
+    #hud-wrap {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
       z-index: 10;
+      pointer-events: none;
+      background: linear-gradient(to bottom, rgba(13, 17, 23, 0.94), rgba(13, 17, 23, 0.55), transparent);
+      padding-bottom: 6px;
+    }
+    #hud {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      padding: 10px 12px;
-      background: linear-gradient(to bottom, rgba(11, 14, 20, 0.92), rgba(11, 14, 20, 0.45), transparent);
-      pointer-events: none;
-      font-size: clamp(12px, 3.6vw, 15px);
+      gap: 6px;
+      padding: 8px 10px 6px;
+      font-size: clamp(11px, 3.2vw, 14px);
       font-weight: 700;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.02em;
     }
     .hud-pill {
-      background: rgba(22, 27, 34, 0.88);
-      border: 1px solid rgba(88, 166, 255, 0.28);
+      background: rgba(22, 27, 34, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 8px;
-      padding: 5px 9px;
+      padding: 4px 8px;
       white-space: nowrap;
     }
     .hud-hp {
-      color: #ff6b6b;
-      border-color: rgba(255, 107, 107, 0.4);
+      color: #ef4444;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .hud-lv {
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.45);
     }
     .hud-time {
-      color: #58a6ff;
+      color: #f8fafc;
     }
     .hud-kills {
-      color: #ffd43b;
+      color: #facc15;
+      border-color: rgba(250, 204, 21, 0.4);
     }
-    #game-over {
+    #xp-bar-wrap {
+      margin: 0 10px;
+      height: 7px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    #xp-bar-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8, #22d3ee);
+      transition: width 0.12s ease-out;
+    }
+
+    /* Yhteinen modaalipohja (Level Up & Game Over) */
+    .modal-overlay {
       position: fixed;
       inset: 0;
       z-index: 20;
       display: none;
       align-items: center;
       justify-content: center;
-      padding: 20px;
-      background: rgba(7, 9, 14, 0.82);
-      backdrop-filter: blur(2px);
+      padding: 16px;
+      background: rgba(7, 10, 15, 0.84);
+      backdrop-filter: blur(3px);
     }
-    #game-over.visible {
+    .modal-overlay.visible {
       display: flex;
     }
+
+    /* Tasonnousuruutu — optimoitu pystynäytölle */
+    .lu-panel {
+      width: 100%;
+      max-width: 420px;
+      background: #111622;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 16px;
+      padding: 18px 14px 16px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
+    }
+    .lu-title {
+      font-size: 22px;
+      color: #38bdf8;
+      text-align: center;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+    .lu-subtitle {
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    #lu-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .lu-card {
+      width: 100%;
+      min-height: 82px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      text-align: left;
+      font-family: inherit;
+      color: #f8fafc;
+      background: #171f2e;
+      border: 1.5px solid var(--accent, #38bdf8);
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .lu-card:hover,
+    .lu-card:focus-visible {
+      background: #1e293b;
+      outline: none;
+    }
+    .lu-card:active {
+      transform: scale(0.98);
+      background: #243247;
+    }
+    .lu-icon {
+      flex: 0 0 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--accent, #38bdf8);
+      background: rgba(13, 17, 23, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+    }
+    .lu-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .lu-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .lu-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .lu-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: #0d1117;
+      background: var(--accent, #38bdf8);
+      border-radius: 6px;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+    .lu-meta {
+      font-size: 10px;
+      color: #64748b;
+      letter-spacing: 0.04em;
+    }
+    .lu-desc {
+      font-size: 12px;
+      line-height: 1.35;
+      color: #cbd5e1;
+    }
+
+    /* Game Over */
     .go-card {
       width: 100%;
       max-width: 360px;
@@ -83,31 +213,31 @@
     }
     .go-title {
       font-size: 24px;
-      color: #ff6b6b;
+      color: #ef4444;
       margin-bottom: 10px;
     }
     .go-stats {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
       margin: 14px 0 20px;
     }
     .go-stat {
-      background: #0b0e14;
+      background: #0d1117;
       border: 1px solid #1f293a;
       border-radius: 10px;
-      padding: 10px;
+      padding: 10px 6px;
     }
     .go-stat-label {
       display: block;
-      font-size: 11px;
-      color: #8b949e;
+      font-size: 10px;
+      color: #94a3b8;
       margin-bottom: 4px;
     }
     .go-stat-val {
-      font-size: 17px;
+      font-size: 16px;
       font-weight: 700;
-      color: #e6edf3;
+      color: #f8fafc;
     }
     #restart-btn {
       width: 100%;
@@ -116,38 +246,56 @@
       font-family: inherit;
       font-size: 16px;
       font-weight: 700;
-      color: #0b0e14;
-      background: #58a6ff;
+      color: #0d1117;
+      background: #38bdf8;
       border: none;
       border-radius: 10px;
       cursor: pointer;
     }
     #restart-btn:active {
       transform: scale(0.98);
-      background: #79b8ff;
+      background: #7dd3fc;
     }
   </style>
 </head>
 <body>
-  <header id="hud" aria-live="polite">
-    <span class="hud-pill hud-hp" id="hud-hp">HP 5/5</span>
-    <span class="hud-pill hud-time" id="hud-time">00:00</span>
-    <span class="hud-pill hud-kills" id="hud-kills">KO 0</span>
-  </header>
+  <div id="hud-wrap">
+    <header id="hud" aria-live="polite">
+      <span class="hud-pill hud-hp" id="hud-hp">HP 5/5</span>
+      <span class="hud-pill hud-lv" id="hud-lv">LV 1</span>
+      <span class="hud-pill hud-time" id="hud-time">00:00</span>
+      <span class="hud-pill hud-kills" id="hud-kills">KO 0</span>
+    </header>
+    <div id="xp-bar-wrap" aria-label="Kokemuspisteet">
+      <div id="xp-bar-fill"></div>
+    </div>
+  </div>
 
   <canvas id="screen"></canvas>
 
-  <section id="game-over" role="dialog" aria-modal="true" aria-labelledby="go-heading">
+  <section id="level-up" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lu-heading">
+    <div class="lu-panel">
+      <h2 class="lu-title" id="lu-heading">LEVEL UP!</h2>
+      <p class="lu-subtitle" id="lu-subtitle">Valitse 1 päivitys</p>
+      <div id="lu-cards"></div>
+    </div>
+  </section>
+
+  <section id="game-over" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="go-heading">
     <div class="go-card">
       <h1 class="go-title" id="go-heading">GAME OVER</h1>
-      <p style="color:#9da7b3; font-size:13px;">Parvi saavutti sinut. Kokeile heti uudelleen!</p>
+      <p style="color:#94a3b8; font-size:13px;">Parvi saavutti sinut. Kokeile heti uudelleen!</p>
       <div class="go-stats">
         <div class="go-stat">
-          <span class="go-stat-label">SELVIYTYMISAIKA</span>
+          <span class="go-stat-label">AIKA</span>
           <span class="go-stat-val" id="go-time">00:00</span>
         </div>
         <div class="go-stat">
-          <span class="go-stat-label">TUHOTUT VIHOLLISET</span>
+          <span class="go-stat-label">TASO</span>
+          <span class="go-stat-val" id="go-level">1</span>
+        </div>
+        <div class="go-stat">
+          <span class="go-stat-label">TUHOTUT</span>
           <span class="go-stat-val" id="go-kills">0</span>
         </div>
       </div>

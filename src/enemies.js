@@ -1,22 +1,25 @@
-﻿export class EnemyManager {
+import { ENEMY_CONFIG, ENEMY_TYPES, PALETTE } from "./config.js";
+
+export class EnemyManager {
   constructor() {
     this.list = [];
+    this.nextId = 1;
     this.spawnTimer = 0;
-    this.spawnInterval = 0.65; // uusi vihollinen 0.65 sekunnin välein (tiheämpi spawn)
+    this.spawnInterval = ENEMY_CONFIG.spawnInterval;
 
-    // Spawn-rajat, laajempi muistialue ja hajautuksen asetukset (ruudukon soluina)
-    this.maxEnemies = 180;          // yläraja aktiiviselle ja muistissa olevalle joukolle
-    this.separationRadius = 1.65;    // kuinka lähellä toista vihollista tönäisy alkaa
-    this.separationStrength = 11.0;  // pehmeän tönäisyn voimakkuus (solua / s)
-    this.minSpawnPlayerDist = 6.0;   // vähimmäisetäisyys pelaajaan spawnatessa
-    this.minSpawnEnemyDist = 1.6;    // vähimmäisetäisyys muihin vihollisiin spawnatessa
-    this.spawnPadding = 5.0;         // kuinka kauas ruudun reunan ulkopuolelle viholliset syntyvät
-    this.activeRadius = 75.0;        // etäisyys soluina, jolla viholliset päivittyvät ja "muistetaan"
-    this.despawnRadius = 95.0;       // jos jää todella kauas (esim. poispäin juostessa), siivotaan muistista
+    this.maxEnemies = ENEMY_CONFIG.maxEnemies;
+    this.separationRadius = ENEMY_CONFIG.separationRadius;
+    this.separationStrength = ENEMY_CONFIG.separationStrength;
+    this.minSpawnPlayerDist = ENEMY_CONFIG.minSpawnPlayerDist;
+    this.minSpawnEnemyDist = ENEMY_CONFIG.minSpawnEnemyDist;
+    this.spawnPadding = ENEMY_CONFIG.spawnPadding;
+    this.activeRadius = ENEMY_CONFIG.activeRadius;
+    this.despawnRadius = ENEMY_CONFIG.despawnRadius;
   }
 
   reset() {
     this.list = [];
+    this.nextId = 1;
     this.spawnTimer = 0;
   }
 
@@ -37,10 +40,10 @@
       return false;
     }
 
+    const base = ENEMY_TYPES.swarmer;
     const halfW = Math.max(8, cols / 2) + this.spawnPadding;
     const halfH = Math.max(8, rows / 2) + this.spawnPadding;
 
-    // Kokeillaan enintään 8 paikkaa näkymän ulkopuolella pelaajan ympärillä
     const attempts = 8;
     for (let attempt = 0; attempt < attempts; attempt++) {
       const edge = Math.floor(Math.random() * 4);
@@ -48,19 +51,15 @@
       let y = playerY;
 
       if (edge === 0) {
-        // Yläpuoli
         x = playerX + (Math.random() * 2 - 1) * halfW;
         y = playerY - halfH;
       } else if (edge === 1) {
-        // Oikea puoli
         x = playerX + halfW;
         y = playerY + (Math.random() * 2 - 1) * halfH;
       } else if (edge === 2) {
-        // Alapuoli
         x = playerX + (Math.random() * 2 - 1) * halfW;
         y = playerY + halfH;
       } else {
-        // Vasen puoli
         x = playerX - halfW;
         y = playerY + (Math.random() * 2 - 1) * halfH;
       }
@@ -70,17 +69,40 @@
       }
 
       this.list.push({
+        id: this.nextId++,
+        type: base.id,
         x,
         y,
-        speed: 5.5 + Math.random() * 2.0, // solua / sekunti
-        hp: 1,
-        ch: "e",
-        color: "#ff6b6b",
+        speed: base.speed + Math.random() * base.speedVariance,
+        hp: base.hp,
+        maxHp: base.hp,
+        damage: base.damage,
+        xpValue: base.xpValue,
+        ch: base.ch,
+        color: base.color,
+        material: base.material,
+        hitFlashTimer: 0,
       });
       return true;
     }
 
     return false;
+  }
+
+  damageEnemy(index, amount, knockbackX = 0, knockbackY = 0) {
+    const enemy = this.list[index];
+    if (!enemy) return null;
+
+    enemy.hp -= amount;
+    enemy.hitFlashTimer = ENEMY_CONFIG.hitFlashDuration;
+    enemy.x += knockbackX;
+    enemy.y += knockbackY;
+
+    if (enemy.hp <= 0) {
+      this.list.splice(index, 1);
+      return enemy;
+    }
+    return null;
   }
 
   pruneDistantEnemies(playerX, playerY) {
@@ -98,14 +120,12 @@
     if (count < 2) return;
 
     const r = this.separationRadius;
-    // Kevyt ruudukkolohko (cell size ~ r): vertaillaan vain läheisiä lohkoja
     const bucketSize = Math.max(1.0, r);
     const buckets = new Map();
     const activeIndices = [];
 
     for (let i = 0; i < count; i++) {
       const e = this.list[i];
-      // Päivitetään erottelu laajalla muistialueella (activeRadius), jotta taakse jäänyt parvi pysyy järjestyksessä
       if (Math.hypot(e.x - playerX, e.y - playerY) > this.activeRadius) {
         continue;
       }
@@ -143,15 +163,13 @@
             let dist = Math.hypot(dx, dy);
 
             if (dist < r) {
-              // Jos kaksi vihollista on täsmälleen samassa pisteessä, annetaan pieni määrätön suunta
               if (dist < 0.0001) {
-                const angle = ((i * 2.39996) % (Math.PI * 2));
+                const angle = (i * 2.39996) % (Math.PI * 2);
                 dx = Math.cos(angle);
                 dy = Math.sin(angle);
                 dist = 0.0001;
               }
 
-              // Mitä lähempänä toisiaan, sitä pehmeämmin ne tönäisevät toisiaan poispäin
               const overlap = (r - dist) / r;
               const nx = dx / dist;
               const ny = dy / dist;
@@ -182,6 +200,10 @@
     }
 
     for (const enemy of this.list) {
+      if (enemy.hitFlashTimer > 0) {
+        enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - dt);
+      }
+
       const dx = playerX - enemy.x;
       const dy = playerY - enemy.y;
       const dist = Math.hypot(dx, dy);
@@ -191,16 +213,12 @@
       }
 
       if (dist > 0.001) {
-        // Jaetaan dx ja dy etäisyydellä (dist), jotta liikenopeus on vakio joka suuntaan
         enemy.x += (dx / dist) * enemy.speed * dt;
         enemy.y += (dy / dist) * enemy.speed * dt;
       }
     }
 
-    // Pehmeä tönäisy etenemisen jälkeen, jotta parvi levittäytyy luontevasti
     this.applySeparation(dt, playerX, playerY);
-
-    // Siivotaan vain äärimmäisen kauas jääneet viholliset, jotta muisti pysyy vakaana
     this.pruneDistantEnemies(playerX, playerY);
   }
 
@@ -211,8 +229,9 @@
     for (const enemy of this.list) {
       const sx = centerX + (enemy.x - camX);
       const sy = centerY + (enemy.y - camY);
-      // Prioriteetti 6: näkyy liikejäljen (prio 2) päällä, mutta pelaajan (@, prio 10) alla
-      grid.setCell(sx, sy, enemy.ch, enemy.color, 6);
+      const color = enemy.hitFlashTimer > 0 ? PALETTE.hitFlash : enemy.color;
+      // Prioriteetti 6: esineiden (4) ja jäljen (2) päällä, pelaajan (@, 10) alla
+      grid.setCell(sx, sy, enemy.ch, color, 6);
     }
   }
 }

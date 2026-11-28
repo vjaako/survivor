@@ -1,31 +1,45 @@
-﻿import { GridBuffer } from "./grid.js";
+import { GRID_CONFIG, PLAYER_CONFIG } from "./config.js";
+import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
 import { EnemyManager } from "./enemies.js";
 import { AutoWeapon } from "./weapons.js";
+import { PickupManager } from "./pickups.js";
+import { UpgradeManager } from "./upgrades.js";
 
 const canvas = document.getElementById("screen");
 const hudHpEl = document.getElementById("hud-hp");
+const hudLvEl = document.getElementById("hud-lv");
 const hudTimeEl = document.getElementById("hud-time");
 const hudKillsEl = document.getElementById("hud-kills");
+const xpBarFillEl = document.getElementById("xp-bar-fill");
+
+const levelUpEl = document.getElementById("level-up");
+const luSubtitleEl = document.getElementById("lu-subtitle");
+const luCardsEl = document.getElementById("lu-cards");
+
 const gameOverEl = document.getElementById("game-over");
 const goTimeEl = document.getElementById("go-time");
 const goKillsEl = document.getElementById("go-kills");
+const goLevelEl = document.getElementById("go-level");
 const restartBtn = document.getElementById("restart-btn");
 
-// Testataan loitonnettua kameraa: noin 50 ruutua vaakasuunnassa puhelimen näytöllä
-const grid = new GridBuffer(canvas, 50, 17 / 11);
+const grid = new GridBuffer(canvas, GRID_CONFIG.targetCols, GRID_CONFIG.aspectRatio);
 const player = new Player(0, 0);
 const enemies = new EnemyManager();
-const weapon = new AutoWeapon();
+const weapon = new AutoWeapon("pulse");
+const pickups = new PickupManager();
+const upgrades = new UpgradeManager();
 
 const keys = new Set();
 let pointerActive = false;
 let pointerStart = null;
 let pointerCurrent = null;
 
-let gameState = "playing"; // "playing" | "gameover"
+let gameState = "playing"; // "playing" | "levelup" | "gameover"
 let elapsedTime = 0;
-const contactRadius = 1.05; // vihollisen kosketusetäisyys soluina
+let currentChoices = [];
+let levelUpOpenedAt = 0;
+const LEVEL_UP_INPUT_DELAY_MS = 280; // estää vahinkoklikkauksen kesken kosketusliikkeen
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds));
@@ -36,19 +50,82 @@ function formatTime(seconds) {
 
 function updateHud() {
   hudHpEl.textContent = `HP ${player.hp}/${player.maxHp}`;
+  hudLvEl.textContent = `LV ${upgrades.level}`;
   hudTimeEl.textContent = formatTime(elapsedTime);
   hudKillsEl.textContent = `KO ${weapon.kills}`;
+
+  const xpRatio = Math.max(0, Math.min(1, upgrades.xp / Math.max(1, upgrades.xpToNext)));
+  xpBarFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
+}
+
+function clearInputs() {
+  keys.clear();
+  pointerActive = false;
+  pointerStart = null;
+  pointerCurrent = null;
+}
+
+function openLevelUpModal() {
+  gameState = "levelup";
+  clearInputs();
+  levelUpOpenedAt = performance.now();
+
+  currentChoices = upgrades.getChoices(3);
+  luSubtitleEl.textContent = `Taso ${upgrades.level} saavutettu — valitse 1 päivitys`;
+  luCardsEl.innerHTML = "";
+
+  currentChoices.forEach((choice, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "lu-card";
+    btn.style.setProperty("--accent", choice.color);
+    btn.innerHTML = `
+      <span class="lu-icon" aria-hidden="true">${choice.icon}</span>
+      <span class="lu-body">
+        <span class="lu-top">
+          <span class="lu-name">${choice.name}</span>
+          <span class="lu-badge">${choice.badge}</span>
+        </span>
+        <span class="lu-meta">${choice.category} • Näppäin ${idx + 1}</span>
+        <span class="lu-desc">${choice.desc}</span>
+      </span>
+    `;
+    btn.addEventListener("click", () => selectUpgrade(idx));
+    luCardsEl.appendChild(btn);
+  });
+
+  levelUpEl.classList.add("visible");
+  updateHud();
+}
+
+function selectUpgrade(index) {
+  if (gameState !== "levelup") return;
+  if (performance.now() - levelUpOpenedAt < LEVEL_UP_INPUT_DELAY_MS) return;
+
+  const choice = currentChoices[index];
+  if (!choice) return;
+
+  upgrades.applyChoice(choice.id, player, weapon);
+  updateHud();
+
+  if (upgrades.pendingLevelUps > 0) {
+    openLevelUpModal();
+  } else {
+    levelUpEl.classList.remove("visible");
+    currentChoices = [];
+    gameState = "playing";
+  }
 }
 
 function triggerGameOver() {
   if (gameState === "gameover") return;
   gameState = "gameover";
-  pointerActive = false;
-  pointerStart = null;
-  pointerCurrent = null;
+  clearInputs();
 
+  levelUpEl.classList.remove("visible");
   goTimeEl.textContent = formatTime(elapsedTime);
   goKillsEl.textContent = String(weapon.kills);
+  goLevelEl.textContent = String(upgrades.level);
   gameOverEl.classList.add("visible");
   updateHud();
 }
@@ -56,14 +133,17 @@ function triggerGameOver() {
 function restartGame() {
   elapsedTime = 0;
   gameState = "playing";
-  pointerActive = false;
-  pointerStart = null;
-  pointerCurrent = null;
+  currentChoices = [];
+  clearInputs();
 
   player.reset(0, 0);
   enemies.reset();
   weapon.reset();
+  pickups.reset();
+  upgrades.reset();
+  upgrades.syncPlayerAndWeapon(player, weapon);
 
+  levelUpEl.classList.remove("visible");
   gameOverEl.classList.remove("visible");
   updateHud();
 }
@@ -72,12 +152,24 @@ window.addEventListener("resize", () => grid.resize());
 
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
-  keys.add(k);
 
-  if (gameState === "gameover" && (k === "r" || k === "enter" || k === " ")) {
-    e.preventDefault();
-    restartGame();
+  if (gameState === "levelup") {
+    if (k === "1" || k === "2" || k === "3") {
+      e.preventDefault();
+      selectUpgrade(Number(k) - 1);
+    }
+    return;
   }
+
+  if (gameState === "gameover") {
+    if (k === "r" || k === "enter" || k === " ") {
+      e.preventDefault();
+      restartGame();
+    }
+    return;
+  }
+
+  keys.add(k);
 });
 
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -124,7 +216,6 @@ function getMoveVector() {
       x = dx;
       y = dy;
     } else {
-      // Kun @ on aina ruudun keskipisteessä, tähtäyskeskiö on ruudun keskellä
       const centerPxX = (Math.floor(grid.cols / 2) + 0.5) * grid.cellW;
       const centerPxY = (Math.floor(grid.rows / 2) + 0.5) * grid.cellH;
       const toCenterX = pointerCurrent.x - centerPxX;
@@ -141,8 +232,8 @@ function getMoveVector() {
 function checkEnemyContacts() {
   for (const enemy of enemies.list) {
     const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
-    if (dist <= contactRadius) {
-      const damaged = player.takeDamage(1);
+    if (dist <= PLAYER_CONFIG.contactRadius) {
+      const damaged = player.takeDamage(enemy.damage || 1);
       if (damaged && player.hp <= 0) {
         triggerGameOver();
         break;
@@ -151,6 +242,7 @@ function checkEnemyContacts() {
   }
 }
 
+upgrades.syncPlayerAndWeapon(player, weapon);
 updateHud();
 
 let lastTime = performance.now();
@@ -164,8 +256,20 @@ function loop(now) {
     const move = getMoveVector();
     player.update(dt, move.x, move.y);
     enemies.update(dt, player.x, player.y, grid.cols, grid.rows);
-    weapon.update(dt, player.x, player.y, enemies.list);
-    checkEnemyContacts();
+
+    const killedEnemies = weapon.update(dt, player.x, player.y, enemies);
+    for (const dead of killedEnemies) {
+      pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
+    }
+
+    const { xpGained } = pickups.update(dt, player);
+    if (xpGained > 0 && upgrades.addXp(xpGained)) {
+      openLevelUpModal();
+    }
+
+    if (gameState === "playing") {
+      checkEnemyContacts();
+    }
     updateHud();
   }
 
@@ -173,6 +277,7 @@ function loop(now) {
   const camY = player.y;
 
   grid.clear();
+  pickups.draw(grid, camX, camY);
   enemies.draw(grid, camX, camY);
   weapon.draw(grid, camX, camY);
   player.draw(grid, camX, camY);

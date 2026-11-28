@@ -1,31 +1,71 @@
+import { PLAYER_CONFIG, PALETTE } from "./config.js";
+
 export class Player {
   constructor(x, y) {
-    this.maxHp = 5;
+    this.baseMaxHp = PLAYER_CONFIG.maxHp;
+    this.maxHp = this.baseMaxHp;
     this.hp = this.maxHp;
-    this.invulnDuration = 0.75; // kuolemattomuusaika osuman jälkeen (sekuntia)
+    this.invulnDuration = PLAYER_CONFIG.invulnDuration;
     this.invulnTimer = 0;
 
     // Maailmakoordinaatit soluina (ei kiinteää maailman reunaa)
     this.x = x;
     this.y = y;
-    this.vx = 0;       // nykyinen nopeus X (solua / s)
-    this.vy = 0;       // nykyinen nopeus Y (solua / s)
-    this.maxSpeed = 16.0;
-    this.accel = 95.0;    // kuinka nopeasti kiihdyttää
-    this.friction = 75.0; // kuinka nopeasti jarruttaa, kun näppäin irrotetaan
+    this.vx = 0;
+    this.vy = 0;
+    this.baseMaxSpeed = PLAYER_CONFIG.maxSpeed;
+    this.maxSpeed = this.baseMaxSpeed;
+    this.accel = PLAYER_CONFIG.accel;
+    this.friction = PLAYER_CONFIG.friction;
+
+    this.basePickupRadius = PLAYER_CONFIG.pickupRadius;
+    this.pickupRadius = this.basePickupRadius;
+    this.collectRadius = PLAYER_CONFIG.collectRadius;
+    this.damageMultiplier = 1;
+
     this.trail = [];
     this.trailDist = 0;
   }
 
   reset(x, y) {
+    this.baseMaxHp = PLAYER_CONFIG.maxHp;
+    this.maxHp = this.baseMaxHp;
     this.hp = this.maxHp;
     this.invulnTimer = 0;
+
     this.x = x;
     this.y = y;
     this.vx = 0;
     this.vy = 0;
+    this.baseMaxSpeed = PLAYER_CONFIG.maxSpeed;
+    this.maxSpeed = this.baseMaxSpeed;
+    this.basePickupRadius = PLAYER_CONFIG.pickupRadius;
+    this.pickupRadius = this.basePickupRadius;
+    this.damageMultiplier = 1;
+
     this.trail = [];
     this.trailDist = 0;
+  }
+
+  applyModifiers({ speedMult = 1, pickupMult = 1, maxHpBonus = 0, damageMult = 1 }) {
+    const newMaxHp = this.baseMaxHp + maxHpBonus;
+    if (newMaxHp > this.maxHp) {
+      // Max HP -päivitys parantaa välittömästi lisätyn määrän verran
+      this.hp = Math.min(newMaxHp, this.hp + (newMaxHp - this.maxHp));
+    }
+    this.maxHp = newMaxHp;
+    this.hp = Math.min(this.hp, this.maxHp);
+
+    this.maxSpeed = this.baseMaxSpeed * speedMult;
+    this.pickupRadius = this.basePickupRadius * pickupMult;
+    this.damageMultiplier = damageMult;
+  }
+
+  heal(amount = 1) {
+    if (this.hp <= 0 || this.hp >= this.maxHp) return 0;
+    const before = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+    return this.hp - before;
   }
 
   takeDamage(amount = 1) {
@@ -50,18 +90,15 @@ export class Player {
       dirX /= len;
       dirY /= len;
 
-      // Kiihdytä kohti haluttua suuntaa (myös viistoon sulavasti)
       this.vx += dirX * this.accel * dt;
       this.vy += dirY * this.accel * dt;
 
-      // Rajoita maksiminopeus
       const speed = Math.hypot(this.vx, this.vy);
       if (speed > this.maxSpeed) {
         this.vx = (this.vx / speed) * this.maxSpeed;
         this.vy = (this.vy / speed) * this.maxSpeed;
       }
     } else {
-      // Pysähdy pehmeästi, kun ohjausta ei ole
       const speed = Math.hypot(this.vx, this.vy);
       if (speed > 0) {
         const drop = Math.min(speed, this.friction * dt);
@@ -100,22 +137,25 @@ export class Player {
 
     for (const t of this.trail) {
       let ch = "·";
-      let color = "#1a2b47";
+      let color = PALETTE.playerTrail[2];
       if (t.life > 0.55) {
         ch = "•";
-        color = "#3b6ea5";
+        color = PALETTE.playerTrail[0];
       } else if (t.life > 0.25) {
         ch = "∙";
-        color = "#28476e";
+        color = PALETTE.playerTrail[1];
       }
       const sx = centerX + (t.x - camX);
       const sy = centerY + (t.y - camY);
       grid.setCell(sx, sy, ch, color, 2);
     }
 
-    let playerColor = "#58a6ff";
+    let playerColor = PALETTE.player;
     if (this.invulnTimer > 0) {
-      playerColor = Math.floor(this.invulnTimer * 18) % 2 === 0 ? "#ffffff" : "#ff9f43";
+      playerColor =
+        Math.floor(this.invulnTimer * 18) % 2 === 0
+          ? PALETTE.hitFlash
+          : PALETTE.playerHurtFlash;
     }
     // Pelaaja (@) piirretään aina ruudun keskipisteeseen
     grid.setCell(centerX, centerY, "@", playerColor, 10);
