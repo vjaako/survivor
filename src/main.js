@@ -12,7 +12,8 @@ const goTimeEl = document.getElementById("go-time");
 const goKillsEl = document.getElementById("go-kills");
 const restartBtn = document.getElementById("restart-btn");
 
-const grid = new GridBuffer(canvas, 11, 17);
+// Testataan loitonnettua kameraa: noin 50 ruutua vaakasuunnassa puhelimen näytöllä
+const grid = new GridBuffer(canvas, 50, 17 / 11);
 const player = new Player(0, 0);
 const enemies = new EnemyManager();
 const weapon = new AutoWeapon();

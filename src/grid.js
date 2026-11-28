@@ -1,9 +1,11 @@
 export class GridBuffer {
-  constructor(canvas, cellW = 11, cellH = 17) {
+  constructor(canvas, targetCols = 50, aspectRatio = 17 / 11) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
-    this.cellW = cellW;
-    this.cellH = cellH;
+    this.targetCols = targetCols;
+    this.aspectRatio = aspectRatio;
+    this.cellW = 11;
+    this.cellH = 17;
     this.cols = 0;
     this.rows = 0;
     this.chars = [];
@@ -19,6 +21,11 @@ export class GridBuffer {
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Skaalataan solukoko niin, että vaakasuunnassa mahtuu noin targetCols (50) ruutua
+    const rawCellW = w / Math.max(20, this.targetCols);
+    this.cellW = Math.max(5.5, Math.min(24, rawCellW));
+    this.cellH = Math.max(8, this.cellW * this.aspectRatio);
 
     this.cols = Math.max(20, Math.floor(w / this.cellW));
     this.rows = Math.max(12, Math.floor(h / this.cellH));
@@ -49,7 +56,8 @@ export class GridBuffer {
     ctx.fillStyle = "#0b0e14";
     ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
 
-    ctx.font = `${this.cellH - 1}px monospace`;
+    const fontSize = Math.max(7, Math.floor(this.cellH - 1));
+    ctx.font = `${fontSize}px monospace`;
     ctx.textBaseline = "top";
 
     for (let y = 0; y < this.rows; y++) {
