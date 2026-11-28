@@ -13,7 +13,7 @@ const goKillsEl = document.getElementById("go-kills");
 const restartBtn = document.getElementById("restart-btn");
 
 const grid = new GridBuffer(canvas, 11, 17);
-const player = new Player(Math.floor(grid.cols / 2), Math.floor(grid.rows / 2));
+const player = new Player(0, 0);
 const enemies = new EnemyManager();
 const weapon = new AutoWeapon();
 
@@ -59,7 +59,7 @@ function restartGame() {
   pointerStart = null;
   pointerCurrent = null;
 
-  player.reset(Math.floor(grid.cols / 2), Math.floor(grid.rows / 2));
+  player.reset(0, 0);
   enemies.reset();
   weapon.reset();
 
@@ -123,14 +123,14 @@ function getMoveVector() {
       x = dx;
       y = dy;
     } else {
-      // Jos sormi pysyy lähes paikallaan, tähdätään hieman sormen yläpuolelle
-      const targetX = pointerCurrent.x / grid.cellW;
-      const targetY = (pointerCurrent.y - 36) / grid.cellH;
-      const toTargetX = targetX - player.x;
-      const toTargetY = targetY - player.y;
-      if (Math.hypot(toTargetX, toTargetY) > 0.6) {
-        x = toTargetX;
-        y = toTargetY;
+      // Kun @ on aina ruudun keskipisteessä, tähtäyskeskiö on ruudun keskellä
+      const centerPxX = (Math.floor(grid.cols / 2) + 0.5) * grid.cellW;
+      const centerPxY = (Math.floor(grid.rows / 2) + 0.5) * grid.cellH;
+      const toCenterX = pointerCurrent.x - centerPxX;
+      const toCenterY = pointerCurrent.y - 36 - centerPxY;
+      if (Math.hypot(toCenterX, toCenterY) > 12) {
+        x = toCenterX;
+        y = toCenterY;
       }
     }
   }
@@ -161,17 +161,20 @@ function loop(now) {
   if (gameState === "playing") {
     elapsedTime += dt;
     const move = getMoveVector();
-    player.update(dt, move.x, move.y, grid.cols, grid.rows);
+    player.update(dt, move.x, move.y);
     enemies.update(dt, player.x, player.y, grid.cols, grid.rows);
-    weapon.update(dt, player.x, player.y, enemies.list, grid.cols, grid.rows);
+    weapon.update(dt, player.x, player.y, enemies.list);
     checkEnemyContacts();
     updateHud();
   }
 
+  const camX = player.x;
+  const camY = player.y;
+
   grid.clear();
-  enemies.draw(grid);
-  weapon.draw(grid);
-  player.draw(grid);
+  enemies.draw(grid, camX, camY);
+  weapon.draw(grid, camX, camY);
+  player.draw(grid, camX, camY);
   grid.render();
 
   requestAnimationFrame(loop);

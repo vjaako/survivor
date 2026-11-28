@@ -46,7 +46,7 @@
     });
   }
 
-  update(dt, playerX, playerY, enemies, cols, rows) {
+  update(dt, playerX, playerY, enemies) {
     this.fireTimer += dt;
     if (this.fireTimer >= this.fireInterval && enemies.length > 0) {
       const target = this.findNearestEnemy(playerX, playerY, enemies);
@@ -64,14 +64,8 @@
       b.y += stepY;
       b.traveled += Math.hypot(stepX, stepY);
 
-      // Poista ammus, jos se menee ruudun ulkopuolelle tai kantama täyttyy
-      if (
-        b.x < 0 ||
-        b.y < 0 ||
-        b.x >= cols ||
-        b.y >= rows ||
-        b.traveled >= this.maxRange
-      ) {
+      // Poista ammus vain, kun sen oma kantama täyttyy (ei kiinteää ruudun reunaa)
+      if (b.traveled >= this.maxRange) {
         this.projectiles.splice(i, 1);
         continue;
       }
@@ -98,10 +92,15 @@
     }
   }
 
-  draw(grid) {
+  draw(grid, camX, camY) {
+    const centerX = Math.floor(grid.cols / 2);
+    const centerY = Math.floor(grid.rows / 2);
+
     for (const b of this.projectiles) {
+      const sx = centerX + (b.x - camX);
+      const sy = centerY + (b.y - camY);
       // Prioriteetti 8: näkyy vihollisten (prio 6) päällä, mutta pelaajan (@, prio 10) alla
-      grid.setCell(b.x, b.y, b.ch, b.color, 8);
+      grid.setCell(sx, sy, b.ch, b.color, 8);
     }
   }
 }
