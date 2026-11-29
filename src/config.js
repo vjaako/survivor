@@ -1151,6 +1151,101 @@ export const EVOLUTIONS = {
   },
 };
 
+// Keskitetty kenttäesineiden rekisteri (yksileveät Unicode-merkit, semanttiset värit)
+export const FIELD_ITEMS = {
+  magnet_pulse: {
+    id: "magnet_pulse",
+    name: "Magneettipulssi",
+    shortName: "MAGNEETTI",
+    icon: "◉",
+    ch: "◉",
+    color: PALETTE.xpMedium,
+    brightColor: PALETTE.xpLarge,
+    sparkColor: PALETTE.xpSmall,
+    magnetizable: false,
+    showIndicator: true,
+    pullSpeed: 38.0,
+    pullAccel: 90.0,
+    desc: "Vetää kaikki kentällä olevat XP-kristallit kerralla pelaajaan.",
+  },
+  emp_bomb: {
+    id: "emp_bomb",
+    name: "EMP-pommi",
+    shortName: "EMP",
+    icon: "Ø",
+    ch: "Ø",
+    color: PALETTE.weaponPlasma,
+    brightColor: PALETTE.weaponElectric,
+    sparkColor: PALETTE.weaponPlasma,
+    magnetizable: false,
+    showIndicator: true,
+    radiusPadding: 4.0,
+    minRadius: 22.0,
+    normalDamage: 260,
+    bossDamagePct: 0.12,
+    bossMaxDamage: 220,
+    knockback: 3.5,
+    desc: "Laajeneva sähkömagneettinen purkaus, joka tuhoaa tavalliset viholliset, vaurioittaa pomoja rajatusti ja pyyhkii vihollisammukset.",
+  },
+  overdrive: {
+    id: "overdrive",
+    name: "Ylikellotus",
+    shortName: "YLIKELLOTUS",
+    icon: "»",
+    ch: "»",
+    color: PALETTE.weaponIce,
+    brightColor: PALETTE.weaponSpark,
+    sparkColor: PALETTE.weaponIce,
+    magnetizable: false,
+    showIndicator: true,
+    speedMult: 1.35,
+    fireRateMult: 1.35,
+    duration: 8.0,
+    maxStackDuration: 14.0,
+    desc: "+35% liikkumis- ja tulinopeus 8 sekunnin ajan.",
+  },
+  heal: {
+    id: "heal",
+    name: "Parannus",
+    shortName: "PARANNUS",
+    icon: "+",
+    ch: "+",
+    color: PALETTE.heal,
+    brightColor: PALETTE.healBright,
+    sparkColor: PALETTE.heal,
+    magnetizable: true,
+    requiresDamagedHp: true,
+    showIndicator: false,
+    healAmount: 2,
+    desc: "Palauttaa heti +2 HP.",
+  },
+};
+
+// Harvakseltaan tapahtuvan kenttäspawnauksen ja erikoispudotusten säätöarvot
+export const FIELD_SPAWN_CONFIG = {
+  firstSpawnDelay: 32,          // ensimmäinen kenttäesine ~32 s kohdalla
+  spawnIntervalMin: 34,         // seuraavat kenttäesineet 34–46 s välein
+  spawnIntervalMax: 46,
+  maxOnField: 3,                // max yhtäaikaiset kenttäesineet kentällä
+  spawnMinDist: 12,             // minimietäisyys pelaajasta (solua)
+  spawnMaxDist: 22,             // maksimietäisyys pelaajasta (solua)
+  collectExtraRadius: 0.55,     // helppo poimia päälle kävelemällä
+  despawnRadius: 95.0,
+  fieldWeights: {
+    magnet_pulse: 30,
+    emp_bomb: 24,
+    overdrive: 30,
+    heal: 16,
+  },
+  enemySpecialDropChance: 0.0025, // harvinainen erikoisesine viholliselta (tankeilla 2x)
+  enemySpecialCooldown: 45,
+  enemySpecialWeights: {
+    magnet_pulse: 38,
+    emp_bomb: 24,
+    overdrive: 38,
+  },
+};
+
 export const PICKUP_CONFIG = {
   xpTiers: [
     { minValue: 8, ch: "◆", color: PALETTE.xpLarge },
@@ -1162,7 +1257,7 @@ export const PICKUP_CONFIG = {
   healDropChance: 0.004,
   healLowHpChance: 0.012,
   healMinDropInterval: 25,
-  healAmount: 2,
+  healAmount: FIELD_ITEMS.heal.healAmount,
   maxPickups: 220,
   despawnRadius: 95.0,
 };

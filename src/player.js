@@ -14,6 +14,8 @@ export class Player {
     this.vx = 0;
     this.vy = 0;
     this.baseMaxSpeed = PLAYER_CONFIG.maxSpeed;
+    this.passiveSpeedMult = 1;
+    this.tempSpeedMult = 1;
     this.maxSpeed = this.baseMaxSpeed;
     this.accel = PLAYER_CONFIG.accel;
     this.friction = PLAYER_CONFIG.friction;
@@ -38,13 +40,24 @@ export class Player {
     this.vx = 0;
     this.vy = 0;
     this.baseMaxSpeed = PLAYER_CONFIG.maxSpeed;
-    this.maxSpeed = this.baseMaxSpeed;
+    this.passiveSpeedMult = 1;
+    this.tempSpeedMult = 1;
+    this.recalcSpeed();
     this.basePickupRadius = PLAYER_CONFIG.pickupRadius;
     this.pickupRadius = this.basePickupRadius;
     this.damageMultiplier = 1;
 
     this.trail = [];
     this.trailDist = 0;
+  }
+
+  recalcSpeed() {
+    this.maxSpeed = this.baseMaxSpeed * this.passiveSpeedMult * this.tempSpeedMult;
+  }
+
+  setTempSpeedMultiplier(mult = 1) {
+    this.tempSpeedMult = Math.max(0.1, mult);
+    this.recalcSpeed();
   }
 
   applyModifiers({ speedMult = 1, pickupMult = 1, maxHpBonus = 0, damageMult = 1 }) {
@@ -56,7 +69,8 @@ export class Player {
     this.maxHp = newMaxHp;
     this.hp = Math.min(this.hp, this.maxHp);
 
-    this.maxSpeed = this.baseMaxSpeed * speedMult;
+    this.passiveSpeedMult = Math.max(0.1, speedMult);
+    this.recalcSpeed();
     this.pickupRadius = this.basePickupRadius * pickupMult;
     this.damageMultiplier = damageMult;
   }

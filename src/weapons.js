@@ -33,6 +33,7 @@ export class WeaponManager {
     this.kills = 0;
     this.damageMultiplier = 1;
     this.fireRateMultiplier = 1;
+    this.tempFireRateMultiplier = 1;
     this.areaMultiplier = 1;
   }
 
@@ -78,6 +79,14 @@ export class WeaponManager {
     this.damageMultiplier = Math.max(0.1, damageMult);
     this.fireRateMultiplier = Math.max(0.1, fireRateMult);
     this.areaMultiplier = Math.max(0.5, areaMult);
+  }
+
+  setTempFireRateMultiplier(mult = 1) {
+    this.tempFireRateMultiplier = Math.max(0.1, mult);
+  }
+
+  getEffectiveFireRateMult() {
+    return this.fireRateMultiplier * this.tempFireRateMultiplier;
   }
 
   getEvolution(weaponId) {
@@ -262,11 +271,12 @@ export class WeaponManager {
   updatePulse(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
     const effective = this.getEffectiveWeapon("pulse");
     const enemies = enemyManager.list;
+    const rateMult = this.getEffectiveFireRateMult();
 
     if (effective) {
       const { stats } = effective;
       this.timers.pulse += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      const interval = 1 / Math.max(0.1, stats.fireRate * rateMult);
       if (this.timers.pulse >= interval && enemies.length > 0) {
         const target = this.findNearestEnemy(playerX, playerY, enemies, stats.range + 6);
         if (target) {
@@ -349,6 +359,7 @@ export class WeaponManager {
     }
 
     const { stats, impactStyle, soundId } = effective;
+    const rateMult = this.getEffectiveFireRateMult();
 
     for (const [id, cd] of this.orbitHitCooldowns.entries()) {
       if (cd - dt <= 0) {
@@ -358,8 +369,7 @@ export class WeaponManager {
       }
     }
 
-    this.orbitAngle =
-      (this.orbitAngle + stats.speed * this.fireRateMultiplier * dt) % (Math.PI * 2);
+    this.orbitAngle = (this.orbitAngle + stats.speed * rateMult * dt) % (Math.PI * 2);
 
     while (this.orbitTrails.length < stats.count) {
       this.orbitTrails.push([]);
@@ -368,7 +378,7 @@ export class WeaponManager {
       this.orbitTrails.length = stats.count;
     }
 
-    const hitCooldown = 1 / Math.max(0.2, stats.fireRate * this.fireRateMultiplier);
+    const hitCooldown = 1 / Math.max(0.2, stats.fireRate * rateMult);
     const hitArea = stats.area * this.areaMultiplier;
     const damage = stats.damage * this.damageMultiplier;
     const powerScale = stats.damage / 10;
@@ -589,11 +599,12 @@ export class WeaponManager {
 
   updateLightning(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
     const effective = this.getEffectiveWeapon("lightning");
+    const rateMult = this.getEffectiveFireRateMult();
 
     if (effective) {
       const { stats } = effective;
       this.timers.lightning += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      const interval = 1 / Math.max(0.1, stats.fireRate * rateMult);
       if (this.timers.lightning >= interval && enemyManager.list.length > 0) {
         const fired = this.fireLightning(
           playerX,
@@ -646,11 +657,12 @@ export class WeaponManager {
   updateShockwave(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
     const effective = this.getEffectiveWeapon("shockwave");
     const enemies = enemyManager.list;
+    const rateMult = this.getEffectiveFireRateMult();
 
     if (effective) {
       const { stats } = effective;
       this.timers.shockwave += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      const interval = 1 / Math.max(0.1, stats.fireRate * rateMult);
       if (this.timers.shockwave >= interval && enemies.length > 0) {
         const detectRange = stats.range * this.areaMultiplier + 4.5;
         const nearby = this.findNearestEnemy(playerX, playerY, enemies, detectRange);
@@ -889,11 +901,12 @@ export class WeaponManager {
   updateLance(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
     const effective = this.getEffectiveWeapon("lance");
     const enemies = enemyManager.list;
+    const rateMult = this.getEffectiveFireRateMult();
 
     if (effective) {
       const { stats } = effective;
       this.timers.lance += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      const interval = 1 / Math.max(0.1, stats.fireRate * rateMult);
       if (this.timers.lance >= interval && enemies.length > 0) {
         const detectRange = stats.range * (1 + (this.areaMultiplier - 1) * 0.5) + 4;
         const target = this.findNearestEnemy(playerX, playerY, enemies, detectRange);
@@ -954,11 +967,12 @@ export class WeaponManager {
   updateAcid(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
     const effective = this.getEffectiveWeapon("acid");
     const enemies = enemyManager.list;
+    const rateMult = this.getEffectiveFireRateMult();
 
     if (effective) {
       const { stats, soundId } = effective;
       this.timers.acid += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      const interval = 1 / Math.max(0.1, stats.fireRate * rateMult);
       if (this.timers.acid >= interval && enemies.length > 0) {
         const candidates = enemies.filter(
           (e) => Math.hypot(e.x - playerX, e.y - playerY) <= stats.range + 4

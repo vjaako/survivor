@@ -6,6 +6,8 @@ import {
   SETTINGS_CONFIG,
   WEAPONS,
   EVOLUTIONS,
+  FIELD_ITEMS,
+  PALETTE,
 } from "./config.js";
 import { StorageManager } from "./storage.js";
 import { GridBuffer } from "./grid.js";
@@ -28,6 +30,10 @@ const hudMuteBtn = document.getElementById("hud-mute");
 const thumbPauseBtn = document.getElementById("thumb-pause");
 const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
+
+const statusBarWrapEl = document.getElementById("status-bar-wrap");
+const statusBarFillEl = document.getElementById("status-bar-fill");
+const statusBarLabelEl = document.getElementById("status-bar-label");
 
 const bossBarWrapEl = document.getElementById("boss-bar-wrap");
 const bossBarFillEl = document.getElementById("boss-bar-fill");
@@ -116,6 +122,12 @@ let currentChoices = [];
 let levelUpOpenedAt = 0;
 let lastWeaponHudKey = "";
 const LEVEL_UP_INPUT_DELAY_MS = 280;
+
+// Kenttäesineiden aktiiviset tehosteet & lyhyt HUD-ilmoitus
+let overdriveTimer = 0;
+let overdriveMaxDuration = FIELD_ITEMS.overdrive.duration;
+let overdriveSparkAccum = 0;
+let fieldNotice = null; // { text, color, timer, maxTimer, itemId }
 
 // Aloitusvalikon taustaruudukon rauhallinen kameran liuku
 let menuCamX = 0;
@@ -245,6 +257,144 @@ function hideResetConfirmation() {
   setResetAskBtn.style.display = "";
 }
 
+function syncTempBuffs() {
+  if (overdriveTimer > 0) {
+    player.setTempSpeedMultiplier(FIELD_ITEMS.overdrive.speedMult);
+    weapons.setTempFireRateMultiplier(FIELD_ITEMS.overdrive.fireRateMult);
+  } else {
+    player.setTempSpeedMultiplier(1);
+    weapons.setTempFireRateMultiplier(1);
+  }
+}
+
+function showFieldNotice(text, color, duration = 2.2, itemId = null) {
+  fieldNotice = {
+    text,
+    color: color || PALETTE.weaponIce,
+    timer: duration,
+    maxTimer: duration,
+    itemId,
+  };
+}
+
+function triggerEmpBomb(originX, originY) {
+  const cfg = FIELD_ITEMS.emp_bomb;
+  const screenDiagHalf = Math.hypot(grid.cols / 2, grid.rows / 2);
+  const radius = Math.max(cfg.minRadius || 22, screenDiagHalf + (cfg.radiusPadding || 4));
+
+  // 1. Pyyhi kaikki vihollisammukset purkauksen alueelta
+  let clearedProj = 0;
+  for (let i = enemies.projectiles.length - 1; i >= 0; i--) {
+    const p = enemies.projectiles[i];
+    if (Math.hypot(p.x - originX, p.y - originY) <= radius) {
+      particles.spawnProjectileClear(p.x, p.y);
+      enemies.projectiles.splice(i, 1);
+      clearedProj += 1;
+    }
+  }
+
+  // 2. Raskas vahinko tavallisille vihollisille; pomoille vain rajattu shokkivahinko (ei instakillia)
+  let killedCount = 0;
+  let bossHit = false;
+  let bossKilled = false;
+
+  for (let i = enemies.list.length - 1; i >= 0; i--) {
+    const enemy = enemies.list[i];
+    const dx = enemy.x - originX;
+    const dy = enemy.y - originY;
+    const dist = Math.hypot(dx, dy);
+    const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+
+    if (dist > radius + extraR) continue;
+
+    const len = Math.max(0.001, dist);
+    const kbX = (dx / len) * (cfg.knockback || 3.5);
+    const kbY = (dy / len) * (cfg.knockback || 3.5);
+    const hitX = enemy.x;
+    const hitY = enemy.y;
+    const material = enemy.material || "flesh";
+    const size = enemy.size || 1;
+
+    let dmg = cfg.normalDamage || 260;
+    if (enemy.isBoss) {
+      bossHit = true;
+      dmg = Math.min(
+        cfg.bossMaxDamage || 220,
+        Math.max(1, Math.round(enemy.maxHp * (cfg.bossDamagePct || 0.12)))
+      );
+    }
+
+    const killed = enemies.damageEnemy(i, dmg, kbX, kbY);
+    particles.spawnMaterialHit(hitX, hitY, material);
+
+    if (killed) {
+      killedCount += 1;
+      weapons.kills += 1;
+      particles.spawnMaterialDeath(hitX, hitY, material, size);
+      if (killed.isBoss) {
+        runBossesDefeated += 1;
+        bossKilled = true;
+      }
+      pickups.maybeDropFromEnemy(hitX, hitY, killed, player);
+    }
+  }
+
+  if (bossKilled) {
+    commitRunProgress();
+  }
+
+  particles.spawnFieldItemEffect(originX, originY, "emp_bomb", { radius });
+  return { killedCount, bossHit, clearedProj };
+}
+
+function activateFieldItem(itemId, originX = player.x, originY = player.y, preHealedAmount = 0) {
+  const cfg = FIELD_ITEMS[itemId];
+  if (!cfg) return;
+
+  if (itemId === "magnet_pulse") {
+    const pulled = pickups.pullAllXp();
+    audio.playFieldItem("magnet_pulse");
+    particles.spawnFieldItemEffect(originX, originY, "magnet_pulse");
+    const detail = pulled > 0 ? `${pulled} XP KERRALLA` : "KENTTÄ SKANNATTU";
+    showFieldNotice(`${cfg.icon} MAGNEETTIPULSSI // ${detail}`, cfg.brightColor, 2.2, itemId);
+    return;
+  }
+
+  if (itemId === "emp_bomb") {
+    const { killedCount, bossHit, clearedProj } = triggerEmpBomb(originX, originY);
+    audio.playFieldItem("emp_bomb");
+    const parts = [`${killedCount} TUHOTTU`];
+    if (clearedProj > 0) parts.push(`${clearedProj} AMM`);
+    if (bossHit) parts.push("POMO SHOKKI");
+    showFieldNotice(`${cfg.icon} EMP-POMMI // ${parts.join(" • ")}`, cfg.color, 2.4, itemId);
+    return;
+  }
+
+  if (itemId === "overdrive") {
+    const nextDuration = Math.min(
+      cfg.maxStackDuration || 14.0,
+      overdriveTimer + (cfg.duration || 8.0)
+    );
+    overdriveTimer = nextDuration;
+    overdriveMaxDuration = Math.max(cfg.duration || 8.0, nextDuration);
+    overdriveSparkAccum = 0;
+    syncTempBuffs();
+
+    audio.playFieldItem("overdrive");
+    particles.spawnFieldItemEffect(originX, originY, "overdrive");
+    showFieldNotice(`${cfg.icon} YLIKELLOTUS // +35% NOPEUS & TULI`, cfg.brightColor, 1.8, itemId);
+    return;
+  }
+
+  if (itemId === "heal") {
+    const amount = preHealedAmount > 0 ? preHealedAmount : player.heal(cfg.healAmount || 2);
+    audio.playFieldItem("heal");
+    particles.spawnFieldItemEffect(originX, originY, "heal");
+    const detail = amount > 0 ? `+${amount} HP` : "HP TÄYSI";
+    showFieldNotice(`${cfg.icon} PARANNUS // ${detail}`, cfg.brightColor, 1.8, itemId);
+  }
+}
+
 function updateWeaponHud() {
   const active = weapons.getActiveWeapons();
   const key = active.map((w) => `${w.id}:${w.level}:${w.evolved ? 1 : 0}`).join("|");
@@ -258,6 +408,42 @@ function updateWeaponHud() {
       return `<span class="${cls}" style="--accent:${w.color}" title="${title}">${w.icon}${w.level}</span>`;
     })
     .join("");
+}
+
+function updateStatusHud() {
+  const hasOverdrive = overdriveTimer > 0;
+  const hasNotice = Boolean(fieldNotice && fieldNotice.timer > 0);
+
+  if (!hasOverdrive && !hasNotice) {
+    statusBarWrapEl.classList.remove("visible");
+    return;
+  }
+
+  statusBarWrapEl.classList.add("visible");
+
+  if (hasOverdrive) {
+    const ratio = Math.max(0, Math.min(1, overdriveTimer / Math.max(0.1, overdriveMaxDuration)));
+    statusBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+
+    if (hasNotice && fieldNotice.itemId !== "overdrive") {
+      statusBarWrapEl.style.setProperty("--status-accent", fieldNotice.color);
+      statusBarLabelEl.textContent = `» ${overdriveTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
+    } else {
+      const accent = overdriveTimer <= 2.0 ? PALETTE.weaponSpark : PALETTE.weaponIce;
+      statusBarWrapEl.style.setProperty("--status-accent", accent);
+      statusBarLabelEl.textContent = `» YLIKELLOTUS ${overdriveTimer.toFixed(1)}s • +35% NOPEUS & TULI`;
+    }
+    return;
+  }
+
+  // Vain lyhyt aktivointi-ilmoitus (Magneettipulssi, EMP-pommi tai Parannus)
+  const noticeRatio = Math.max(
+    0,
+    Math.min(1, fieldNotice.timer / Math.max(0.1, fieldNotice.maxTimer))
+  );
+  statusBarWrapEl.style.setProperty("--status-accent", fieldNotice.color);
+  statusBarFillEl.style.width = `${(noticeRatio * 100).toFixed(1)}%`;
+  statusBarLabelEl.textContent = fieldNotice.text;
 }
 
 function updateBossHud() {
@@ -292,6 +478,7 @@ function updateHud() {
   xpBarFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
 
   updateWeaponHud();
+  updateStatusHud();
   updateBossHud();
   updateThumbPauseUi();
 }
@@ -343,6 +530,10 @@ function resetWorldState() {
   upgradeModalMode = "levelup";
   currentChoices = [];
   lastWeaponHudKey = "";
+  overdriveTimer = 0;
+  overdriveMaxDuration = FIELD_ITEMS.overdrive.duration;
+  overdriveSparkAccum = 0;
+  fieldNotice = null;
   runBossesDefeated = 0;
   runSavedTime = 0;
   runSavedKills = 0;
@@ -356,6 +547,7 @@ function resetWorldState() {
   pickups.reset();
   upgrades.reset();
   upgrades.syncPlayerAndWeapons(player, weapons);
+  syncTempBuffs();
 }
 
 function startNewRun() {
@@ -389,6 +581,7 @@ function openMainMenu() {
   resetWorldState();
   hideAllModals();
   hudWrapEl.classList.add("hidden");
+  statusBarWrapEl.classList.remove("visible");
   bossBarWrapEl.classList.remove("visible", "warning");
 
   updateMenuStatsUi();
@@ -950,6 +1143,43 @@ window.survivorDebug = {
     }
     updateHud();
   },
+  spawnFieldItem(itemId = "emp_bomb", dist = 4.0) {
+    if (gameState === "menu") startNewRun();
+    if (!FIELD_ITEMS[itemId]) {
+      console.warn("Tuntematon kenttäesine:", itemId, "Kelvolliset:", Object.keys(FIELD_ITEMS));
+      return;
+    }
+    pickups.spawnFieldItem(player.x + dist, player.y, itemId);
+    console.info(`Spawnattu kenttäesine: ${FIELD_ITEMS[itemId].name} (${FIELD_ITEMS[itemId].icon})`);
+  },
+  spawnAllFieldItems() {
+    if (gameState === "menu") startNewRun();
+    const ids = Object.keys(FIELD_ITEMS);
+    ids.forEach((id, idx) => {
+      const a = (idx / ids.length) * Math.PI * 2;
+      pickups.spawnFieldItem(player.x + Math.cos(a) * 5.0, player.y + Math.sin(a) * 5.0, id);
+    });
+    console.info("Spawnattu kaikki 4 kenttäesinettä pelaajan ympärille:", ids);
+  },
+  triggerFieldItem(itemId = "overdrive") {
+    if (gameState === "menu") startNewRun();
+    if (!FIELD_ITEMS[itemId]) {
+      console.warn("Tuntematon kenttäesine:", itemId, "Kelvolliset:", Object.keys(FIELD_ITEMS));
+      return;
+    }
+    audio.unlock();
+    activateFieldItem(itemId, player.x, player.y);
+    updateHud();
+  },
+  spawnXpBurst(count = 25) {
+    if (gameState === "menu") startNewRun();
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 10 + Math.random() * 24;
+      pickups.spawnXp(player.x + Math.cos(a) * d, player.y + Math.sin(a) * d, (i % 3) + 1);
+    }
+    console.info(`Ripoteltu ${count} XP-kristallia kentälle. Testaa nyt Magneettipulssi (◉)!`);
+  },
 };
 
 // Alustus
@@ -967,6 +1197,26 @@ function loop(now) {
 
   if (gameState === "playing") {
     elapsedTime += dt;
+
+    // Väliaikaisten kenttäesine-tehosteiden ja HUD-ilmoitusten päivitys
+    if (overdriveTimer > 0) {
+      overdriveTimer = Math.max(0, overdriveTimer - dt);
+      overdriveSparkAccum += dt;
+      if (overdriveSparkAccum >= 0.09) {
+        overdriveSparkAccum = 0;
+        particles.spawnOverdriveSpark(player.x, player.y);
+      }
+      if (overdriveTimer <= 0) {
+        syncTempBuffs();
+      }
+    }
+    if (fieldNotice) {
+      fieldNotice.timer -= dt;
+      if (fieldNotice.timer <= 0) {
+        fieldNotice = null;
+      }
+    }
+
     const move = getMoveVector();
     player.update(dt, move.x, move.y);
 
@@ -986,10 +1236,16 @@ function loop(now) {
       commitRunProgress();
     }
 
-    const { xpGained, healed, chestOpened } = pickups.update(dt, player);
-    if (healed > 0) {
-      audio.playHeal();
-      particles.spawnPickupEffect(player.x, player.y, "heal");
+    const { xpGained, chestOpened, fieldItems } = pickups.update(
+      dt,
+      player,
+      grid.cols,
+      grid.rows
+    );
+    if (fieldItems.length > 0) {
+      for (const item of fieldItems) {
+        activateFieldItem(item.itemId, item.x, item.y, item.amount);
+      }
     }
     if (xpGained > 0) {
       audio.playXp();

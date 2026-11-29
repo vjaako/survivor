@@ -375,6 +375,65 @@ export class AudioManager {
     }
   }
 
+  playFieldItem(itemId) {
+    if (itemId === "heal") {
+      this.playHeal();
+      return;
+    }
+
+    if (itemId === "magnet_pulse") {
+      if (!this.canPlay("field:magnet", 220)) return;
+      const notes = [330, 494, 659, 988];
+      notes.forEach((n, idx) => {
+        this.tone({
+          type: idx % 2 === 0 ? "sine" : "triangle",
+          startFreq: n,
+          endFreq: n * 1.18,
+          duration: 0.11,
+          volume: 0.2,
+          delay: idx * 0.05,
+        });
+      });
+      return;
+    }
+
+    if (itemId === "emp_bomb") {
+      if (!this.canPlay("field:emp", 250)) return;
+      this.tone({
+        type: "triangle",
+        startFreq: 175,
+        endFreq: 36,
+        duration: 0.32,
+        volume: 0.36,
+      });
+      this.tone({
+        type: "sawtooth",
+        startFreq: 1320,
+        endFreq: 185,
+        duration: 0.24,
+        volume: 0.18,
+        delay: 0.015,
+      });
+      this.noiseBurst({ duration: 0.22, volume: 0.22, filterFreq: 1800 });
+      return;
+    }
+
+    if (itemId === "overdrive") {
+      if (!this.canPlay("field:overdrive", 220)) return;
+      const notes = [440, 587.33, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        this.tone({
+          type: "sawtooth",
+          startFreq: n,
+          endFreq: n * 1.08,
+          duration: 0.09,
+          volume: 0.16,
+          delay: idx * 0.045,
+        });
+      });
+    }
+  }
+
   playEvolution() {
     if (!this.canPlay("evolution", 350)) return;
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];

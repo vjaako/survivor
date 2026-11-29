@@ -3,12 +3,14 @@ import { PALETTE, PARTICLE_CONFIG } from "./config.js";
 export class ParticleManager {
   constructor() {
     this.list = [];
+    this.waves = [];
     this.maxParticles = PARTICLE_CONFIG.maxParticles;
     this.despawnRadius = PARTICLE_CONFIG.despawnRadius;
   }
 
   reset() {
     this.list = [];
+    this.waves = [];
   }
 
   addParticle(p) {
@@ -26,6 +28,26 @@ export class ParticleManager {
       stages: p.stages,
       prio: p.prio ?? 7,
       settlePrio: p.settlePrio ?? null,
+    });
+  }
+
+  // Laajeneva tai supistuva Unicode-rengasaalto (EMP-purkaus, Magneettipulssi, Ylikellotus)
+  addWave(w) {
+    if (this.waves.length >= 12) {
+      this.waves.shift();
+    }
+    this.waves.push({
+      x: w.x,
+      y: w.y,
+      radius: w.startRadius ?? 1.0,
+      endRadius: w.endRadius ?? 18.0,
+      speed: w.speed ?? 38.0,
+      ch: w.ch || "▒",
+      color: w.color || PALETTE.weaponElectric,
+      innerCh: w.innerCh || null,
+      innerColor: w.innerColor || null,
+      prio: w.prio ?? 7,
+      stepDensity: w.stepDensity ?? 2.0,
     });
   }
 
@@ -371,7 +393,7 @@ export class ParticleManager {
     }
   }
 
-  // Supernovan pyyhkimän vihollisammuksen haihtumiskipinä
+  // Supernovan tai EMP-pommin pyyhkimän vihollisammuksen haihtumiskipinä
   spawnProjectileClear(x, y) {
     this.addParticle({
       x,
@@ -610,25 +632,211 @@ export class ParticleManager {
     }
   }
 
-  // Visuaalipalaute parannukselle, tasonnousulle, pomoarkulle ja evoluutiolle
-  spawnPickupEffect(x, y, kind = "heal") {
-    if (kind === "heal") {
-      for (let i = 0; i < 4; i++) {
-        const angle = (i / 4) * Math.PI * 2 + 0.4;
+  // Kaksikerroksiset kenttäesine-efektit (magnet_pulse | emp_bomb | overdrive | heal)
+  spawnFieldItemEffect(x, y, itemId = "heal", extra = {}) {
+    if (itemId === "magnet_pulse") {
+      // Kerros 1: supistuva sininen magneettirengas ulkoa sisään
+      this.addWave({
+        x,
+        y,
+        startRadius: 11.5,
+        endRadius: 0.8,
+        speed: -28.0,
+        ch: "♦",
+        color: PALETTE.xpMedium,
+        innerCh: "·",
+        innerColor: PALETTE.xpLarge,
+        prio: 7,
+        stepDensity: 1.4,
+      });
+
+      // Kerros 2: kirkas keskipulssi + kertyvät kipinät
+      this.addParticle({
+        x,
+        y,
+        life: 0.26,
+        prio: 7,
+        stages: [
+          { ch: "◉", color: PALETTE.hitFlash },
+          { ch: "♦", color: PALETTE.xpLarge },
+          { ch: "·", color: PALETTE.xpSmall },
+        ],
+      });
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
         this.addParticle({
-          x,
-          y,
-          vx: Math.cos(angle) * 4.5,
-          vy: Math.sin(angle) * 4.5,
-          drag: 6.5,
-          life: 0.28,
+          x: x + Math.cos(a) * 5.2,
+          y: y + Math.sin(a) * 5.2,
+          vx: -Math.cos(a) * 14.0,
+          vy: -Math.sin(a) * 14.0,
+          drag: 2.2,
+          life: 0.34,
           prio: 7,
           stages: [
-            { ch: "+", color: PALETTE.healBright },
-            { ch: "·", color: PALETTE.heal },
+            { ch: i % 2 === 0 ? "♦" : "▫", color: PALETTE.hitFlash },
+            { ch: "·", color: PALETTE.xpMedium },
           ],
         });
       }
+      return;
+    }
+
+    if (itemId === "emp_bomb") {
+      const maxR = Math.max(16, Math.min(34, extra.radius || 24));
+      // Kerros 1: laajeneva sähkömagneettinen pulssirengas + sisempi plasmakaari
+      this.addWave({
+        x,
+        y,
+        startRadius: 1.2,
+        endRadius: maxR,
+        speed: 56.0,
+        ch: "▒",
+        color: PALETTE.weaponElectric,
+        innerCh: "░",
+        innerColor: PALETTE.weaponPlasma,
+        prio: 7,
+        stepDensity: 2.1,
+      });
+      this.addWave({
+        x,
+        y,
+        startRadius: 1.0,
+        endRadius: maxR * 0.85,
+        speed: 44.0,
+        ch: "~",
+        color: PALETTE.weaponPlasma,
+        innerCh: null,
+        innerColor: null,
+        prio: 5,
+        stepDensity: 1.3,
+      });
+
+      // Kerros 2: ytimen sähköpurkauskipinät
+      this.addParticle({
+        x,
+        y,
+        life: 0.28,
+        prio: 7,
+        stages: [
+          { ch: "Ø", color: PALETTE.hitFlash },
+          { ch: "╬", color: PALETTE.weaponPlasma },
+          { ch: "·", color: PALETTE.weaponIce },
+        ],
+      });
+      const count = 14;
+      const chars = ["~", "×", "✦", "/"];
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2 + Math.random() * 0.2;
+        const spd = 8.5 + (i % 2) * 5.0;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          drag: 4.5,
+          life: 0.36 + Math.random() * 0.12,
+          prio: 7,
+          stages: [
+            { ch: chars[i % chars.length], color: PALETTE.hitFlash },
+            { ch: "~", color: PALETTE.weaponPlasma },
+            { ch: "·", color: PALETTE.weaponIce },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (itemId === "overdrive") {
+      // Kerros 1: nopea jääminttu-keltainen kiihdytysrengas
+      this.addWave({
+        x,
+        y,
+        startRadius: 1.0,
+        endRadius: 6.8,
+        speed: 28.0,
+        ch: "»",
+        color: PALETTE.weaponSpark,
+        innerCh: "·",
+        innerColor: PALETTE.weaponIce,
+        prio: 7,
+        stepDensity: 1.3,
+      });
+
+      // Kerros 2: kirkkaat vauhtikipinät
+      const count = 12;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        const spd = 6.5 + (i % 2) * 3.5;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          drag: 5.5,
+          life: 0.34,
+          prio: 7,
+          stages: [
+            { ch: i % 2 === 0 ? "»" : "✦", color: PALETTE.hitFlash },
+            { ch: "✦", color: PALETTE.weaponSpark },
+            { ch: "·", color: PALETTE.weaponIce },
+          ],
+        });
+      }
+      return;
+    }
+
+    // Parannus (+): kaksikerroksinen vihreä parannuspurkaus
+    this.addParticle({
+      x,
+      y,
+      life: 0.24,
+      prio: 7,
+      stages: [
+        { ch: "+", color: PALETTE.hitFlash },
+        { ch: "+", color: PALETTE.healBright },
+      ],
+    });
+    const count = 6;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const spd = 4.2 + (i % 2) * 2.0;
+      this.addParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        drag: 6.0,
+        life: 0.3,
+        prio: 7,
+        stages: [
+          { ch: i % 2 === 0 ? "+" : "✦", color: PALETTE.healBright },
+          { ch: "·", color: PALETTE.heal },
+        ],
+      });
+    }
+  }
+
+  // Kevyt vauhtikipinä pelaajan vanalle Ylikellotuksen aikana (prio 3)
+  spawnOverdriveSpark(x, y) {
+    const ox = (Math.random() - 0.5) * 1.4;
+    const oy = (Math.random() - 0.5) * 1.4;
+    this.addParticle({
+      x: x + ox,
+      y: y + oy,
+      life: 0.22,
+      prio: 3,
+      stages: [
+        { ch: "»", color: PALETTE.weaponSpark },
+        { ch: "·", color: PALETTE.weaponIce },
+      ],
+    });
+  }
+
+  // Visuaalipalaute parannukselle, tasonnousulle, pomoarkulle ja evoluutiolle
+  spawnPickupEffect(x, y, kind = "heal") {
+    if (kind === "heal") {
+      this.spawnFieldItemEffect(x, y, "heal");
       return;
     }
 
@@ -702,6 +910,15 @@ export class ParticleManager {
   }
 
   update(dt, playerX, playerY) {
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i];
+      w.radius += w.speed * dt;
+      const done = w.speed >= 0 ? w.radius >= w.endRadius : w.radius <= w.endRadius;
+      if (done) {
+        this.waves.splice(i, 1);
+      }
+    }
+
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.life -= dt;
@@ -729,6 +946,32 @@ export class ParticleManager {
     const centerX = Math.floor(grid.cols / 2);
     const centerY = Math.floor(grid.rows / 2);
 
+    // 1. Laajenevat / supistuvat rengasaallot
+    for (const w of this.waves) {
+      if (w.radius <= 0.4) continue;
+      const steps = Math.max(16, Math.ceil(2 * Math.PI * w.radius * w.stepDensity));
+      for (let s = 0; s < steps; s++) {
+        const a = (s / steps) * Math.PI * 2;
+        const wx = w.x + Math.cos(a) * w.radius;
+        const wy = w.y + Math.sin(a) * w.radius;
+        grid.setCell(centerX + (wx - camX), centerY + (wy - camY), w.ch, w.color, w.prio);
+
+        if (w.innerCh && w.radius > 2.2 && s % 2 === 0) {
+          const ir = w.radius - 1.15;
+          const ix = w.x + Math.cos(a) * ir;
+          const iy = w.y + Math.sin(a) * ir;
+          grid.setCell(
+            centerX + (ix - camX),
+            centerY + (iy - camY),
+            w.innerCh,
+            w.innerColor,
+            Math.max(3, w.prio - 2)
+          );
+        }
+      }
+    }
+
+    // 2. Yksittäiset partikkelit
     for (const p of this.list) {
       const progress = 1 - p.life / Math.max(0.001, p.maxLife);
       const stageIdx = Math.min(
