@@ -178,6 +178,69 @@ export class AudioManager {
     });
   }
 
+  playStageAlert(kind = "stage") {
+    if (!this.canPlay(`stage:${kind}`, 350)) return;
+
+    if (kind === "formation") {
+      this.tone({
+        type: "sawtooth",
+        startFreq: 310,
+        endFreq: 245,
+        duration: 0.09,
+        volume: 0.17,
+      });
+      this.tone({
+        type: "sawtooth",
+        startFreq: 370,
+        endFreq: 290,
+        duration: 0.11,
+        volume: 0.19,
+        delay: 0.11,
+      });
+      return;
+    }
+
+    this.tone({
+      type: "triangle",
+      startFreq: 440,
+      endFreq: 554.37,
+      duration: 0.08,
+      volume: 0.15,
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 659.25,
+      endFreq: 783.99,
+      duration: 0.11,
+      volume: 0.16,
+      delay: 0.07,
+    });
+  }
+
+  playVictory() {
+    if (!this.canPlay("victory", 500)) return;
+    const fanfare = [523.25, 659.25, 783.99, 1046.5, 987.77, 1318.51, 1567.98];
+    fanfare.forEach((n, idx) => {
+      const isLast = idx === fanfare.length - 1;
+      this.tone({
+        type: idx % 2 === 0 ? "triangle" : "sine",
+        startFreq: n,
+        endFreq: n * 1.015,
+        duration: isLast ? 0.42 : 0.13,
+        volume: isLast ? 0.28 : 0.21,
+        delay: idx * 0.075,
+      });
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 261.63,
+      endFreq: 523.25,
+      duration: 0.52,
+      volume: 0.2,
+      delay: 0.06,
+    });
+  }
+
   playShoot(weaponId) {
     // --- Perusaseet ---
     if (weaponId === "pulse") {

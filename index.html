@@ -108,6 +108,9 @@
       letter-spacing: 0.06em;
       white-space: nowrap;
     }
+    #hud-time.endless {
+      color: #facc15;
+    }
     #hud-right {
       display: flex;
       justify-content: flex-end;
@@ -182,6 +185,42 @@
       font-weight: 700;
       letter-spacing: 0.05em;
       color: var(--status-accent, #99f6e4);
+      text-shadow: 0 1px 0 #090d14;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Ehdollinen TUI-vaihe- ja muodostelmailmoituspalkki */
+    #stage-bar-wrap {
+      display: none;
+      position: relative;
+      height: 17px;
+      background: #0b111c;
+      border-top: 1px solid var(--stage-accent, #99f6e4);
+      overflow: hidden;
+    }
+    #stage-bar-wrap.visible {
+      display: block;
+    }
+    #stage-bar-fill {
+      width: 100%;
+      height: 100%;
+      background: var(--stage-accent, #99f6e4);
+      opacity: 0.16;
+      transition: width 0.08s linear;
+    }
+    #stage-bar-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--stage-accent, #99f6e4);
       text-shadow: 0 1px 0 #090d14;
       white-space: nowrap;
       overflow: hidden;
@@ -669,7 +708,7 @@
       border-top-color: #713f12;
     }
 
-    /* Game Over & yhteiset TUI-painikkeet */
+    /* Game Over, Voitto & yhteiset TUI-painikkeet */
     .go-stats {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -685,6 +724,20 @@
     .go-stat:last-child {
       border-right: none;
     }
+    .vic-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      border-top: 1px solid #713f12;
+      border-left: 1px solid #713f12;
+      margin: 10px 0 14px;
+      background: #120f06;
+    }
+    .vic-stat {
+      padding: 8px 6px;
+      text-align: center;
+      border-right: 1px solid #713f12;
+      border-bottom: 1px solid #713f12;
+    }
     .go-stat-label {
       display: block;
       font-size: 10px;
@@ -692,10 +745,16 @@
       margin-bottom: 3px;
       letter-spacing: 0.05em;
     }
+    .vic-stats .go-stat-label {
+      color: #ca8a04;
+    }
     .go-stat-val {
       font-size: 15px;
       font-weight: 700;
       color: #f8fafc;
+    }
+    .go-stat-val.gold {
+      color: #facc15;
     }
     .go-record {
       display: none;
@@ -745,6 +804,16 @@
       color: #99f6e4;
       background: #0e1c22;
     }
+    .tui-btn.gold-btn {
+      border-color: #facc15;
+      color: #fef08a;
+      background: #201a06;
+    }
+    .tui-btn.gold-btn:hover,
+    .tui-btn.gold-btn:focus-visible {
+      background: #2d2409;
+      border-color: #fef08a;
+    }
     .tui-btn.revive {
       border-color: #22c55e;
       color: #4ade80;
@@ -787,6 +856,10 @@
       <div id="status-bar-fill"></div>
       <span id="status-bar-label"></span>
     </div>
+    <div id="stage-bar-wrap" aria-live="polite">
+      <div id="stage-bar-fill"></div>
+      <span id="stage-bar-label"></span>
+    </div>
     <div id="boss-bar-wrap" aria-live="polite">
       <div id="boss-bar-fill"></div>
       <span id="boss-bar-label"></span>
@@ -802,7 +875,7 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SURVIVOR // UNICODE GRID</span>
-        <span>[v0.5d]</span>
+        <span>[v0.5]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
@@ -853,7 +926,7 @@
         <span id="pause-time-tag">00:00</span>
       </div>
       <div class="tui-body">
-        <p class="tui-sub" id="pause-summary">▸ Taso 1 • Tuhotut 0 • HP 5/5</p>
+        <p class="tui-sub" id="pause-summary">▸ Vaihe 1/11 • Taso 1 • KO 0 • HP 5/5</p>
         <div class="tui-actions">
           <button class="tui-btn revive" id="pause-resume-btn" type="button">▸ [ESC/P] JATKA</button>
           <button class="tui-btn" id="pause-settings-btn" type="button">▸ [S] ASETUKSET</button>
@@ -936,6 +1009,43 @@
       <div class="tui-body">
         <p class="tui-sub" id="lu-subtitle">▸ Valitse 1 päivitys [1-3]</p>
         <div id="lu-cards"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Voitto / Loputon tila -->
+  <section id="victory-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="vic-heading">
+    <div class="tui-window gold">
+      <div class="tui-header">
+        <span id="vic-heading">★ VOITTO // AIKAJANA LÄPÄISTY</span>
+        <span>[v0.5]</span>
+      </div>
+      <div class="tui-body">
+        <p class="tui-sub" id="vic-subtitle">▸ Kaikki pomot kaadettu! Jatka Loputtomassa tilassa tai aloita uusi kierros.</p>
+        <div class="go-record" id="vic-record-tag">✦ UUSI AIKAENNÄTYS TALLENNETTU ✦</div>
+        <div class="vic-stats">
+          <div class="vic-stat">
+            <span class="go-stat-label">AIKA</span>
+            <span class="go-stat-val" id="vic-time">00:00</span>
+          </div>
+          <div class="vic-stat">
+            <span class="go-stat-label">TASO</span>
+            <span class="go-stat-val" id="vic-level">1</span>
+          </div>
+          <div class="vic-stat">
+            <span class="go-stat-label">TUHOTUT</span>
+            <span class="go-stat-val gold" id="vic-kills">0</span>
+          </div>
+          <div class="vic-stat">
+            <span class="go-stat-label">KAADETUT POMOT</span>
+            <span class="go-stat-val gold" id="vic-bosses">0</span>
+          </div>
+        </div>
+        <div class="tui-actions">
+          <button class="tui-btn gold-btn" id="vic-endless-btn" type="button">▸ [E] JATKA LOPUTTOMASSA TILASSA (∞)</button>
+          <button class="tui-btn restart" id="vic-restart-btn" type="button">▸ [R] ALOITA UUDELLEEN</button>
+          <button class="tui-btn" id="vic-menu-btn" type="button">▸ [Q] PÄÄVALIKKO</button>
+        </div>
       </div>
     </div>
   </section>

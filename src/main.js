@@ -5,6 +5,7 @@ import {
   CHEST_CONFIG,
   SETTINGS_CONFIG,
   ENEMY_TYPES,
+  WAVE_CONFIG,
   WEAPONS,
   EVOLUTIONS,
   FIELD_ITEMS,
@@ -35,6 +36,10 @@ const xpBarFillEl = document.getElementById("xp-bar-fill");
 const statusBarWrapEl = document.getElementById("status-bar-wrap");
 const statusBarFillEl = document.getElementById("status-bar-fill");
 const statusBarLabelEl = document.getElementById("status-bar-label");
+
+const stageBarWrapEl = document.getElementById("stage-bar-wrap");
+const stageBarFillEl = document.getElementById("stage-bar-fill");
+const stageBarLabelEl = document.getElementById("stage-bar-label");
 
 const bossBarWrapEl = document.getElementById("boss-bar-wrap");
 const bossBarFillEl = document.getElementById("boss-bar-fill");
@@ -83,6 +88,18 @@ const luLevelTagEl = document.getElementById("lu-level-tag");
 const luSubtitleEl = document.getElementById("lu-subtitle");
 const luCardsEl = document.getElementById("lu-cards");
 
+// Voitto / Loputon tila
+const victoryModalEl = document.getElementById("victory-modal");
+const vicSubtitleEl = document.getElementById("vic-subtitle");
+const vicRecordTagEl = document.getElementById("vic-record-tag");
+const vicTimeEl = document.getElementById("vic-time");
+const vicLevelEl = document.getElementById("vic-level");
+const vicKillsEl = document.getElementById("vic-kills");
+const vicBossesEl = document.getElementById("vic-bosses");
+const vicEndlessBtn = document.getElementById("vic-endless-btn");
+const vicRestartBtn = document.getElementById("vic-restart-btn");
+const vicMenuBtn = document.getElementById("vic-menu-btn");
+
 // Game Over
 const gameOverEl = document.getElementById("game-over");
 const goRecordTagEl = document.getElementById("go-record-tag");
@@ -113,7 +130,7 @@ let pointerCurrent = null;
 let activeJoystickRadiusPx = INPUT_CONFIG.joystickRadiusPx;
 let activeJoystickDeadzonePx = INPUT_CONFIG.joystickDeadzonePx;
 
-// Pelitila: "menu" | "playing" | "paused" | "settings" | "levelup" | "gameover"
+// Pelitila: "menu" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
 let gameState = "menu";
 let settingsReturnState = "menu";
 let upgradeModalMode = "levelup"; // "levelup" | "chest"
@@ -124,17 +141,18 @@ let levelUpOpenedAt = 0;
 let lastWeaponHudKey = "";
 const LEVEL_UP_INPUT_DELAY_MS = 280;
 
-// Kenttäesineiden aktiiviset tehosteet & lyhyt HUD-ilmoitus
+// Kenttäesineiden ja vaiheilmoitusten aktiiviset HUD-tilat
 let overdriveTimer = 0;
 let overdriveMaxDuration = FIELD_ITEMS.overdrive.duration;
 let overdriveSparkAccum = 0;
 let fieldNotice = null; // { text, color, timer, maxTimer, itemId }
+let stageNotice = null; // { text, color, timer, maxTimer }
 
 // Aloitusvalikon taustaruudukon rauhallinen kameran liuku
 let menuCamX = 0;
 let menuCamY = 0;
 
-// Kierroksen delta-tallennuksen seuranta (estää tuplalaskennan Revivessä)
+// Kierroksen delta-tallennuksen seuranta (estää tuplalaskennan Revivessä ja Voitto -> Loputon tilassa)
 let runActive = false;
 let runBossesDefeated = 0;
 let runSavedTime = 0;
@@ -285,17 +303,43 @@ function showFieldNotice(text, color, duration = 2.2, itemId = null) {
   };
 }
 
-// Keskitetty kuolemakäsittely: hoitaa pomolaskurin, Jakautujan jakautumisen (myös EMP-tapossa) ja pudotukset
+function showStageNotice(text, color = PALETTE.weaponIce, duration = 3.2) {
+  stageNotice = {
+    text,
+    color,
+    timer: duration,
+    maxTimer: duration,
+  };
+}
+
+function consumeWaveEvents(events) {
+  if (!Array.isArray(events) || events.length === 0) return;
+  for (const ev of events) {
+    const label = ev.subtitle ? `${ev.title} • ${ev.subtitle}` : ev.title;
+    showStageNotice(label, ev.color || PALETTE.weaponIce, ev.duration || 3.2);
+  }
+}
+
+// Keskitetty kuolemakäsittely: hoitaa pomolaskurin, aikajanan etenemisen/voiton, Jakautujan ja pudotukset
 function handleEnemyDeath(dead) {
-  if (!dead) return false;
+  if (!dead) return { wasBoss: false, victory: false, bossName: null };
   let wasBoss = false;
+  let victory = false;
+  let bossName = null;
+
   if (dead.isBoss) {
     runBossesDefeated += 1;
     wasBoss = true;
+    const outcome = waves.onBossDefeated(dead);
+    if (outcome?.victory) {
+      victory = true;
+      bossName = outcome.bossName || dead.name || "POMO";
+    }
   }
+
   enemies.spawnSplitChildren(dead, particles, audio);
   pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
-  return wasBoss;
+  return { wasBoss, victory, bossName };
 }
 
 function triggerEmpBomb(originX, originY) {
@@ -364,10 +408,11 @@ function triggerEmpBomb(originX, originY) {
 
   // Jakautujat jakautuvat sirpaleiksi vasta EMP-silmukan jälkeen, etteivät sirpaleet tuhoudu heti
   let bossKilled = false;
+  let victoryBossName = null;
   for (const dead of empKilled) {
-    if (handleEnemyDeath(dead)) {
-      bossKilled = true;
-    }
+    const res = handleEnemyDeath(dead);
+    if (res.wasBoss) bossKilled = true;
+    if (res.victory) victoryBossName = res.bossName;
   }
 
   if (bossKilled) {
@@ -375,6 +420,11 @@ function triggerEmpBomb(originX, originY) {
   }
 
   particles.spawnFieldItemEffect(originX, originY, "emp_bomb", { radius });
+
+  if (victoryBossName) {
+    triggerVictoryModal(victoryBossName);
+  }
+
   return { killedCount: empKilled.length, bossHit, clearedProj };
 }
 
@@ -467,7 +517,6 @@ function updateStatusHud() {
     return;
   }
 
-  // Vain lyhyt aktivointi-ilmoitus (Magneettipulssi, EMP-pommi tai Parannus)
   const noticeRatio = Math.max(
     0,
     Math.min(1, fieldNotice.timer / Math.max(0.1, fieldNotice.maxTimer))
@@ -475,6 +524,19 @@ function updateStatusHud() {
   statusBarWrapEl.style.setProperty("--status-accent", fieldNotice.color);
   statusBarFillEl.style.width = `${(noticeRatio * 100).toFixed(1)}%`;
   statusBarLabelEl.textContent = fieldNotice.text;
+}
+
+function updateStageHud() {
+  if (!stageNotice || stageNotice.timer <= 0) {
+    stageBarWrapEl.classList.remove("visible");
+    return;
+  }
+
+  stageBarWrapEl.classList.add("visible");
+  const ratio = Math.max(0, Math.min(1, stageNotice.timer / Math.max(0.1, stageNotice.maxTimer)));
+  stageBarWrapEl.style.setProperty("--stage-accent", stageNotice.color);
+  stageBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+  stageBarLabelEl.textContent = stageNotice.text;
 }
 
 function updateBossHud() {
@@ -502,7 +564,10 @@ function updateBossHud() {
 function updateHud() {
   hudHpEl.textContent = `HP ${player.hp}/${player.maxHp}`;
   hudLvEl.textContent = `LV ${upgrades.level}`;
-  hudTimeEl.textContent = formatTime(elapsedTime);
+  hudTimeEl.textContent = waves.endlessMode
+    ? `∞ ${formatTime(elapsedTime)}`
+    : formatTime(elapsedTime);
+  hudTimeEl.classList.toggle("endless", waves.endlessMode);
   hudKillsEl.textContent = `KO ${weapons.kills}`;
 
   const xpRatio = Math.max(0, Math.min(1, upgrades.xp / Math.max(1, upgrades.xpToNext)));
@@ -510,6 +575,7 @@ function updateHud() {
 
   updateWeaponHud();
   updateStatusHud();
+  updateStageHud();
   updateBossHud();
   updateThumbPauseUi();
 }
@@ -527,6 +593,7 @@ function hideAllModals() {
   settingsModalEl.classList.remove("visible");
   levelUpEl.classList.remove("visible");
   luWindowEl.classList.remove("gold");
+  victoryModalEl.classList.remove("visible");
   gameOverEl.classList.remove("visible");
 }
 
@@ -565,6 +632,7 @@ function resetWorldState() {
   overdriveMaxDuration = FIELD_ITEMS.overdrive.duration;
   overdriveSparkAccum = 0;
   fieldNotice = null;
+  stageNotice = null;
   runBossesDefeated = 0;
   runSavedTime = 0;
   runSavedKills = 0;
@@ -613,6 +681,7 @@ function openMainMenu() {
   hideAllModals();
   hudWrapEl.classList.add("hidden");
   statusBarWrapEl.classList.remove("visible");
+  stageBarWrapEl.classList.remove("visible");
   bossBarWrapEl.classList.remove("visible", "warning");
 
   updateMenuStatsUi();
@@ -621,13 +690,23 @@ function openMainMenu() {
   updateThumbPauseUi();
 }
 
+function buildPauseSummaryText() {
+  const info = waves.getStageSummary();
+  const stageTag = info.endlessMode
+    ? `∞ Aalto`
+    : `Vaihe ${info.index + 1}/${Math.max(1, info.total)}`;
+  return `▸ ${stageTag} • Taso ${upgrades.level} • KO ${weapons.kills} • HP ${player.hp}/${player.maxHp}`;
+}
+
 function openPauseMenu() {
   if (gameState !== "playing") return;
   clearInputs();
   hideAllModals();
 
-  pauseTimeTagEl.textContent = formatTime(elapsedTime);
-  pauseSummaryEl.textContent = `▸ Taso ${upgrades.level} • Tuhotut ${weapons.kills} • HP ${player.hp}/${player.maxHp}`;
+  pauseTimeTagEl.textContent = waves.endlessMode
+    ? `∞ ${formatTime(elapsedTime)}`
+    : formatTime(elapsedTime);
+  pauseSummaryEl.textContent = buildPauseSummaryText();
   pauseMenuEl.classList.add("visible");
   gameState = "paused";
   updateThumbPauseUi();
@@ -662,8 +741,10 @@ function closeSettingsModal() {
   setFeedbackEl.textContent = "";
 
   if (settingsReturnState === "paused") {
-    pauseTimeTagEl.textContent = formatTime(elapsedTime);
-    pauseSummaryEl.textContent = `▸ Taso ${upgrades.level} • Tuhotut ${weapons.kills} • HP ${player.hp}/${player.maxHp}`;
+    pauseTimeTagEl.textContent = waves.endlessMode
+      ? `∞ ${formatTime(elapsedTime)}`
+      : formatTime(elapsedTime);
+    pauseSummaryEl.textContent = buildPauseSummaryText();
     pauseMenuEl.classList.add("visible");
     gameState = "paused";
   } else {
@@ -798,6 +879,43 @@ function selectUpgrade(index) {
   }
 }
 
+function triggerVictoryModal(bossName = "YDINKOLOSSI") {
+  if (gameState === "victory") return;
+  gameState = "victory";
+  clearInputs();
+  hideAllModals();
+  updateThumbPauseUi();
+
+  const { isNewBestTime } = commitRunProgress();
+  audio.playVictory();
+  particles.spawnPickupEffect(player.x, player.y, "evolution");
+
+  vicSubtitleEl.textContent = `▸ ${bossName} kaadettu ja aikajana läpäisty! Voit jatkaa Loputtomassa tilassa.`;
+  vicRecordTagEl.classList.toggle("visible", isNewBestTime);
+  vicTimeEl.textContent = formatTime(elapsedTime);
+  vicLevelEl.textContent = `LV ${upgrades.level}`;
+  vicKillsEl.textContent = String(weapons.kills);
+  vicBossesEl.textContent = String(runBossesDefeated);
+
+  victoryModalEl.classList.add("visible");
+  updateHud();
+}
+
+function continueEndlessMode() {
+  if (gameState !== "victory") return;
+  audio.unlock();
+  clearInputs();
+  victoryModalEl.classList.remove("visible");
+
+  waves.enterEndlessMode(audio);
+  consumeWaveEvents(waves.drainEvents());
+
+  gameState = "playing";
+  updateThumbPauseUi();
+  audio.playUiClick();
+  updateHud();
+}
+
 function triggerGameOver() {
   if (gameState === "gameover") return;
   gameState = "gameover";
@@ -809,6 +927,7 @@ function triggerGameOver() {
 
   levelUpEl.classList.remove("visible");
   luWindowEl.classList.remove("gold");
+  victoryModalEl.classList.remove("visible");
   goRecordTagEl.classList.toggle("visible", isNewBestTime);
   goTimeEl.textContent = formatTime(elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
@@ -926,6 +1045,14 @@ settingsBackBtn.addEventListener("click", () => {
   closeSettingsModal();
 });
 
+vicEndlessBtn.addEventListener("click", continueEndlessMode);
+vicRestartBtn.addEventListener("click", startNewRun);
+vicMenuBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.playUiClick();
+  openMainMenu();
+});
+
 reviveBtn.addEventListener("click", revivePlayer);
 restartBtn.addEventListener("click", startNewRun);
 goMenuBtn.addEventListener("click", () => {
@@ -986,6 +1113,25 @@ window.addEventListener("keydown", (e) => {
     if (k === "1" || k === "2" || k === "3") {
       e.preventDefault();
       selectUpgrade(Number(k) - 1);
+    }
+    return;
+  }
+
+  if (gameState === "victory") {
+    if (k === "e" || k === "enter" || k === " ") {
+      e.preventDefault();
+      continueEndlessMode();
+      return;
+    }
+    if (k === "r") {
+      e.preventDefault();
+      startNewRun();
+      return;
+    }
+    if (k === "q" || k === "escape") {
+      e.preventDefault();
+      audio.playUiClick();
+      openMainMenu();
     }
     return;
   }
@@ -1135,6 +1281,78 @@ function checkEnemyContacts() {
 
 // Kevyt selainkonsolin pikatestityökalu (ei vaikuta normaaliin pelaamiseen)
 window.survivorDebug = {
+  listStages() {
+    const rows = waves.getTimeline().map((s, idx) => ({
+      index: idx,
+      id: s.id,
+      type: s.type,
+      duration: `${s.duration}s`,
+      title: s.title,
+    }));
+    console.table(rows);
+    return rows;
+  },
+  stageInfo() {
+    const info = waves.getStageSummary();
+    console.info("Nykyinen vaihe:", info);
+    return info;
+  },
+  jumpStage(index = 0) {
+    if (gameState === "menu") startNewRun();
+    if (gameState === "victory" || gameState === "gameover") {
+      hideAllModals();
+      gameState = "playing";
+    }
+    audio.unlock();
+    const info = waves.jumpToStage(index, enemies, audio);
+    consumeWaveEvents(waves.drainEvents());
+    updateHud();
+    console.info(`Siirrytty vaiheeseen [${info.index}]: ${info.title} (${info.type}).`);
+    return info;
+  },
+  spawnFormation(id = "ring") {
+    if (gameState === "menu") startNewRun();
+    if (!WAVE_CONFIG.formations[id]) {
+      console.warn("Tuntematon muodostelma:", id, "Kelvolliset:", Object.keys(WAVE_CONFIG.formations));
+      return 0;
+    }
+    audio.unlock();
+    const stage = waves.getCurrentStage();
+    const hpScale = stage?.hpScale || 1.0;
+    const count = waves.spawnFormation(
+      id,
+      enemies,
+      grid.cols,
+      grid.rows,
+      player.x,
+      player.y,
+      hpScale,
+      null,
+      null,
+      audio
+    );
+    consumeWaveEvents(waves.drainEvents());
+    updateHud();
+    console.info(`Spawnattu muodostelma "${id}" (${count} vihollista).`);
+    return count;
+  },
+  triggerVictory() {
+    if (gameState === "menu") startNewRun();
+    audio.unlock();
+    waves.completedTimeline = true;
+    triggerVictoryModal("YDINKOLOSSI");
+    console.info("Voitto-ikkuna avattu (testi).");
+  },
+  startEndless() {
+    if (gameState === "menu") startNewRun();
+    audio.unlock();
+    hideAllModals();
+    waves.enterEndlessMode(audio);
+    consumeWaveEvents(waves.drainEvents());
+    gameState = "playing";
+    updateHud();
+    console.info("Loputon tila (∞) käynnistetty.");
+  },
   prepEvolution(weaponId = "pulse") {
     if (gameState === "menu") startNewRun();
     const wpn = WEAPONS[weaponId];
@@ -1188,6 +1406,7 @@ window.survivorDebug = {
     console.info(`Spawnattu pomo: ${boss.name} (${boss.type}, HP ${boss.maxHp}).`);
   },
   clearEnemies() {
+    waves.clearActiveBossTracking();
     enemies.list = [];
     enemies.projectiles = [];
     enemies.hazardRings = [];
@@ -1284,7 +1503,7 @@ function loop(now) {
   if (gameState === "playing") {
     elapsedTime += dt;
 
-    // Väliaikaisten kenttäesine-tehosteiden ja HUD-ilmoitusten päivitys
+    // Väliaikaisten kenttäesine-tehosteiden ja vaiheilmoitusten päivitys
     if (overdriveTimer > 0) {
       overdriveTimer = Math.max(0, overdriveTimer - dt);
       overdriveSparkAccum += dt;
@@ -1302,11 +1521,30 @@ function loop(now) {
         fieldNotice = null;
       }
     }
+    if (stageNotice) {
+      stageNotice.timer -= dt;
+      if (stageNotice.timer <= 0) {
+        stageNotice = null;
+      }
+    }
 
     const move = getMoveVector();
     player.update(dt, move.x, move.y);
 
-    waves.update(dt, elapsedTime, enemies, grid.cols, grid.rows, player.x, player.y, audio);
+    const waveRes = waves.update(
+      dt,
+      elapsedTime,
+      enemies,
+      grid.cols,
+      grid.rows,
+      player.x,
+      player.y,
+      audio
+    );
+    if (waveRes?.events?.length) {
+      consumeWaveEvents(waveRes.events);
+    }
+
     const enemyEffects = enemies.update(
       dt,
       player.x,
@@ -1323,42 +1561,52 @@ function loop(now) {
 
     const killedEnemies = weapons.update(dt, player.x, player.y, enemies, particles, audio);
     let bossKilledThisFrame = false;
+    let victoryBossName = null;
     for (const dead of killedEnemies) {
-      if (handleEnemyDeath(dead)) {
-        bossKilledThisFrame = true;
-      }
+      const res = handleEnemyDeath(dead);
+      if (res.wasBoss) bossKilledThisFrame = true;
+      if (res.victory) victoryBossName = res.bossName;
     }
     if (bossKilledThisFrame) {
       commitRunProgress();
     }
-
-    const { xpGained, chestOpened, fieldItems } = pickups.update(
-      dt,
-      player,
-      grid.cols,
-      grid.rows
-    );
-    if (fieldItems.length > 0) {
-      for (const item of fieldItems) {
-        activateFieldItem(item.itemId, item.x, item.y, item.amount);
-      }
-    }
-    if (xpGained > 0) {
-      audio.playXp();
-      upgrades.addXp(xpGained);
-    }
-
-    particles.update(dt, player.x, player.y);
-
-    if (chestOpened) {
-      openUpgradeModal("chest", chestOpened);
-    } else if (upgrades.pendingLevelUps > 0) {
-      openUpgradeModal("levelup");
+    if (victoryBossName) {
+      triggerVictoryModal(victoryBossName);
     }
 
     if (gameState === "playing") {
-      checkEnemyContacts();
+      const { xpGained, chestOpened, fieldItems } = pickups.update(
+        dt,
+        player,
+        grid.cols,
+        grid.rows
+      );
+      if (fieldItems.length > 0) {
+        for (const item of fieldItems) {
+          activateFieldItem(item.itemId, item.x, item.y, item.amount);
+          if (gameState !== "playing") break;
+        }
+      }
+      if (xpGained > 0) {
+        audio.playXp();
+        upgrades.addXp(xpGained);
+      }
+
+      particles.update(dt, player.x, player.y);
+
+      if (gameState === "playing") {
+        if (chestOpened) {
+          openUpgradeModal("chest", chestOpened);
+        } else if (upgrades.pendingLevelUps > 0) {
+          openUpgradeModal("levelup");
+        }
+      }
+
+      if (gameState === "playing") {
+        checkEnemyContacts();
+      }
     }
+
     updateHud();
   }
 

@@ -46,7 +46,7 @@ export const PALETTE = {
   xpMedium: "#60a5fa",
   xpLarge: "#818cf8",
 
-  // Aarre, Pomoarkku & ase-evoluutiot (kulta = arvotavaraa / pysyvää edistystä / evoluutio)
+  // Aarre, Pomoarkku, ase-evoluutiot & voitto (kulta)
   gold: "#facc15",
   goldBright: "#fef08a",
   goldDim: "#a16207",
@@ -303,7 +303,7 @@ export const ENEMY_TYPES = {
     material: "armored",
     size: 3,
     hitRadius: 1.65,
-    escortClearRadius: 3.4, // pitää tavalliset viholliset irti pomon ympäriltä, jotta pomo ei hautaudu
+    escortClearRadius: 3.4,
     knockbackResist: 0.92,
     slowResist: 0.6,
     attackCooldown: 4.0,
@@ -340,7 +340,6 @@ export const ENEMY_TYPES = {
     slowResist: 0.55,
     attackCooldown: 3.6,
     recoverDuration: 0.55,
-    // Hyökkäys 1: pyörivä spiraali-/kehäryöppy
     spiralWindup: 0.8,
     spiralWaves: 3,
     spiralWaveInterval: 0.26,
@@ -348,7 +347,6 @@ export const ENEMY_TYPES = {
     spiralSpeed: 8.6,
     spiralRange: 27.0,
     spiralDamage: 1,
-    // Hyökkäys 2: telegrafoitu imupulssi + risteävä 4-suuntainen energiakuvio
     pulseWindup: 0.95,
     pullRadius: 14.0,
     pullStrength: 6.2,
@@ -379,18 +377,15 @@ export const ENEMY_TYPES = {
     slowResist: 0.7,
     attackCooldown: 3.8,
     recoverDuration: 0.65,
-    // Hyökkäys 1: laajeneva aukollinen vaararengas / paineaalto
     slamWindup: 1.0,
     slamMaxRadius: 11.5,
     slamSpeed: 10.5,
     slamThickness: 1.05,
     slamGapHalfAngle: 0.34,
     slamDamage: 1,
-    // Hyökkäys 2: raskas telegrafoitu syöksy
     chargeWindup: 0.95,
     chargeDuration: 0.7,
     chargeSpeed: 15.0,
-    // Hyökkäys 3: raskas suunnattu ammusryöppy
     volleyWindup: 0.85,
     volleyFanCount: 5,
     volleySpread: 0.18,
@@ -400,63 +395,276 @@ export const ENEMY_TYPES = {
   },
 };
 
-// Aalto-ohjaimen (src/waves.js) ajastukset ja spawn-painotukset.
+// Datavetoinen 45 s / erillinen 75 s pomojakso -sekvenssiaikajana (src/waves.js).
+// Kierroksen pituus määräytyy suoraan timeline-taulukon sisällöstä ilman kovakoodattua loppuaikaa.
 export const WAVE_CONFIG = {
-  firstBossTime: 180,          // 3:00 — ensimmäinen pomo
-  bossRepeatInterval: 180,     // seuraavat pomot 6:00, 9:00 jne.
+  normalStageDuration: 45,
+  bossStageDuration: 75,
   bossWarningDuration: 3.5,    // varoitusbannerin kesto ennen pomon tuloa (s)
-  bossHpScalePerSpawn: 1.45,   // myöhempien pomojen HP-kerroin
-  bossType: "boss_warden",
-  bossEscortCount: 4,          // kertalukuinen saattue pomon rinnalle (ei loputonta massaa)
-  bossSpawnIntervalMult: 2.2,  // pidentää normaalia spawn-väliä pomotaistelun aikana
-  bossBatchMax: 1,             // enintään 1 lisävihollinen kerrallaan pomotaistelun aikana
-  phases: [
+  postBossDelay: 2.5,          // lyhyt hengähdys pomon kaaduttua ennen seuraavaa vaihetta (s)
+  bossSpawnIntervalMult: 2.2,  // pidentää taustaspawn-väliä pomotaistelun aikana
+  bossBatchMax: 1,             // enintään 1 taustavihollinen kerrallaan pomotaistelun aikana
+  bossType: "boss_warden",     // varaoletus
+
+  // 4 erottuvaa vihollismuodostelmaa
+  formations: {
+    ring: {
+      id: "ring",
+      name: "PIIRITYSRENGAS",
+      color: PALETTE.dangerOrange,
+      defaultComposition: { main: "swarmer", count: 14 },
+    },
+    rush: {
+      id: "rush",
+      name: "RYNNÄKKÖRYHMÄ",
+      color: PALETTE.dangerOrange,
+      defaultComposition: { main: "runner", count: 8 },
+    },
+    phalanx: {
+      id: "phalanx",
+      name: "PANSSARIFALANGI",
+      color: PALETTE.dangerCrimson,
+      defaultComposition: { front: "tank", back: "shooter", frontCount: 3, backCount: 5 },
+    },
+    crossfire: {
+      id: "crossfire",
+      name: "RISTITULI",
+      color: PALETTE.dangerWarning,
+      defaultComposition: { shooter: "shooter", escort: "swarmer", perSide: 3, fourWay: false },
+    },
+  },
+
+  // Täysi sekvenssiaikajana: 8 × 45 s normaalivaihe + 3 × 75 s erillinen pomojakso
+  timeline: [
     {
-      // 0:00 – 0:45: Parveilija-lämmittely
-      startTime: 0,
-      spawnInterval: 1.45,
+      id: "stage_1_swarmers",
+      type: "normal",
+      duration: 45,
+      title: "PARVEILIJAT",
+      subtitle: "Parvi lähestyy • Kerää XP-kristalleja",
+      spawnInterval: 1.42,
       batchMin: 1,
       batchMax: 1,
       hpScale: 1.0,
       weights: { swarmer: 100 },
+      formations: [],
     },
     {
-      // 0:45 – 1:30: Juoksijat tulevat mukaan
-      startTime: 45,
-      spawnInterval: 1.2,
+      id: "stage_2_runners",
+      type: "normal",
+      duration: 45,
+      title: "UUSI UHKA // JUOKSIJAT",
+      subtitle: "Nopeat juoksijat (r) & rynnäkköryhmä",
+      spawnInterval: 1.24,
       batchMin: 1,
       batchMax: 2,
-      hpScale: 1.0,
-      weights: { swarmer: 68, runner: 32 },
+      hpScale: 1.03,
+      weights: { swarmer: 64, runner: 36 },
+      formations: [
+        {
+          at: 20,
+          id: "rush",
+          label: "RYNNÄKKÖRYHMÄ",
+          composition: { main: "runner", count: 8 },
+        },
+      ],
     },
     {
-      // 1:30 – 2:15: 2x2 Tankit (armored) mukaan
-      startTime: 90,
+      id: "stage_3_tanks",
+      type: "normal",
+      duration: 45,
+      title: "UUSI UHKA // TANKIT",
+      subtitle: "2x2 panssaritankit & piiritysrengas",
+      spawnInterval: 1.12,
+      batchMin: 1,
+      batchMax: 2,
+      hpScale: 1.08,
+      weights: { swarmer: 52, runner: 30, tank: 18 },
+      formations: [
+        {
+          at: 24,
+          id: "ring",
+          label: "PIIRITYSRENGAS",
+          composition: { main: "swarmer", accent: "runner", count: 14 },
+        },
+      ],
+    },
+    {
+      id: "boss_1_warden",
+      type: "boss",
+      duration: 75,
+      title: "POMOJAKSO // RAUTAVARTIJA",
+      subtitle: "Kaada 3x3 Rautavartija edetäksesi",
+      bossType: "boss_warden",
+      bossHpScale: 1.0,
+      escorts: ["swarmer", "runner", "swarmer", "runner"],
+      spawnInterval: 2.2,
+      batchMin: 1,
+      batchMax: 1,
+      hpScale: 1.08,
+      weights: { swarmer: 65, runner: 35 },
+    },
+    {
+      id: "stage_4_shooters",
+      type: "normal",
+      duration: 45,
+      title: "UUSI UHKA // AMPUJAT",
+      subtitle: "Kaukoampujat (s) & ristitulipihti",
       spawnInterval: 1.05,
       batchMin: 1,
       batchMax: 2,
-      hpScale: 1.05,
-      weights: { swarmer: 54, runner: 30, tank: 16 },
+      hpScale: 1.18,
+      weights: { swarmer: 38, runner: 24, tank: 14, shooter: 24 },
+      formations: [
+        {
+          at: 20,
+          id: "crossfire",
+          label: "RISTITULI",
+          composition: { shooter: "shooter", escort: "swarmer", perSide: 3, fourWay: false },
+        },
+      ],
     },
     {
-      // 2:15 – 3:00: Ampujat (energy) täydentävät parven ennen pomoa
-      startTime: 135,
+      id: "stage_5_chargers",
+      type: "normal",
+      duration: 45,
+      title: "UUSI UHKA // RYNNIJÄT",
+      subtitle: "Syöksyvät rynnijät (c) & syöksykiila",
+      spawnInterval: 0.98,
+      batchMin: 2,
+      batchMax: 3,
+      hpScale: 1.25,
+      weights: { swarmer: 30, runner: 22, tank: 12, shooter: 14, charger: 22 },
+      formations: [
+        {
+          at: 18,
+          id: "rush",
+          label: "SYÖKSYKIILA",
+          composition: { main: "charger", support: "runner", count: 7 },
+        },
+      ],
+    },
+    {
+      id: "stage_6_phalanx",
+      type: "normal",
+      duration: 45,
+      title: "HAASTE // PANSSARIFALANGI",
+      subtitle: "Tankkilinja + ampujat & piiritysaalto",
       spawnInterval: 0.95,
       batchMin: 2,
       batchMax: 3,
-      hpScale: 1.12,
-      weights: { swarmer: 44, runner: 26, tank: 14, shooter: 16 },
+      hpScale: 1.32,
+      weights: { swarmer: 26, runner: 22, tank: 18, shooter: 18, charger: 16 },
+      formations: [
+        {
+          at: 12,
+          id: "phalanx",
+          label: "PANSSARIFALANGI",
+          composition: { front: "tank", back: "shooter", frontCount: 3, backCount: 5 },
+        },
+        {
+          at: 30,
+          id: "ring",
+          label: "PIIRITYSRENGAS",
+          composition: { main: "runner", accent: "charger", count: 14 },
+        },
+      ],
     },
     {
-      // 3:00+: Jatkuva aalto pomotaistelun ympärille ja jälkeen
-      startTime: 180,
-      spawnInterval: 0.9,
+      id: "boss_2_vortex",
+      type: "boss",
+      duration: 75,
+      title: "POMOJAKSO // PULSSIKUILU",
+      subtitle: "Varo spiraaleja ja imupulssia",
+      bossType: "boss_vortex",
+      bossHpScale: 1.15,
+      escorts: ["runner", "shooter", "runner", "shooter"],
+      spawnInterval: 2.1,
       batchMin: 1,
-      batchMax: 2,
-      hpScale: 1.25,
-      weights: { swarmer: 42, runner: 28, tank: 14, shooter: 16 },
+      batchMax: 1,
+      hpScale: 1.3,
+      weights: { swarmer: 45, runner: 35, shooter: 20 },
+    },
+    {
+      id: "stage_7_splitters",
+      type: "normal",
+      duration: 45,
+      title: "UUSI UHKA // JAKAUTUJAT",
+      subtitle: "2x2 Jakautujat hajoavat sirpaleiksi",
+      spawnInterval: 0.92,
+      batchMin: 2,
+      batchMax: 3,
+      hpScale: 1.42,
+      weights: { swarmer: 22, runner: 20, tank: 12, shooter: 14, charger: 12, splitter: 20 },
+      formations: [
+        {
+          at: 20,
+          id: "phalanx",
+          label: "JAKAUTUJAFALANGI",
+          composition: { front: "splitter", back: "shooter", frontCount: 3, backCount: 5 },
+        },
+      ],
+    },
+    {
+      id: "stage_8_gauntlet",
+      type: "normal",
+      duration: 45,
+      title: "LOPPUHYÖKKÄYS // TÄYSPIHTI",
+      subtitle: "4-suuntainen ristituli & sirpalekehä",
+      spawnInterval: 0.85,
+      batchMin: 2,
+      batchMax: 3,
+      hpScale: 1.52,
+      weights: { swarmer: 18, runner: 20, tank: 14, shooter: 16, charger: 16, splitter: 16 },
+      formations: [
+        {
+          at: 10,
+          id: "crossfire",
+          label: "TÄYSPIHTI",
+          composition: { shooter: "shooter", escort: "charger", perSide: 3, fourWay: true },
+        },
+        {
+          at: 28,
+          id: "ring",
+          label: "SIRPALEKEHÄ",
+          composition: { main: "runner", accent: "charger", count: 16 },
+        },
+      ],
+    },
+    {
+      id: "boss_3_colossus",
+      type: "boss",
+      duration: 75,
+      title: "VIIMEINEN POMO // YDINKOLOSSI",
+      subtitle: "Etsi aukko vaararenkaasta ja kaada kolossi",
+      bossType: "boss_colossus",
+      bossHpScale: 1.25,
+      escorts: ["tank", "charger", "shooter", "splitter"],
+      spawnInterval: 2.0,
+      batchMin: 1,
+      batchMax: 1,
+      hpScale: 1.5,
+      weights: { swarmer: 35, runner: 25, charger: 20, shooter: 20 },
     },
   ],
+
+  // Loputtoman tilan asetukset (Voitto-ikkunan [JATKA LOPUTTOMASSA TILASSA] jälkeen)
+  endless: {
+    normalDuration: 45,
+    bossDuration: 75,
+    wavesPerBoss: 2,
+    baseHpScale: 1.68,
+    hpScalePerWave: 0.16,
+    baseBossHpScale: 1.55,
+    bossHpScalePerBoss: 0.35,
+    baseSpawnInterval: 0.82,
+    spawnIntervalDecay: 0.03,
+    minSpawnInterval: 0.48,
+    bossOrder: ["boss_warden", "boss_vortex", "boss_colossus"],
+    formationOrder: ["ring", "rush", "phalanx", "crossfire"],
+    weights: { swarmer: 18, runner: 20, tank: 15, shooter: 16, charger: 15, splitter: 16 },
+    bossBgWeights: { swarmer: 30, runner: 25, charger: 25, shooter: 20 },
+  },
 };
 
 export const CHEST_CONFIG = {
@@ -1377,13 +1585,13 @@ export const FIELD_ITEMS = {
 
 // Harvakseltaan tapahtuvan kenttäspawnauksen ja erikoispudotusten säätöarvot
 export const FIELD_SPAWN_CONFIG = {
-  firstSpawnDelay: 32,          // ensimmäinen kenttäesine ~32 s kohdalla
-  spawnIntervalMin: 34,         // seuraavat kenttäesineet 34–46 s välein
+  firstSpawnDelay: 32,
+  spawnIntervalMin: 34,
   spawnIntervalMax: 46,
-  maxOnField: 3,                // max yhtäaikaiset kenttäesineet kentällä
-  spawnMinDist: 12,             // minimietäisyys pelaajasta (solua)
-  spawnMaxDist: 22,             // maksimietäisyys pelaajasta (solua)
-  collectExtraRadius: 0.55,     // helppo poimia päälle kävelemällä
+  maxOnField: 3,
+  spawnMinDist: 12,
+  spawnMaxDist: 22,
+  collectExtraRadius: 0.55,
   despawnRadius: 95.0,
   fieldWeights: {
     magnet_pulse: 30,
@@ -1391,7 +1599,7 @@ export const FIELD_SPAWN_CONFIG = {
     overdrive: 30,
     heal: 16,
   },
-  enemySpecialDropChance: 0.0025, // harvinainen erikoisesine viholliselta (tankeilla 2x)
+  enemySpecialDropChance: 0.0025,
   enemySpecialCooldown: 45,
   enemySpecialWeights: {
     magnet_pulse: 38,
