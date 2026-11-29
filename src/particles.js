@@ -31,7 +31,7 @@ export class ParticleManager {
     });
   }
 
-  // Laajeneva tai supistuva Unicode-rengasaalto (EMP-purkaus, Magneettipulssi, Ylikellotus)
+  // Laajeneva tai supistuva Unicode-rengasaalto (EMP-purkaus, Magneettipulssi, Ylikellotus, Pulssikuilu)
   addWave(w) {
     if (this.waves.length >= 12) {
       this.waves.shift();
@@ -592,8 +592,71 @@ export class ParticleManager {
     }
   }
 
-  // Pomon lataus- ja syöksykipinät (vaaranoranssi/punainen)
-  spawnBossTelegraph(x, y) {
+  // Pomojen ja Rynnijän lataus-/telegrafointikipinät (vaaranoranssi/punainen/karmiini)
+  spawnBossTelegraph(x, y, style = "default") {
+    if (style === "charger") {
+      const count = 4;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + 0.4;
+        this.addParticle({
+          x: x + Math.cos(angle) * 1.3,
+          y: y + Math.sin(angle) * 1.3,
+          vx: -Math.cos(angle) * 3.8,
+          vy: -Math.sin(angle) * 3.8,
+          drag: 6.0,
+          life: 0.26,
+          prio: 7,
+          stages: [
+            { ch: "!", color: PALETTE.dangerWarning },
+            { ch: "·", color: PALETTE.dangerOrange },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (style === "vortex") {
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        this.addParticle({
+          x: x + Math.cos(angle) * 2.8,
+          y: y + Math.sin(angle) * 2.8,
+          vx: -Math.cos(angle) * 5.2 - Math.sin(angle) * 2.0,
+          vy: -Math.sin(angle) * 5.2 + Math.cos(angle) * 2.0,
+          drag: 4.5,
+          life: 0.38,
+          prio: 7,
+          stages: [
+            { ch: i % 2 === 0 ? "¤" : "~", color: PALETTE.vortexHpTiers[0] },
+            { ch: "·", color: PALETTE.dangerCrimson },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (style === "colossus") {
+      const count = 10;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        this.addParticle({
+          x: x + Math.cos(angle) * 2.6,
+          y: y + Math.sin(angle) * 2.6,
+          vx: -Math.cos(angle) * 4.8,
+          vy: -Math.sin(angle) * 4.8,
+          drag: 4.5,
+          life: 0.4,
+          prio: 7,
+          stages: [
+            { ch: i % 2 === 0 ? "▓" : "!", color: PALETTE.colossusHpTiers[0] },
+            { ch: "░", color: PALETTE.dangerOrange },
+          ],
+        });
+      }
+      return;
+    }
+
     const count = 8;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
@@ -626,6 +689,134 @@ export class ParticleManager {
         stages: [
           { ch: "▒", color: PALETTE.dangerOrange },
           { ch: "░", color: PALETTE.dangerRed },
+          { ch: "·", color: PALETTE.fleshDark },
+        ],
+      });
+    }
+  }
+
+  // Rynnijän (charger) lyhyt syöksykipinä
+  spawnChargerTrail(x, y) {
+    this.addParticle({
+      x: x + (Math.random() - 0.5) * 0.5,
+      y: y + (Math.random() - 0.5) * 0.5,
+      life: 0.2,
+      prio: 5,
+      settlePrio: 1,
+      stages: [
+        { ch: ":", color: PALETTE.dangerOrange },
+        { ch: "·", color: PALETTE.fleshDark },
+      ],
+    });
+  }
+
+  // Kaksikerroksinen jakautumispurkaus (splitter -> shardit)
+  spawnSplitterBurst(x, y) {
+    // Kerros 1: ytimen halkeamisvälähdys
+    this.addParticle({
+      x,
+      y,
+      life: 0.22,
+      prio: 7,
+      stages: [
+        { ch: "╬", color: PALETTE.hitFlash },
+        { ch: "×", color: PALETTE.splitterHpTiers[0] },
+        { ch: "·", color: PALETTE.fleshDark },
+      ],
+    });
+
+    // Kerros 2: ulospäin sinkoutuvat 2x2-kulmakappaleet ja roiskeet
+    const corners = ["┌", "┐", "└", "┘", "v", "∙"];
+    for (let i = 0; i < corners.length; i++) {
+      const a = (i / corners.length) * Math.PI * 2 + 0.35;
+      const spd = 5.5 + (i % 2) * 3.0;
+      this.addParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        drag: 7.0,
+        life: 0.28 + Math.random() * 0.1,
+        prio: 7,
+        settlePrio: 1,
+        stages: [
+          { ch: corners[i], color: PALETTE.hitFlash },
+          { ch: corners[i], color: PALETTE.splitterHpTiers[0] },
+          { ch: "·", color: PALETTE.fleshSplatter },
+        ],
+      });
+    }
+  }
+
+  // Pulssikuilun (boss_vortex) kaksikerroksinen imu- ja energiapulssi
+  spawnBossPullPulse(x, y, radius = 10.5) {
+    // Kerros 1: supistuva karmiininpunainen energiarengas
+    this.addWave({
+      x,
+      y,
+      startRadius: radius,
+      endRadius: 1.4,
+      speed: -24.0,
+      ch: "~",
+      color: PALETTE.vortexHpTiers[0],
+      innerCh: "·",
+      innerColor: PALETTE.dangerCrimson,
+      prio: 7,
+      stepDensity: 1.4,
+    });
+
+    // Kerros 2: keskustaan kertyvät vaarakipinät
+    const count = 10;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      this.addParticle({
+        x: x + Math.cos(a) * 5.2,
+        y: y + Math.sin(a) * 5.2,
+        vx: -Math.cos(a) * 12.0,
+        vy: -Math.sin(a) * 12.0,
+        drag: 2.5,
+        life: 0.36,
+        prio: 7,
+        stages: [
+          { ch: i % 2 === 0 ? "¤" : "~", color: PALETTE.dangerWarning },
+          { ch: "·", color: PALETTE.dangerOrange },
+        ],
+      });
+    }
+  }
+
+  // Ydinkolossin (boss_colossus) paineaallon laukaisupurkaus (kaksikerroksinen)
+  spawnBossShockwave(x, y) {
+    // Kerros 1: raskas ytimen jysähdys
+    this.addParticle({
+      x,
+      y,
+      life: 0.3,
+      prio: 7,
+      stages: [
+        { ch: "█", color: PALETTE.hitFlash },
+        { ch: "▓", color: PALETTE.colossusHpTiers[0] },
+        { ch: "░", color: PALETTE.dangerRed },
+      ],
+    });
+
+    // Kerros 2: panssarikipinät ja painesirpaleet ulospäin
+    const count = 12;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const spd = 7.0 + (i % 2) * 3.5;
+      this.addParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        drag: 5.5,
+        life: 0.32 + Math.random() * 0.1,
+        prio: 7,
+        settlePrio: 1,
+        stages: [
+          { ch: i % 2 === 0 ? "*" : "▒", color: PALETTE.hitFlash },
+          { ch: "▒", color: PALETTE.dangerOrange },
           { ch: "·", color: PALETTE.fleshDark },
         ],
       });

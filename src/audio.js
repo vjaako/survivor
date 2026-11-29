@@ -468,6 +468,38 @@ export class AudioManager {
     });
   }
 
+  playChargerDash() {
+    if (!this.canPlay("enemy:charger", 120)) return;
+    this.tone({
+      type: "sawtooth",
+      startFreq: 220,
+      endFreq: 520,
+      duration: 0.11,
+      volume: 0.15,
+    });
+    this.noiseBurst({ duration: 0.08, volume: 0.1, filterFreq: 1500 });
+  }
+
+  playSplit() {
+    if (!this.canPlay("enemy:split", 90)) return;
+    this.tone({
+      type: "triangle",
+      startFreq: 310,
+      endFreq: 140,
+      duration: 0.07,
+      volume: 0.2,
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 460,
+      endFreq: 690,
+      duration: 0.06,
+      volume: 0.14,
+      delay: 0.04,
+    });
+    this.noiseBurst({ duration: 0.07, volume: 0.12, filterFreq: 1300 });
+  }
+
   playBossWarning() {
     if (!this.canPlay("boss:warn", 800)) return;
     for (let i = 0; i < 3; i++) {
@@ -483,7 +515,9 @@ export class AudioManager {
   }
 
   playBossAttack(kind = "radial") {
-    if (!this.canPlay(`boss:atk:${kind}`, 200)) return;
+    const minGap = kind === "spiral" ? 110 : 200;
+    if (!this.canPlay(`boss:atk:${kind}`, minGap)) return;
+
     if (kind === "charge") {
       this.tone({
         type: "sawtooth",
@@ -495,6 +529,70 @@ export class AudioManager {
       this.noiseBurst({ duration: 0.16, volume: 0.15, filterFreq: 900 });
       return;
     }
+
+    if (kind === "spiral") {
+      this.tone({
+        type: "sine",
+        startFreq: 540,
+        endFreq: 270,
+        duration: 0.12,
+        volume: 0.18,
+      });
+      this.tone({
+        type: "triangle",
+        startFreq: 810,
+        endFreq: 405,
+        duration: 0.09,
+        volume: 0.1,
+        delay: 0.02,
+      });
+      return;
+    }
+
+    if (kind === "pulse") {
+      this.tone({
+        type: "sine",
+        startFreq: 135,
+        endFreq: 340,
+        duration: 0.16,
+        volume: 0.24,
+      });
+      this.tone({
+        type: "square",
+        startFreq: 620,
+        endFreq: 160,
+        duration: 0.14,
+        volume: 0.16,
+        delay: 0.08,
+      });
+      this.noiseBurst({ duration: 0.12, volume: 0.14, filterFreq: 2100, delay: 0.06 });
+      return;
+    }
+
+    if (kind === "slam") {
+      this.tone({
+        type: "triangle",
+        startFreq: 120,
+        endFreq: 34,
+        duration: 0.28,
+        volume: 0.36,
+      });
+      this.noiseBurst({ duration: 0.2, volume: 0.2, filterFreq: 520 });
+      return;
+    }
+
+    if (kind === "volley") {
+      this.tone({
+        type: "sawtooth",
+        startFreq: 290,
+        endFreq: 85,
+        duration: 0.18,
+        volume: 0.24,
+      });
+      this.noiseBurst({ duration: 0.11, volume: 0.16, filterFreq: 1350 });
+      return;
+    }
+
     this.tone({
       type: "square",
       startFreq: 260,

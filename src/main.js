@@ -4,6 +4,7 @@ import {
   PLAYER_CONFIG,
   CHEST_CONFIG,
   SETTINGS_CONFIG,
+  ENEMY_TYPES,
   WEAPONS,
   EVOLUTIONS,
   FIELD_ITEMS,
@@ -147,6 +148,13 @@ function formatTime(seconds) {
   return `${mins}:${secs}`;
 }
 
+function normalizeAngleDiff(a, b) {
+  let diff = a - b;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 function resolveJoystickOption(radiusPx) {
   return (
     SETTINGS_CONFIG.joystickOptions.find((o) => o.radiusPx === radiusPx) ||
@@ -277,12 +285,25 @@ function showFieldNotice(text, color, duration = 2.2, itemId = null) {
   };
 }
 
+// Keskitetty kuolemakäsittely: hoitaa pomolaskurin, Jakautujan jakautumisen (myös EMP-tapossa) ja pudotukset
+function handleEnemyDeath(dead) {
+  if (!dead) return false;
+  let wasBoss = false;
+  if (dead.isBoss) {
+    runBossesDefeated += 1;
+    wasBoss = true;
+  }
+  enemies.spawnSplitChildren(dead, particles, audio);
+  pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
+  return wasBoss;
+}
+
 function triggerEmpBomb(originX, originY) {
   const cfg = FIELD_ITEMS.emp_bomb;
   const screenDiagHalf = Math.hypot(grid.cols / 2, grid.rows / 2);
   const radius = Math.max(cfg.minRadius || 22, screenDiagHalf + (cfg.radiusPadding || 4));
 
-  // 1. Pyyhi kaikki vihollisammukset purkauksen alueelta
+  // 1. Pyyhi kaikki vihollisammukset ja pomojen vaararenkaat purkauksen alueelta
   let clearedProj = 0;
   for (let i = enemies.projectiles.length - 1; i >= 0; i--) {
     const p = enemies.projectiles[i];
@@ -292,11 +313,18 @@ function triggerEmpBomb(originX, originY) {
       clearedProj += 1;
     }
   }
+  for (let i = enemies.hazardRings.length - 1; i >= 0; i--) {
+    const r = enemies.hazardRings[i];
+    if (Math.hypot(r.x - originX, r.y - originY) <= radius + r.radius) {
+      particles.spawnProjectileClear(r.x, r.y);
+      enemies.hazardRings.splice(i, 1);
+      clearedProj += 1;
+    }
+  }
 
   // 2. Raskas vahinko tavallisille vihollisille; pomoille vain rajattu shokkivahinko (ei instakillia)
-  let killedCount = 0;
+  const empKilled = [];
   let bossHit = false;
-  let bossKilled = false;
 
   for (let i = enemies.list.length - 1; i >= 0; i--) {
     const enemy = enemies.list[i];
@@ -328,14 +356,17 @@ function triggerEmpBomb(originX, originY) {
     particles.spawnMaterialHit(hitX, hitY, material);
 
     if (killed) {
-      killedCount += 1;
       weapons.kills += 1;
       particles.spawnMaterialDeath(hitX, hitY, material, size);
-      if (killed.isBoss) {
-        runBossesDefeated += 1;
-        bossKilled = true;
-      }
-      pickups.maybeDropFromEnemy(hitX, hitY, killed, player);
+      empKilled.push(killed);
+    }
+  }
+
+  // Jakautujat jakautuvat sirpaleiksi vasta EMP-silmukan jälkeen, etteivät sirpaleet tuhoudu heti
+  let bossKilled = false;
+  for (const dead of empKilled) {
+    if (handleEnemyDeath(dead)) {
+      bossKilled = true;
     }
   }
 
@@ -344,7 +375,7 @@ function triggerEmpBomb(originX, originY) {
   }
 
   particles.spawnFieldItemEffect(originX, originY, "emp_bomb", { radius });
-  return { killedCount, bossHit, clearedProj };
+  return { killedCount: empKilled.length, bossHit, clearedProj };
 }
 
 function activateFieldItem(itemId, originX = player.x, originY = player.y, preHealedAmount = 0) {
@@ -1064,7 +1095,7 @@ function checkEnemyContacts() {
     }
   }
 
-  // 2. Vihollisammukset (Ampuja ja Pomo)
+  // 2. Vihollisammukset (Ampuja ja Pomot)
   const projHitR = PLAYER_CONFIG.contactRadius * 0.85;
   for (let i = enemies.projectiles.length - 1; i >= 0; i--) {
     const p = enemies.projectiles[i];
@@ -1076,6 +1107,26 @@ function checkEnemyContacts() {
         if (player.hp <= 0) {
           triggerGameOver();
           return;
+        }
+      }
+    }
+  }
+
+  // 3. Pomojen laajenevat aukolliset vaararenkaat (Ydinkolossi)
+  for (const ring of enemies.hazardRings) {
+    const dx = player.x - ring.x;
+    const dy = player.y - ring.y;
+    const dist = Math.hypot(dx, dy);
+    if (Math.abs(dist - ring.radius) <= (ring.thickness || 1.0) * 0.85) {
+      const angle = Math.atan2(dy, dx);
+      if (Math.abs(normalizeAngleDiff(angle, ring.gapAngle)) > ring.gapHalfAngle) {
+        const damaged = player.takeDamage(ring.damage || 1);
+        if (damaged) {
+          audio.playPlayerHurt();
+          if (player.hp <= 0) {
+            triggerGameOver();
+            return;
+          }
         }
       }
     }
@@ -1104,9 +1155,44 @@ window.survivorDebug = {
     if (gameState === "menu") startNewRun();
     pickups.spawnChest(player.x + 3.2, player.y, "TESTIPOMO");
   },
-  spawnBoss() {
+  spawnEnemy(typeId = "charger", count = 1) {
     if (gameState === "menu") startNewRun();
-    enemies.spawnBoss(grid.cols, grid.rows, player.x, player.y, "boss_warden", 1);
+    const base = ENEMY_TYPES[typeId];
+    if (!base || base.isBoss) {
+      const valid = Object.values(ENEMY_TYPES)
+        .filter((t) => !t.isBoss)
+        .map((t) => t.id);
+      console.warn("Tuntematon tavallinen vihollinen:", typeId, "Kelvolliset:", valid);
+      return;
+    }
+    const n = Math.max(1, Math.min(25, Math.floor(count || 1)));
+    for (let i = 0; i < n; i++) {
+      const angle = (i / n) * Math.PI * 2 + 0.3;
+      const dist = 8.5 + (i % 3) * 1.4;
+      enemies.spawnNearPlayer(player.x, player.y, typeId, dist, 1, angle);
+    }
+    console.info(`Spawnattu ${n} × ${base.name} (${base.id}).`);
+  },
+  spawnBoss(bossId = "boss_warden") {
+    if (gameState === "menu") startNewRun();
+    const base = ENEMY_TYPES[bossId];
+    if (!base || !base.isBoss) {
+      const valid = Object.values(ENEMY_TYPES)
+        .filter((t) => t.isBoss)
+        .map((t) => t.id);
+      console.warn("Tuntematon pomo:", bossId, "Kelvolliset:", valid);
+      return;
+    }
+    const boss = enemies.spawnNearPlayer(player.x, player.y, bossId, 11.5, 1, -Math.PI / 2);
+    updateHud();
+    console.info(`Spawnattu pomo: ${boss.name} (${boss.type}, HP ${boss.maxHp}).`);
+  },
+  clearEnemies() {
+    enemies.list = [];
+    enemies.projectiles = [];
+    enemies.hazardRings = [];
+    updateHud();
+    console.info("Kenttä tyhjennetty vihollisista, ammuksista ja vaararenkaista.");
   },
   evolveNow(evoId = "overload") {
     if (gameState === "menu") startNewRun();
@@ -1221,16 +1307,26 @@ function loop(now) {
     player.update(dt, move.x, move.y);
 
     waves.update(dt, elapsedTime, enemies, grid.cols, grid.rows, player.x, player.y, audio);
-    enemies.update(dt, player.x, player.y, grid.cols, grid.rows, particles, audio);
+    const enemyEffects = enemies.update(
+      dt,
+      player.x,
+      player.y,
+      grid.cols,
+      grid.rows,
+      particles,
+      audio
+    );
+    if (enemyEffects && (enemyEffects.playerPullX || enemyEffects.playerPullY)) {
+      player.x += enemyEffects.playerPullX;
+      player.y += enemyEffects.playerPullY;
+    }
 
     const killedEnemies = weapons.update(dt, player.x, player.y, enemies, particles, audio);
     let bossKilledThisFrame = false;
     for (const dead of killedEnemies) {
-      if (dead.isBoss) {
-        runBossesDefeated += 1;
+      if (handleEnemyDeath(dead)) {
         bossKilledThisFrame = true;
       }
-      pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
     }
     if (bossKilledThisFrame) {
       commitRunProgress();
