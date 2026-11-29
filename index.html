@@ -40,7 +40,8 @@
     }
     #xp-bar-wrap {
       position: relative;
-      height: 13px;
+      height: 15px;
+      padding-top: 2px;
       background: #090d14;
       border-bottom: 1px solid #263142;
       overflow: hidden;
@@ -54,8 +55,8 @@
     #hud-lv {
       position: absolute;
       right: 6px;
-      top: 0;
-      height: 100%;
+      top: 3px;
+      height: calc(100% - 3px);
       display: flex;
       align-items: center;
       font-size: 10px;
@@ -144,9 +145,41 @@
       color: #64748b;
       border-color: #1e293b;
     }
-    .hud-btn.pause {
-      color: #f8fafc;
-      border-color: #475569;
+
+    /* Peukaloystävällinen Pause-painike oikealla peukalovyöhykkeellä */
+    #thumb-pause {
+      position: fixed;
+      right: 12px;
+      bottom: max(64px, 16vh);
+      z-index: 12;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 8px 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1;
+      color: #e2e8f0;
+      background: rgba(13, 17, 23, 0.78);
+      border: 1px solid #475569;
+      outline: 1px solid #090d14;
+      cursor: pointer;
+    }
+    #thumb-pause.hidden {
+      display: none;
+    }
+    #thumb-pause:hover,
+    #thumb-pause:focus-visible {
+      background: rgba(22, 32, 50, 0.92);
+      border-color: #99f6e4;
+      color: #99f6e4;
+      outline: none;
+    }
+    #thumb-pause:active {
+      background: rgba(30, 41, 59, 0.96);
     }
 
     /* Ultra-kompakti TUI-pomovaroitus ja pomon HP-palkki */
@@ -666,7 +699,6 @@
         <span class="hud-hp" id="hud-hp">HP 5/5</span>
         <span class="hud-kills" id="hud-kills">KO 0</span>
         <button class="hud-btn" id="hud-mute" type="button" aria-label="Äänet päälle tai pois">[♪]</button>
-        <button class="hud-btn pause" id="hud-pause" type="button" aria-label="Pysäytä peli">[║]</button>
       </div>
     </header>
     <div id="boss-bar-wrap" aria-live="polite">
@@ -674,6 +706,8 @@
       <span id="boss-bar-label"></span>
     </div>
   </div>
+
+  <button id="thumb-pause" class="hidden" type="button" aria-label="Pysäytä peli">[║]</button>
 
   <canvas id="screen"></canvas>
 

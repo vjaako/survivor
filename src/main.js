@@ -23,7 +23,7 @@ const hudLvEl = document.getElementById("hud-lv");
 const hudTimeEl = document.getElementById("hud-time");
 const hudKillsEl = document.getElementById("hud-kills");
 const hudMuteBtn = document.getElementById("hud-mute");
-const hudPauseBtn = document.getElementById("hud-pause");
+const thumbPauseBtn = document.getElementById("thumb-pause");
 const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 
@@ -165,6 +165,11 @@ function updateMuteUi() {
   hudMuteBtn.classList.toggle("muted", muted);
 }
 
+function updateThumbPauseUi() {
+  const showPause = gameState === "playing" || gameState === "paused";
+  thumbPauseBtn.classList.toggle("hidden", !showPause);
+}
+
 function updateMenuStatsUi() {
   const stats = storage.getStats();
   menuBestTimeEl.textContent = formatTime(stats.bestTime);
@@ -285,6 +290,7 @@ function updateHud() {
 
   updateWeaponHud();
   updateBossHud();
+  updateThumbPauseUi();
 }
 
 function clearInputs() {
@@ -365,6 +371,7 @@ function startNewRun() {
   hideAllModals();
   hudWrapEl.classList.remove("hidden");
   gameState = "playing";
+  updateThumbPauseUi();
   audio.playUiClick();
   updateHud();
 }
@@ -384,6 +391,7 @@ function openMainMenu() {
   updateMenuStatsUi();
   startMenuEl.classList.add("visible");
   gameState = "menu";
+  updateThumbPauseUi();
 }
 
 function openPauseMenu() {
@@ -395,6 +403,7 @@ function openPauseMenu() {
   pauseSummaryEl.textContent = `▸ Taso ${upgrades.level} • Tuhotut ${weapons.kills} • HP ${player.hp}/${player.maxHp}`;
   pauseMenuEl.classList.add("visible");
   gameState = "paused";
+  updateThumbPauseUi();
 }
 
 function resumeFromPause() {
@@ -402,6 +411,7 @@ function resumeFromPause() {
   clearInputs();
   pauseMenuEl.classList.remove("visible");
   gameState = "playing";
+  updateThumbPauseUi();
   audio.playUiClick();
 }
 
@@ -415,6 +425,7 @@ function openSettingsModal(returnState) {
 
   settingsModalEl.classList.add("visible");
   gameState = "settings";
+  updateThumbPauseUi();
 }
 
 function closeSettingsModal() {
@@ -433,6 +444,7 @@ function closeSettingsModal() {
     startMenuEl.classList.add("visible");
     gameState = "menu";
   }
+  updateThumbPauseUi();
   audio.playUiClick();
 }
 
@@ -463,6 +475,7 @@ function openUpgradeModal(mode = "levelup", chestInfo = null) {
   gameState = "levelup";
   upgradeModalMode = mode;
   clearInputs();
+  updateThumbPauseUi();
   levelUpOpenedAt = performance.now();
 
   const isChest = mode === "chest";
@@ -539,6 +552,7 @@ function selectUpgrade(index) {
     luWindowEl.classList.remove("gold");
     currentChoices = [];
     gameState = "playing";
+    updateThumbPauseUi();
   }
 }
 
@@ -546,6 +560,7 @@ function triggerGameOver() {
   if (gameState === "gameover") return;
   gameState = "gameover";
   clearInputs();
+  updateThumbPauseUi();
 
   const { isNewBestTime } = commitRunProgress();
   audio.playGameOver();
@@ -580,6 +595,7 @@ function revivePlayer() {
   clearInputs();
   gameOverEl.classList.remove("visible");
   gameState = "playing";
+  updateThumbPauseUi();
   updateHud();
 }
 
@@ -598,8 +614,8 @@ hudMuteBtn.addEventListener("click", (e) => {
   toggleMuteAndSave();
 });
 
-hudPauseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-hudPauseBtn.addEventListener("click", (e) => {
+thumbPauseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+thumbPauseBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   audio.unlock();
   if (gameState === "playing") {
