@@ -2,7 +2,9 @@ import { GRID_CONFIG, PLAYER_CONFIG } from "./config.js";
 import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
 import { EnemyManager } from "./enemies.js";
-import { AutoWeapon } from "./weapons.js";
+import { WeaponManager } from "./weapons.js";
+import { ParticleManager } from "./particles.js";
+import { AudioManager } from "./audio.js";
 import { PickupManager } from "./pickups.js";
 import { UpgradeManager } from "./upgrades.js";
 
@@ -11,6 +13,8 @@ const hudHpEl = document.getElementById("hud-hp");
 const hudLvEl = document.getElementById("hud-lv");
 const hudTimeEl = document.getElementById("hud-time");
 const hudKillsEl = document.getElementById("hud-kills");
+const hudMuteBtn = document.getElementById("hud-mute");
+const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 
 const levelUpEl = document.getElementById("level-up");
@@ -26,7 +30,9 @@ const restartBtn = document.getElementById("restart-btn");
 const grid = new GridBuffer(canvas, GRID_CONFIG.targetCols, GRID_CONFIG.aspectRatio);
 const player = new Player(0, 0);
 const enemies = new EnemyManager();
-const weapon = new AutoWeapon("pulse");
+const weapons = new WeaponManager();
+const particles = new ParticleManager();
+const audio = new AudioManager();
 const pickups = new PickupManager();
 const upgrades = new UpgradeManager();
 
@@ -39,6 +45,7 @@ let gameState = "playing"; // "playing" | "levelup" | "gameover"
 let elapsedTime = 0;
 let currentChoices = [];
 let levelUpOpenedAt = 0;
+let lastWeaponHudKey = "";
 const LEVEL_UP_INPUT_DELAY_MS = 280; // estää vahinkoklikkauksen kesken kosketusliikkeen
 
 function formatTime(seconds) {
@@ -48,14 +55,36 @@ function formatTime(seconds) {
   return `${mins}:${secs}`;
 }
 
+function updateMuteUi() {
+  const muted = audio.isMuted();
+  hudMuteBtn.textContent = muted ? "♪ OFF" : "♪ ON";
+  hudMuteBtn.classList.toggle("muted", muted);
+}
+
+function updateWeaponHud() {
+  const active = weapons.getActiveWeapons();
+  const key = active.map((w) => `${w.id}:${w.level}`).join("|");
+  if (key === lastWeaponHudKey) return;
+  lastWeaponHudKey = key;
+
+  hudWeaponsEl.innerHTML = active
+    .map(
+      (w) =>
+        `<span class="hud-wpn" style="--accent:${w.color}">${w.icon} ${w.name} Lv${w.level}</span>`
+    )
+    .join("");
+}
+
 function updateHud() {
   hudHpEl.textContent = `HP ${player.hp}/${player.maxHp}`;
   hudLvEl.textContent = `LV ${upgrades.level}`;
   hudTimeEl.textContent = formatTime(elapsedTime);
-  hudKillsEl.textContent = `KO ${weapon.kills}`;
+  hudKillsEl.textContent = `KO ${weapons.kills}`;
 
   const xpRatio = Math.max(0, Math.min(1, upgrades.xp / Math.max(1, upgrades.xpToNext)));
   xpBarFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
+
+  updateWeaponHud();
 }
 
 function clearInputs() {
@@ -69,6 +98,9 @@ function openLevelUpModal() {
   gameState = "levelup";
   clearInputs();
   levelUpOpenedAt = performance.now();
+
+  audio.playLevelUp();
+  particles.spawnPickupEffect(player.x, player.y, "levelup");
 
   currentChoices = upgrades.getChoices(3);
   luSubtitleEl.textContent = `Taso ${upgrades.level} saavutettu — valitse 1 päivitys`;
@@ -90,7 +122,10 @@ function openLevelUpModal() {
         <span class="lu-desc">${choice.desc}</span>
       </span>
     `;
-    btn.addEventListener("click", () => selectUpgrade(idx));
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      selectUpgrade(idx);
+    });
     luCardsEl.appendChild(btn);
   });
 
@@ -105,7 +140,11 @@ function selectUpgrade(index) {
   const choice = currentChoices[index];
   if (!choice) return;
 
-  upgrades.applyChoice(choice.id, player, weapon);
+  upgrades.applyChoice(choice.id, player, weapons);
+  if (choice.id === "bonus:heal") {
+    audio.playHeal();
+    particles.spawnPickupEffect(player.x, player.y, "heal");
+  }
   updateHud();
 
   if (upgrades.pendingLevelUps > 0) {
@@ -122,26 +161,31 @@ function triggerGameOver() {
   gameState = "gameover";
   clearInputs();
 
+  audio.playGameOver();
+
   levelUpEl.classList.remove("visible");
   goTimeEl.textContent = formatTime(elapsedTime);
-  goKillsEl.textContent = String(weapon.kills);
+  goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
   gameOverEl.classList.add("visible");
   updateHud();
 }
 
 function restartGame() {
+  audio.unlock();
   elapsedTime = 0;
   gameState = "playing";
   currentChoices = [];
+  lastWeaponHudKey = "";
   clearInputs();
 
   player.reset(0, 0);
   enemies.reset();
-  weapon.reset();
+  weapons.reset();
+  particles.reset();
   pickups.reset();
   upgrades.reset();
-  upgrades.syncPlayerAndWeapon(player, weapon);
+  upgrades.syncPlayerAndWeapons(player, weapons);
 
   levelUpEl.classList.remove("visible");
   gameOverEl.classList.remove("visible");
@@ -150,8 +194,21 @@ function restartGame() {
 
 window.addEventListener("resize", () => grid.resize());
 
+hudMuteBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  audio.toggleMute();
+  updateMuteUi();
+});
+
 window.addEventListener("keydown", (e) => {
+  audio.unlock();
   const k = e.key.toLowerCase();
+
+  if (k === "m") {
+    audio.toggleMute();
+    updateMuteUi();
+    return;
+  }
 
   if (gameState === "levelup") {
     if (k === "1" || k === "2" || k === "3") {
@@ -175,6 +232,7 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
 canvas.addEventListener("pointerdown", (e) => {
+  audio.unlock();
   if (gameState !== "playing") return;
   e.preventDefault();
   pointerActive = true;
@@ -234,15 +292,19 @@ function checkEnemyContacts() {
     const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
     if (dist <= PLAYER_CONFIG.contactRadius) {
       const damaged = player.takeDamage(enemy.damage || 1);
-      if (damaged && player.hp <= 0) {
-        triggerGameOver();
-        break;
+      if (damaged) {
+        audio.playPlayerHurt();
+        if (player.hp <= 0) {
+          triggerGameOver();
+          break;
+        }
       }
     }
   }
 }
 
-upgrades.syncPlayerAndWeapon(player, weapon);
+upgrades.syncPlayerAndWeapons(player, weapons);
+updateMuteUi();
 updateHud();
 
 let lastTime = performance.now();
@@ -257,15 +319,24 @@ function loop(now) {
     player.update(dt, move.x, move.y);
     enemies.update(dt, player.x, player.y, grid.cols, grid.rows);
 
-    const killedEnemies = weapon.update(dt, player.x, player.y, enemies);
+    const killedEnemies = weapons.update(dt, player.x, player.y, enemies, particles, audio);
     for (const dead of killedEnemies) {
       pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
     }
 
-    const { xpGained } = pickups.update(dt, player);
-    if (xpGained > 0 && upgrades.addXp(xpGained)) {
-      openLevelUpModal();
+    const { xpGained, healed } = pickups.update(dt, player);
+    if (healed > 0) {
+      audio.playHeal();
+      particles.spawnPickupEffect(player.x, player.y, "heal");
     }
+    if (xpGained > 0) {
+      audio.playXp();
+      if (upgrades.addXp(xpGained)) {
+        openLevelUpModal();
+      }
+    }
+
+    particles.update(dt, player.x, player.y);
 
     if (gameState === "playing") {
       checkEnemyContacts();
@@ -278,8 +349,9 @@ function loop(now) {
 
   grid.clear();
   pickups.draw(grid, camX, camY);
+  particles.draw(grid, camX, camY);
   enemies.draw(grid, camX, camY);
-  weapon.draw(grid, camX, camY);
+  weapons.draw(grid, camX, camY, player.x, player.y);
   player.draw(grid, camX, camY);
   grid.render();
 

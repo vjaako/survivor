@@ -13,6 +13,9 @@ export class UpgradeManager {
 
     this.weaponLevels = {
       pulse: 1,
+      orbit: 0,
+      lightning: 0,
+      shockwave: 0,
     };
 
     this.passiveLevels = {
@@ -52,24 +55,34 @@ export class UpgradeManager {
     }
   }
 
-  getChoices(count = 3) {
-    const pool = [];
+  shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
 
-    // Aloitusase (Pulssitykki Lv 1 -> Lv 5)
-    const pulseCfg = WEAPONS.pulse;
-    const currentPulseLv = this.weaponLevels.pulse;
-    if (currentPulseLv < pulseCfg.maxLevel) {
-      const nextLv = currentPulseLv + 1;
-      const nextStats = pulseCfg.levels[nextLv - 1];
-      pool.push({
-        id: "weapon:pulse",
-        category: "ASE",
-        name: pulseCfg.name,
-        icon: nextStats.ch,
-        color: nextStats.color,
-        badge: `Lv ${currentPulseLv} → Lv ${nextLv}`,
-        desc: nextStats.desc,
-      });
+  getChoices(count = 3) {
+    const weaponPool = [];
+    const passivePool = [];
+
+    // Kaikki 4 asetta (uusi Lv 1 tai päivitys Lv 2–5)
+    for (const weaponCfg of Object.values(WEAPONS)) {
+      const currentLv = this.weaponLevels[weaponCfg.id] || 0;
+      if (currentLv < weaponCfg.maxLevel) {
+        const nextLv = currentLv + 1;
+        const nextStats = weaponCfg.levels[nextLv - 1];
+        weaponPool.push({
+          id: `weapon:${weaponCfg.id}`,
+          category: currentLv === 0 ? "UUSI ASE" : "ASE",
+          name: weaponCfg.name,
+          icon: weaponCfg.id === "lightning" ? weaponCfg.icon : nextStats.ch,
+          color: nextStats.color,
+          badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
+          desc: nextStats.desc,
+        });
+      }
     }
 
     // 4 peruspassiivia (Lv 0 -> Lv 5)
@@ -77,7 +90,7 @@ export class UpgradeManager {
       const currentLv = this.passiveLevels[passive.id] || 0;
       if (currentLv < passive.maxLevel) {
         const nextLv = currentLv + 1;
-        pool.push({
+        passivePool.push({
           id: `passive:${passive.id}`,
           category: "PASSIIVI",
           name: passive.name,
@@ -89,13 +102,21 @@ export class UpgradeManager {
       }
     }
 
-    // Sekoitetaan Fisher-Yates-algoritmilla
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
+    this.shuffle(weaponPool);
+    this.shuffle(passivePool);
+
+    let selected = [];
+
+    // Ensimmäisellä tasonnousulla (Lv 2) varmistetaan vähintään 1 asekortti
+    if (this.level === 2 && weaponPool.length > 0) {
+      selected.push(weaponPool.shift());
     }
 
-    const selected = pool.slice(0, count);
+    const combined = this.shuffle([...weaponPool, ...passivePool]);
+    while (selected.length < count && combined.length > 0) {
+      selected.push(combined.shift());
+    }
+    this.shuffle(selected);
 
     // Varakortit, jos lähes kaikki päivitykset ovat jo maksimitasolla
     if (selected.length < count) {
@@ -124,12 +145,12 @@ export class UpgradeManager {
     return selected.slice(0, count);
   }
 
-  applyChoice(choiceId, player, weapon) {
+  applyChoice(choiceId, player, weaponManager) {
     const [kind, key] = choiceId.split(":");
 
-    if (kind === "weapon" && key === "pulse") {
-      const maxLv = WEAPONS.pulse.maxLevel;
-      this.weaponLevels.pulse = Math.min(maxLv, this.weaponLevels.pulse + 1);
+    if (kind === "weapon" && WEAPONS[key]) {
+      const maxLv = WEAPONS[key].maxLevel;
+      this.weaponLevels[key] = Math.min(maxLv, (this.weaponLevels[key] || 0) + 1);
     } else if (kind === "passive" && PASSIVES[key]) {
       const maxLv = PASSIVES[key].maxLevel;
       this.passiveLevels[key] = Math.min(maxLv, (this.passiveLevels[key] || 0) + 1);
@@ -141,11 +162,11 @@ export class UpgradeManager {
       }
     }
 
-    this.syncPlayerAndWeapon(player, weapon);
+    this.syncPlayerAndWeapons(player, weaponManager);
     this.consumeLevelUp();
   }
 
-  syncPlayerAndWeapon(player, weapon) {
+  syncPlayerAndWeapons(player, weaponManager) {
     const speedMult = 1 + this.passiveLevels.speed * PASSIVES.speed.stepValue;
     const pickupMult = 1 + this.passiveLevels.magnet * PASSIVES.magnet.stepValue;
     const maxHpBonus = this.passiveLevels.vitality * PASSIVES.vitality.stepValue;
@@ -161,7 +182,7 @@ export class UpgradeManager {
       damageMult,
     });
 
-    weapon.setLevel(this.weaponLevels.pulse);
-    weapon.setDamageMultiplier(damageMult);
+    weaponManager.syncWeaponLevels(this.weaponLevels);
+    weaponManager.setDamageMultiplier(damageMult);
   }
 }

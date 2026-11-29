@@ -37,9 +37,9 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       padding: 8px 10px 6px;
-      font-size: clamp(11px, 3.2vw, 14px);
+      font-size: clamp(11px, 3vw, 14px);
       font-weight: 700;
       letter-spacing: 0.02em;
     }
@@ -47,7 +47,7 @@
       background: rgba(22, 27, 34, 0.9);
       border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 8px;
-      padding: 4px 8px;
+      padding: 4px 7px;
       white-space: nowrap;
     }
     .hud-hp {
@@ -65,6 +65,19 @@
       color: #facc15;
       border-color: rgba(250, 204, 21, 0.4);
     }
+    .hud-mute {
+      pointer-events: auto;
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: 700;
+      color: #7dd3fc;
+      border-color: rgba(125, 211, 252, 0.4);
+      cursor: pointer;
+    }
+    .hud-mute.muted {
+      color: #64748b;
+      border-color: rgba(100, 116, 139, 0.35);
+    }
     #xp-bar-wrap {
       margin: 0 10px;
       height: 7px;
@@ -78,6 +91,23 @@
       height: 100%;
       background: linear-gradient(90deg, #38bdf8, #22d3ee);
       transition: width 0.12s ease-out;
+    }
+    #hud-weapons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 5px 10px 0;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .hud-wpn {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid var(--accent, #7dd3fc);
+      color: var(--accent, #7dd3fc);
+      border-radius: 6px;
+      padding: 1px 6px;
+      line-height: 1.35;
+      white-space: nowrap;
     }
 
     /* Yhteinen modaalipohja (Level Up & Game Over) */
@@ -265,10 +295,12 @@
       <span class="hud-pill hud-lv" id="hud-lv">LV 1</span>
       <span class="hud-pill hud-time" id="hud-time">00:00</span>
       <span class="hud-pill hud-kills" id="hud-kills">KO 0</span>
+      <button class="hud-pill hud-mute" id="hud-mute" type="button" aria-label="Äänet päälle tai pois">♪ ON</button>
     </header>
     <div id="xp-bar-wrap" aria-label="Kokemuspisteet">
       <div id="xp-bar-fill"></div>
     </div>
+    <div id="hud-weapons" aria-label="Aktiiviset aseet"></div>
   </div>
 
   <canvas id="screen"></canvas>
