@@ -26,6 +26,13 @@ export class GridBuffer {
     this.resize();
   }
 
+  setTargetCols(targetCols) {
+    const next = Math.max(20, Math.min(80, Math.round(targetCols || GRID_CONFIG.targetCols)));
+    if (next === this.targetCols) return;
+    this.targetCols = next;
+    this.resize();
+  }
+
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, window.innerWidth);
@@ -34,9 +41,12 @@ export class GridBuffer {
     this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Skaalataan solukoko niin, että vaakasuunnassa mahtuu noin targetCols (50) ruutua
-    const rawCellW = w / Math.max(20, this.targetCols);
-    this.cellW = Math.max(5.5, Math.min(24, rawCellW));
+    // Skaalataan solukoko targetCols-asetuksen mukaan (50 = loitonnettu, 38 = keskitaso, 28 = lähennetty).
+    // Yläraja skaalautuu suhteessa targetCols-arvoon, jotta zoom toimii selkeästi myös isolla työpöytänäytöllä.
+    const safeCols = Math.max(20, this.targetCols);
+    const rawCellW = w / safeCols;
+    const maxCellW = 24 * (GRID_CONFIG.targetCols / safeCols);
+    this.cellW = Math.max(5.5, Math.min(maxCellW, rawCellW));
     this.cellH = Math.max(8, this.cellW * this.aspectRatio);
 
     this.cols = Math.max(20, Math.floor(w / this.cellW));

@@ -56,6 +56,30 @@ export const PALETTE = {
   hitFlash: "#ffffff",
 };
 
+// Paikallisen tallennuksen avain ja versio (src/storage.js)
+export const STORAGE_CONFIG = {
+  key: "survivor_unicode_save_v1",
+  schemaVersion: 1,
+};
+
+// Asetukset-ikkunan valmiit vaihtoehdot (tulevat heti voimaan ja tallentuvat)
+export const SETTINGS_CONFIG = {
+  zoomOptions: [
+    { id: "far", label: "LOITONNETTU", detail: "50 sar.", cols: 50 },
+    { id: "medium", label: "KESKITASO", detail: "38 sar.", cols: 38 },
+    { id: "near", label: "LÄHENNETTY", detail: "28 sar.", cols: 28 },
+  ],
+  joystickOptions: [
+    { id: "tight", label: "TIUKKA", detail: "16 px", radiusPx: 16, deadzonePx: 3 },
+    { id: "normal", label: "NORMAALI", detail: "24 px", radiusPx: 24, deadzonePx: 4 },
+    { id: "wide", label: "LEVEÄ", detail: "36 px", radiusPx: 36, deadzonePx: 6 },
+  ],
+  defaultZoomCols: 50,
+  defaultJoystickRadiusPx: 24,
+  defaultVolume: 1.0,
+  volumeStep: 0.1,
+};
+
 export const GRID_CONFIG = {
   targetCols: 50,
   aspectRatio: 17 / 11,
@@ -69,7 +93,7 @@ export const TERRAIN_CONFIG = {
   chars: [".", ",", "'", "`", ":"],
 };
 
-// Kosketusnäytön virtuaalijoystickin herkkyys:
+// Kosketusnäytön virtuaalijoystickin oletusherkkyys:
 // joystickRadiusPx ~ 24 px ≈ 0.5 cm säde (= ~1 cm halkaisijainen ympyrä kännykällä).
 export const INPUT_CONFIG = {
   joystickRadiusPx: 24,

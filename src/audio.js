@@ -1,14 +1,32 @@
-import { AUDIO_CONFIG } from "./config.js";
+import { AUDIO_CONFIG, SETTINGS_CONFIG } from "./config.js";
 
 export class AudioManager {
   constructor() {
     this.ctx = null;
     this.masterGain = null;
     this.muted = Boolean(AUDIO_CONFIG.defaultMuted);
+    this.volume = SETTINGS_CONFIG.defaultVolume;
     this.unlocked = false;
     this.lastPlayed = new Map();
     this.xpStreak = 0;
     this.lastXpAt = 0;
+  }
+
+  getEffectiveMasterGain() {
+    return this.muted ? 0 : AUDIO_CONFIG.masterVolume * this.volume;
+  }
+
+  syncMasterGain() {
+    try {
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setValueAtTime(
+          this.getEffectiveMasterGain(),
+          this.ctx.currentTime
+        );
+      }
+    } catch {
+      // Virhesuojattu
+    }
   }
 
   unlock() {
@@ -19,7 +37,7 @@ export class AudioManager {
       if (!this.ctx) {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : AUDIO_CONFIG.masterVolume;
+        this.masterGain.gain.value = this.getEffectiveMasterGain();
         this.masterGain.connect(this.ctx.destination);
       }
 
@@ -34,18 +52,19 @@ export class AudioManager {
     }
   }
 
+  applySettings({ muted, volume } = {}) {
+    if (typeof muted === "boolean") {
+      this.muted = muted;
+    }
+    if (typeof volume === "number" && Number.isFinite(volume)) {
+      this.volume = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
+    }
+    this.syncMasterGain();
+  }
+
   setMuted(flag) {
     this.muted = Boolean(flag);
-    try {
-      if (this.masterGain && this.ctx) {
-        this.masterGain.gain.setValueAtTime(
-          this.muted ? 0 : AUDIO_CONFIG.masterVolume,
-          this.ctx.currentTime
-        );
-      }
-    } catch {
-      // Virhesuojattu
-    }
+    this.syncMasterGain();
   }
 
   toggleMute() {
@@ -58,8 +77,20 @@ export class AudioManager {
     return this.muted;
   }
 
+  setVolume(vol) {
+    const num = Number(vol);
+    if (!Number.isFinite(num)) return this.volume;
+    this.volume = Math.max(0, Math.min(1, Math.round(num * 100) / 100));
+    this.syncMasterGain();
+    return this.volume;
+  }
+
+  getVolume() {
+    return this.volume;
+  }
+
   canPlay(key, minGapMs = 45) {
-    if (this.muted || !this.ctx || !this.masterGain) return false;
+    if (this.muted || this.volume <= 0 || !this.ctx || !this.masterGain) return false;
     if (this.ctx.state === "suspended") return false;
 
     const now = performance.now();
@@ -134,6 +165,17 @@ export class AudioManager {
     } catch {
       // Virhesuojattu
     }
+  }
+
+  playUiClick() {
+    if (!this.canPlay("ui:click", 35)) return;
+    this.tone({
+      type: "triangle",
+      startFreq: 660,
+      endFreq: 480,
+      duration: 0.032,
+      volume: 0.16,
+    });
   }
 
   playShoot(weaponId) {

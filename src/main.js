@@ -1,4 +1,11 @@
-import { GRID_CONFIG, INPUT_CONFIG, PLAYER_CONFIG, CHEST_CONFIG } from "./config.js";
+import {
+  GRID_CONFIG,
+  INPUT_CONFIG,
+  PLAYER_CONFIG,
+  CHEST_CONFIG,
+  SETTINGS_CONFIG,
+} from "./config.js";
+import { StorageManager } from "./storage.js";
 import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
 import { EnemyManager } from "./enemies.js";
@@ -10,11 +17,13 @@ import { PickupManager } from "./pickups.js";
 import { UpgradeManager } from "./upgrades.js";
 
 const canvas = document.getElementById("screen");
+const hudWrapEl = document.getElementById("hud-wrap");
 const hudHpEl = document.getElementById("hud-hp");
 const hudLvEl = document.getElementById("hud-lv");
 const hudTimeEl = document.getElementById("hud-time");
 const hudKillsEl = document.getElementById("hud-kills");
 const hudMuteBtn = document.getElementById("hud-mute");
+const hudPauseBtn = document.getElementById("hud-pause");
 const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 
@@ -22,6 +31,42 @@ const bossBarWrapEl = document.getElementById("boss-bar-wrap");
 const bossBarFillEl = document.getElementById("boss-bar-fill");
 const bossBarLabelEl = document.getElementById("boss-bar-label");
 
+// Aloitusvalikko
+const startMenuEl = document.getElementById("start-menu");
+const menuBestTimeEl = document.getElementById("menu-best-time");
+const menuHighestLevelEl = document.getElementById("menu-highest-level");
+const menuBestKillsEl = document.getElementById("menu-best-kills");
+const menuTotalKillsEl = document.getElementById("menu-total-kills");
+const menuTotalRunsEl = document.getElementById("menu-total-runs");
+const menuBossesEl = document.getElementById("menu-bosses");
+const startBtn = document.getElementById("start-btn");
+const menuSettingsBtn = document.getElementById("menu-settings-btn");
+
+// Pause-valikko
+const pauseMenuEl = document.getElementById("pause-menu");
+const pauseTimeTagEl = document.getElementById("pause-time-tag");
+const pauseSummaryEl = document.getElementById("pause-summary");
+const pauseResumeBtn = document.getElementById("pause-resume-btn");
+const pauseSettingsBtn = document.getElementById("pause-settings-btn");
+const pauseRestartBtn = document.getElementById("pause-restart-btn");
+const pauseMenuBtn = document.getElementById("pause-menu-btn");
+
+// Asetukset-ikkuna
+const settingsModalEl = document.getElementById("settings-modal");
+const setZoomGroupEl = document.getElementById("set-zoom-group");
+const setJoyGroupEl = document.getElementById("set-joy-group");
+const setMuteBtn = document.getElementById("set-mute-btn");
+const setVolDownBtn = document.getElementById("set-vol-down");
+const setVolUpBtn = document.getElementById("set-vol-up");
+const setVolBarEl = document.getElementById("set-vol-bar");
+const setResetAskBtn = document.getElementById("set-reset-ask-btn");
+const setResetConfirmEl = document.getElementById("set-reset-confirm");
+const setResetYesBtn = document.getElementById("set-reset-yes-btn");
+const setResetNoBtn = document.getElementById("set-reset-no-btn");
+const setFeedbackEl = document.getElementById("set-feedback");
+const settingsBackBtn = document.getElementById("settings-back-btn");
+
+// Level Up & Pomoarkku
 const levelUpEl = document.getElementById("level-up");
 const luWindowEl = document.getElementById("lu-window");
 const luHeadingEl = document.getElementById("lu-heading");
@@ -29,14 +74,20 @@ const luLevelTagEl = document.getElementById("lu-level-tag");
 const luSubtitleEl = document.getElementById("lu-subtitle");
 const luCardsEl = document.getElementById("lu-cards");
 
+// Game Over
 const gameOverEl = document.getElementById("game-over");
+const goRecordTagEl = document.getElementById("go-record-tag");
 const goTimeEl = document.getElementById("go-time");
 const goKillsEl = document.getElementById("go-kills");
 const goLevelEl = document.getElementById("go-level");
 const reviveBtn = document.getElementById("revive-btn");
 const restartBtn = document.getElementById("restart-btn");
+const goMenuBtn = document.getElementById("go-menu-btn");
 
-const grid = new GridBuffer(canvas, GRID_CONFIG.targetCols, GRID_CONFIG.aspectRatio);
+const storage = new StorageManager();
+const initialSettings = storage.getSettings();
+
+const grid = new GridBuffer(canvas, initialSettings.zoomCols, GRID_CONFIG.aspectRatio);
 const player = new Player(0, 0);
 const enemies = new EnemyManager();
 const waves = new WaveManager();
@@ -50,14 +101,30 @@ const keys = new Set();
 let pointerActive = false;
 let pointerStart = null;
 let pointerCurrent = null;
+let activeJoystickRadiusPx = INPUT_CONFIG.joystickRadiusPx;
+let activeJoystickDeadzonePx = INPUT_CONFIG.joystickDeadzonePx;
 
-let gameState = "playing"; // "playing" | "levelup" | "gameover"
+// Pelitila: "menu" | "playing" | "paused" | "settings" | "levelup" | "gameover"
+let gameState = "menu";
+let settingsReturnState = "menu";
 let upgradeModalMode = "levelup"; // "levelup" | "chest"
+
 let elapsedTime = 0;
 let currentChoices = [];
 let levelUpOpenedAt = 0;
 let lastWeaponHudKey = "";
 const LEVEL_UP_INPUT_DELAY_MS = 280;
+
+// Aloitusvalikon taustaruudukon rauhallinen kameran liuku
+let menuCamX = 0;
+let menuCamY = 0;
+
+// Kierroksen delta-tallennuksen seuranta (estää tuplalaskennan Revivessä)
+let runActive = false;
+let runBossesDefeated = 0;
+let runSavedTime = 0;
+let runSavedKills = 0;
+let runSavedBosses = 0;
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds));
@@ -66,10 +133,109 @@ function formatTime(seconds) {
   return `${mins}:${secs}`;
 }
 
+function resolveJoystickOption(radiusPx) {
+  return (
+    SETTINGS_CONFIG.joystickOptions.find((o) => o.radiusPx === radiusPx) ||
+    SETTINGS_CONFIG.joystickOptions[1] || {
+      radiusPx: INPUT_CONFIG.joystickRadiusPx,
+      deadzonePx: INPUT_CONFIG.joystickDeadzonePx,
+    }
+  );
+}
+
+function applySettings(settings) {
+  grid.setTargetCols(settings.zoomCols);
+
+  const joyOpt = resolveJoystickOption(settings.joystickRadiusPx);
+  activeJoystickRadiusPx = joyOpt.radiusPx;
+  activeJoystickDeadzonePx = joyOpt.deadzonePx;
+
+  audio.applySettings({
+    muted: settings.muted,
+    volume: settings.volume,
+  });
+
+  updateMuteUi();
+  updateSettingsUi();
+}
+
 function updateMuteUi() {
   const muted = audio.isMuted();
   hudMuteBtn.textContent = muted ? "[×]" : "[♪]";
   hudMuteBtn.classList.toggle("muted", muted);
+}
+
+function updateMenuStatsUi() {
+  const stats = storage.getStats();
+  menuBestTimeEl.textContent = formatTime(stats.bestTime);
+  menuHighestLevelEl.textContent = `LV ${stats.highestLevel}`;
+  menuBestKillsEl.textContent = String(stats.bestKills);
+  menuTotalKillsEl.textContent = String(stats.totalKills);
+  menuTotalRunsEl.textContent = String(stats.totalRuns);
+  menuBossesEl.textContent = String(stats.bossesDefeated);
+}
+
+function renderVolumeBar(volume, muted) {
+  const steps = 10;
+  const filled = Math.round(Math.max(0, Math.min(1, volume)) * steps);
+  const bar = "█".repeat(filled) + "░".repeat(steps - filled);
+  const pct = Math.round(Math.max(0, Math.min(1, volume)) * 100);
+  return muted ? `${bar} ${pct}% (MYK)` : `${bar} ${pct}%`;
+}
+
+function buildSettingsOptionButtons() {
+  setZoomGroupEl.innerHTML = "";
+  for (const opt of SETTINGS_CONFIG.zoomOptions) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.cols = String(opt.cols);
+    btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      const next = storage.updateSettings({ zoomCols: opt.cols });
+      applySettings(next);
+      audio.playUiClick();
+    });
+    setZoomGroupEl.appendChild(btn);
+  }
+
+  setJoyGroupEl.innerHTML = "";
+  for (const opt of SETTINGS_CONFIG.joystickOptions) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.radius = String(opt.radiusPx);
+    btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      const next = storage.updateSettings({ joystickRadiusPx: opt.radiusPx });
+      applySettings(next);
+      audio.playUiClick();
+    });
+    setJoyGroupEl.appendChild(btn);
+  }
+}
+
+function updateSettingsUi() {
+  const s = storage.getSettings();
+
+  for (const btn of setZoomGroupEl.querySelectorAll(".seg-btn")) {
+    btn.classList.toggle("active", Number(btn.dataset.cols) === s.zoomCols);
+  }
+  for (const btn of setJoyGroupEl.querySelectorAll(".seg-btn")) {
+    btn.classList.toggle("active", Number(btn.dataset.radius) === s.joystickRadiusPx);
+  }
+
+  setMuteBtn.textContent = s.muted ? "▸ [×] ÄÄNET: MYKISTETTY" : "▸ [♪] ÄÄNET: PÄÄLLÄ";
+  setMuteBtn.classList.toggle("primary", !s.muted);
+  setVolBarEl.textContent = renderVolumeBar(s.volume, s.muted);
+  setVolBarEl.classList.toggle("muted", s.muted);
+}
+
+function hideResetConfirmation() {
+  setResetConfirmEl.classList.remove("visible");
+  setResetAskBtn.style.display = "";
 }
 
 function updateWeaponHud() {
@@ -126,6 +292,171 @@ function clearInputs() {
   pointerActive = false;
   pointerStart = null;
   pointerCurrent = null;
+}
+
+function hideAllModals() {
+  startMenuEl.classList.remove("visible");
+  pauseMenuEl.classList.remove("visible");
+  settingsModalEl.classList.remove("visible");
+  levelUpEl.classList.remove("visible");
+  luWindowEl.classList.remove("gold");
+  gameOverEl.classList.remove("visible");
+}
+
+function commitRunProgress() {
+  if (!runActive) {
+    return { isNewBestTime: false, stats: storage.getStats() };
+  }
+
+  const deltaTime = Math.max(0, elapsedTime - runSavedTime);
+  const deltaKills = Math.max(0, weapons.kills - runSavedKills);
+  const deltaBosses = Math.max(0, runBossesDefeated - runSavedBosses);
+
+  runSavedTime = elapsedTime;
+  runSavedKills = weapons.kills;
+  runSavedBosses = runBossesDefeated;
+
+  const result = storage.recordRunProgress({
+    deltaTime,
+    deltaKills,
+    deltaBosses,
+    runTime: elapsedTime,
+    runLevel: upgrades.level,
+    runKills: weapons.kills,
+  });
+
+  updateMenuStatsUi();
+  return result;
+}
+
+function resetWorldState() {
+  elapsedTime = 0;
+  upgradeModalMode = "levelup";
+  currentChoices = [];
+  lastWeaponHudKey = "";
+  runBossesDefeated = 0;
+  runSavedTime = 0;
+  runSavedKills = 0;
+  runSavedBosses = 0;
+
+  player.reset(0, 0);
+  enemies.reset();
+  waves.reset();
+  weapons.reset();
+  particles.reset();
+  pickups.reset();
+  upgrades.reset();
+  upgrades.syncPlayerAndWeapons(player, weapons);
+}
+
+function startNewRun() {
+  audio.unlock();
+  if (runActive) {
+    commitRunProgress();
+  }
+
+  clearInputs();
+  resetWorldState();
+
+  runActive = true;
+  storage.recordRunStart();
+  updateMenuStatsUi();
+
+  hideAllModals();
+  hudWrapEl.classList.remove("hidden");
+  gameState = "playing";
+  audio.playUiClick();
+  updateHud();
+}
+
+function openMainMenu() {
+  if (runActive) {
+    commitRunProgress();
+    runActive = false;
+  }
+
+  clearInputs();
+  resetWorldState();
+  hideAllModals();
+  hudWrapEl.classList.add("hidden");
+  bossBarWrapEl.classList.remove("visible", "warning");
+
+  updateMenuStatsUi();
+  startMenuEl.classList.add("visible");
+  gameState = "menu";
+}
+
+function openPauseMenu() {
+  if (gameState !== "playing") return;
+  clearInputs();
+  hideAllModals();
+
+  pauseTimeTagEl.textContent = formatTime(elapsedTime);
+  pauseSummaryEl.textContent = `▸ Taso ${upgrades.level} • Tuhotut ${weapons.kills} • HP ${player.hp}/${player.maxHp}`;
+  pauseMenuEl.classList.add("visible");
+  gameState = "paused";
+}
+
+function resumeFromPause() {
+  if (gameState !== "paused") return;
+  clearInputs();
+  pauseMenuEl.classList.remove("visible");
+  gameState = "playing";
+  audio.playUiClick();
+}
+
+function openSettingsModal(returnState) {
+  settingsReturnState = returnState;
+  clearInputs();
+  hideAllModals();
+  hideResetConfirmation();
+  setFeedbackEl.textContent = "";
+  updateSettingsUi();
+
+  settingsModalEl.classList.add("visible");
+  gameState = "settings";
+}
+
+function closeSettingsModal() {
+  if (gameState !== "settings") return;
+  settingsModalEl.classList.remove("visible");
+  hideResetConfirmation();
+  setFeedbackEl.textContent = "";
+
+  if (settingsReturnState === "paused") {
+    pauseTimeTagEl.textContent = formatTime(elapsedTime);
+    pauseSummaryEl.textContent = `▸ Taso ${upgrades.level} • Tuhotut ${weapons.kills} • HP ${player.hp}/${player.maxHp}`;
+    pauseMenuEl.classList.add("visible");
+    gameState = "paused";
+  } else {
+    updateMenuStatsUi();
+    startMenuEl.classList.add("visible");
+    gameState = "menu";
+  }
+  audio.playUiClick();
+}
+
+function toggleMuteAndSave() {
+  audio.unlock();
+  const nextMuted = !audio.isMuted();
+  const next = storage.updateSettings({ muted: nextMuted });
+  applySettings(next);
+  if (!nextMuted) {
+    audio.playUiClick();
+  }
+}
+
+function adjustVolume(delta) {
+  audio.unlock();
+  const current = storage.getSettings();
+  const raw = Math.round((current.volume + delta) * 10) / 10;
+  const clamped = Math.max(0, Math.min(1, raw));
+  const nextMuted = clamped === 0 ? true : false;
+  const next = storage.updateSettings({ volume: clamped, muted: nextMuted });
+  applySettings(next);
+  if (!nextMuted) {
+    audio.playUiClick();
+  }
 }
 
 function openUpgradeModal(mode = "levelup", chestInfo = null) {
@@ -216,10 +547,12 @@ function triggerGameOver() {
   gameState = "gameover";
   clearInputs();
 
+  const { isNewBestTime } = commitRunProgress();
   audio.playGameOver();
 
   levelUpEl.classList.remove("visible");
   luWindowEl.classList.remove("gold");
+  goRecordTagEl.classList.toggle("visible", isNewBestTime);
   goTimeEl.textContent = formatTime(elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
@@ -250,36 +583,97 @@ function revivePlayer() {
   updateHud();
 }
 
-function restartGame() {
-  audio.unlock();
-  elapsedTime = 0;
-  gameState = "playing";
-  upgradeModalMode = "levelup";
-  currentChoices = [];
-  lastWeaponHudKey = "";
-  clearInputs();
-
-  player.reset(0, 0);
-  enemies.reset();
-  waves.reset();
-  weapons.reset();
-  particles.reset();
-  pickups.reset();
-  upgrades.reset();
-  upgrades.syncPlayerAndWeapons(player, weapons);
-
-  levelUpEl.classList.remove("visible");
-  luWindowEl.classList.remove("gold");
-  gameOverEl.classList.remove("visible");
-  updateHud();
-}
-
+// ---------- TAPAHTUMANKÄSITTELIJÄT ----------
 window.addEventListener("resize", () => grid.resize());
 
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && gameState === "playing") {
+    openPauseMenu();
+  }
+});
+
+hudMuteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 hudMuteBtn.addEventListener("click", (e) => {
   e.stopPropagation();
-  audio.toggleMute();
-  updateMuteUi();
+  toggleMuteAndSave();
+});
+
+hudPauseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+hudPauseBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  audio.unlock();
+  if (gameState === "playing") {
+    openPauseMenu();
+    audio.playUiClick();
+  } else if (gameState === "paused") {
+    resumeFromPause();
+  }
+});
+
+startBtn.addEventListener("click", startNewRun);
+menuSettingsBtn.addEventListener("click", () => {
+  audio.unlock();
+  openSettingsModal("menu");
+  audio.playUiClick();
+});
+
+pauseResumeBtn.addEventListener("click", () => {
+  audio.unlock();
+  resumeFromPause();
+});
+pauseSettingsBtn.addEventListener("click", () => {
+  audio.unlock();
+  openSettingsModal("paused");
+  audio.playUiClick();
+});
+pauseRestartBtn.addEventListener("click", startNewRun);
+pauseMenuBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.playUiClick();
+  openMainMenu();
+});
+
+setMuteBtn.addEventListener("click", toggleMuteAndSave);
+setVolDownBtn.addEventListener("click", () => adjustVolume(-SETTINGS_CONFIG.volumeStep));
+setVolUpBtn.addEventListener("click", () => adjustVolume(SETTINGS_CONFIG.volumeStep));
+
+setResetAskBtn.addEventListener("click", () => {
+  audio.unlock();
+  setFeedbackEl.textContent = "";
+  setResetAskBtn.style.display = "none";
+  setResetConfirmEl.classList.add("visible");
+  audio.playUiClick();
+});
+
+setResetNoBtn.addEventListener("click", () => {
+  audio.unlock();
+  hideResetConfirmation();
+  audio.playUiClick();
+});
+
+setResetYesBtn.addEventListener("click", () => {
+  audio.unlock();
+  storage.resetProgress();
+  runSavedTime = elapsedTime;
+  runSavedKills = weapons.kills;
+  runSavedBosses = runBossesDefeated;
+  updateMenuStatsUi();
+  hideResetConfirmation();
+  setFeedbackEl.textContent = "✓ Tilastot ja tallennettu edistys nollattu.";
+  audio.playUiClick();
+});
+
+settingsBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  closeSettingsModal();
+});
+
+reviveBtn.addEventListener("click", revivePlayer);
+restartBtn.addEventListener("click", startNewRun);
+goMenuBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.playUiClick();
+  openMainMenu();
 });
 
 window.addEventListener("keydown", (e) => {
@@ -287,8 +681,46 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
 
   if (k === "m") {
-    audio.toggleMute();
-    updateMuteUi();
+    toggleMuteAndSave();
+    return;
+  }
+
+  if (gameState === "menu") {
+    if (k === "enter" || k === " ") {
+      e.preventDefault();
+      startNewRun();
+    } else if (k === "s") {
+      e.preventDefault();
+      openSettingsModal("menu");
+      audio.playUiClick();
+    }
+    return;
+  }
+
+  if (gameState === "settings") {
+    if (k === "escape") {
+      e.preventDefault();
+      closeSettingsModal();
+    }
+    return;
+  }
+
+  if (gameState === "paused") {
+    if (k === "escape" || k === "p") {
+      e.preventDefault();
+      resumeFromPause();
+    } else if (k === "s") {
+      e.preventDefault();
+      openSettingsModal("paused");
+      audio.playUiClick();
+    } else if (k === "r") {
+      e.preventDefault();
+      startNewRun();
+    } else if (k === "q") {
+      e.preventDefault();
+      audio.playUiClick();
+      openMainMenu();
+    }
     return;
   }
 
@@ -308,8 +740,22 @@ window.addEventListener("keydown", (e) => {
     }
     if (k === "r" || k === "enter" || k === " ") {
       e.preventDefault();
-      restartGame();
+      startNewRun();
+      return;
     }
+    if (k === "q" || k === "escape") {
+      e.preventDefault();
+      audio.playUiClick();
+      openMainMenu();
+    }
+    return;
+  }
+
+  // gameState === "playing"
+  if (k === "escape" || k === "p") {
+    e.preventDefault();
+    openPauseMenu();
+    audio.playUiClick();
     return;
   }
 
@@ -336,7 +782,7 @@ canvas.addEventListener("pointermove", (e) => {
     const dx = pointerCurrent.x - pointerStart.x;
     const dy = pointerCurrent.y - pointerStart.y;
     const dist = Math.hypot(dx, dy);
-    const maxR = Math.max(8, INPUT_CONFIG.joystickRadiusPx);
+    const maxR = Math.max(8, activeJoystickRadiusPx);
     if (dist > maxR) {
       pointerStart.x = pointerCurrent.x - (dx / dist) * maxR;
       pointerStart.y = pointerCurrent.y - (dy / dist) * maxR;
@@ -352,8 +798,6 @@ function clearPointer() {
 
 window.addEventListener("pointerup", clearPointer);
 window.addEventListener("pointercancel", clearPointer);
-reviveBtn.addEventListener("click", revivePlayer);
-restartBtn.addEventListener("click", restartGame);
 
 function getMoveVector() {
   let x = 0;
@@ -368,7 +812,7 @@ function getMoveVector() {
     const dy = pointerCurrent.y - pointerStart.y;
     const dragDist = Math.hypot(dx, dy);
 
-    if (dragDist >= INPUT_CONFIG.joystickDeadzonePx) {
+    if (dragDist >= activeJoystickDeadzonePx) {
       x = dx;
       y = dy;
     }
@@ -411,8 +855,11 @@ function checkEnemyContacts() {
   }
 }
 
+// Alustus
+buildSettingsOptionButtons();
+applySettings(initialSettings);
 upgrades.syncPlayerAndWeapons(player, weapons);
-updateMuteUi();
+updateMenuStatsUi();
 updateHud();
 
 let lastTime = performance.now();
@@ -430,8 +877,16 @@ function loop(now) {
     enemies.update(dt, player.x, player.y, grid.cols, grid.rows, particles, audio);
 
     const killedEnemies = weapons.update(dt, player.x, player.y, enemies, particles, audio);
+    let bossKilledThisFrame = false;
     for (const dead of killedEnemies) {
+      if (dead.isBoss) {
+        runBossesDefeated += 1;
+        bossKilledThisFrame = true;
+      }
       pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
+    }
+    if (bossKilledThisFrame) {
+      commitRunProgress();
     }
 
     const { xpGained, healed, chestOpened } = pickups.update(dt, player);
@@ -458,17 +913,29 @@ function loop(now) {
     updateHud();
   }
 
-  const camX = player.x;
-  const camY = player.y;
+  const showingMenuBackdrop =
+    gameState === "menu" ||
+    (gameState === "settings" && settingsReturnState === "menu");
 
-  grid.clear();
-  grid.drawTerrain(camX, camY);
-  pickups.draw(grid, camX, camY);
-  particles.draw(grid, camX, camY);
-  enemies.draw(grid, camX, camY);
-  weapons.draw(grid, camX, camY, player.x, player.y);
-  player.draw(grid, camX, camY);
-  grid.render();
+  if (showingMenuBackdrop) {
+    menuCamX += dt * 1.3;
+    menuCamY += dt * 0.55;
+    grid.clear();
+    grid.drawTerrain(menuCamX, menuCamY);
+    grid.render();
+  } else {
+    const camX = player.x;
+    const camY = player.y;
+
+    grid.clear();
+    grid.drawTerrain(camX, camY);
+    pickups.draw(grid, camX, camY);
+    particles.draw(grid, camX, camY);
+    enemies.draw(grid, camX, camY);
+    weapons.draw(grid, camX, camY, player.x, player.y);
+    player.draw(grid, camX, camY);
+    grid.render();
+  }
 
   requestAnimationFrame(loop);
 }
