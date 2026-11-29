@@ -138,12 +138,70 @@ export class ParticleManager {
           ],
         });
       }
+      return;
+    }
+
+    if (impactStyle === "lance") {
+      const mainColor = colorOverride || PALETTE.weaponIce;
+      const count = Math.round(3 + scale * 1.2);
+      this.addParticle({
+        x,
+        y,
+        life: 0.12,
+        prio: 7,
+        stages: [
+          { ch: "╪", color: PALETTE.hitFlash },
+          { ch: "×", color: mainColor },
+        ],
+      });
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 5.5 + Math.random() * (6.0 * scale);
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 9.5,
+          life: 0.14 + Math.random() * 0.09,
+          prio: 7,
+          stages: [
+            { ch: i % 2 === 0 ? "═" : "·", color: PALETTE.hitFlash },
+            { ch: "·", color: mainColor },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (impactStyle === "acid") {
+      const mainColor = colorOverride || PALETTE.weaponAcid;
+      const count = Math.round(2 + scale * 0.9);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 2.5 + Math.random() * 3.5;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 7.5,
+          life: 0.18 + Math.random() * 0.09,
+          prio: 7,
+          settlePrio: 2,
+          stages: [
+            { ch: i === 0 ? "¤" : "°", color: PALETTE.hitFlash },
+            { ch: "°", color: mainColor },
+            { ch: "·", color: PALETTE.weaponAcidDim },
+          ],
+        });
+      }
     }
   }
 
   // KERROS 1B: Hillitty maahuti / maksimikantaman haihtuminen (matala kontrasti, prio 1)
   spawnWeaponMiss(x, y, impactStyle = "pulse") {
-    const ch = impactStyle === "shockwave" ? "," : "·";
+    const ch = impactStyle === "shockwave" ? "," : impactStyle === "acid" ? ":" : "·";
     this.addParticle({
       x,
       y,
@@ -154,7 +212,7 @@ export class ParticleManager {
         { ch: "·", color: PALETTE.terrain },
       ],
     });
-    if (impactStyle === "pulse") {
+    if (impactStyle === "pulse" || impactStyle === "lance") {
       const angle = Math.random() * Math.PI * 2;
       this.addParticle({
         x,

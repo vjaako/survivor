@@ -227,6 +227,32 @@ export class AudioManager {
         volume: 0.32,
       });
       this.noiseBurst({ duration: 0.09, volume: 0.1, filterFreq: 550 });
+      return;
+    }
+
+    if (weaponId === "lance") {
+      if (!this.canPlay("shoot:lance", 80)) return;
+      this.tone({
+        type: "sawtooth",
+        startFreq: 1180,
+        endFreq: 340,
+        duration: 0.095,
+        volume: 0.16,
+      });
+      this.noiseBurst({ duration: 0.06, volume: 0.12, filterFreq: 2900 });
+      return;
+    }
+
+    if (weaponId === "acid") {
+      if (!this.canPlay("shoot:acid", 110)) return;
+      this.tone({
+        type: "sine",
+        startFreq: 240,
+        endFreq: 390,
+        duration: 0.09,
+        volume: 0.15,
+      });
+      this.noiseBurst({ duration: 0.1, volume: 0.12, filterFreq: 1400, delay: 0.02 });
     }
   }
 

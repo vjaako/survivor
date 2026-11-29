@@ -80,7 +80,7 @@
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 3px;
+      gap: 2px;
       overflow: hidden;
       min-width: 0;
     }
@@ -88,11 +88,11 @@
       display: inline-flex;
       align-items: center;
       gap: 1px;
-      padding: 1px 4px;
+      padding: 1px 3px;
       border: 1px solid var(--accent, #99f6e4);
       color: var(--accent, #99f6e4);
       background: #0d1117;
-      font-size: 10px;
+      font-size: clamp(9px, 2.5vw, 10px);
       white-space: nowrap;
     }
     #hud-time {
@@ -716,7 +716,7 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SURVIVOR // UNICODE GRID</span>
-        <span>[v0.4]</span>
+        <span>[v0.5a]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">

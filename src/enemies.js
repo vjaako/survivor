@@ -74,6 +74,9 @@ export class EnemyManager {
       size: base.size || 1,
       hitRadius: base.hitRadius || 0.55,
       knockbackResist: base.knockbackResist || 0,
+      slowResist: base.slowResist || 0,
+      slowTimer: 0,
+      slowFactor: 0,
       hitFlashTimer: 0,
       cfg: base,
     };
@@ -96,6 +99,23 @@ export class EnemyManager {
     }
 
     return enemy;
+  }
+
+  applySlow(enemy, factor = 0.3, duration = 0.75) {
+    if (!enemy) return;
+    const resist = Math.max(0, Math.min(1, enemy.slowResist || 0));
+    const effective = Math.max(0, Math.min(0.75, factor * (1 - resist)));
+    if (effective <= 0) return;
+
+    if (enemy.slowTimer <= 0 || effective >= enemy.slowFactor) {
+      enemy.slowFactor = effective;
+    }
+    enemy.slowTimer = Math.max(enemy.slowTimer, duration);
+  }
+
+  getSpeedMult(enemy) {
+    if (!enemy || enemy.slowTimer <= 0) return 1;
+    return Math.max(0.25, 1 - enemy.slowFactor);
   }
 
   pickEdgeSpawnPos(cols, rows, playerX, playerY, extraPad = 0) {
@@ -351,10 +371,11 @@ export class EnemyManager {
     }
   }
 
-  updateShooter(enemy, dt, dx, dy, dist, audio) {
+  updateShooter(enemy, dt, dx, dy, dist, speedMult, audio) {
     const cfg = enemy.cfg;
     const nx = dx / Math.max(0.001, dist);
     const ny = dy / Math.max(0.001, dist);
+    const moveSpd = enemy.speed * speedMult;
 
     if (enemy.windupTimer > 0) {
       enemy.windupTimer -= dt;
@@ -375,14 +396,14 @@ export class EnemyManager {
     }
 
     if (dist > cfg.preferredRange) {
-      enemy.x += nx * enemy.speed * dt;
-      enemy.y += ny * enemy.speed * dt;
+      enemy.x += nx * moveSpd * dt;
+      enemy.y += ny * moveSpd * dt;
     } else if (dist < cfg.preferredRange * 0.55) {
-      enemy.x += (-nx * 0.35 - ny * 0.65 * enemy.strafeDir) * enemy.speed * dt;
-      enemy.y += (-ny * 0.35 + nx * 0.65 * enemy.strafeDir) * enemy.speed * dt;
+      enemy.x += (-nx * 0.35 - ny * 0.65 * enemy.strafeDir) * moveSpd * dt;
+      enemy.y += (-ny * 0.35 + nx * 0.65 * enemy.strafeDir) * moveSpd * dt;
     } else {
-      enemy.x += -ny * enemy.strafeDir * enemy.speed * 0.45 * dt;
-      enemy.y += nx * enemy.strafeDir * enemy.speed * 0.45 * dt;
+      enemy.x += -ny * enemy.strafeDir * moveSpd * 0.45 * dt;
+      enemy.y += nx * enemy.strafeDir * moveSpd * 0.45 * dt;
     }
 
     enemy.shootTimer -= dt;
@@ -391,15 +412,16 @@ export class EnemyManager {
     }
   }
 
-  updateBoss(enemy, dt, dx, dy, dist, particles, audio) {
+  updateBoss(enemy, dt, dx, dy, dist, speedMult, particles, audio) {
     const cfg = enemy.cfg;
     const nx = dx / Math.max(0.001, dist);
     const ny = dy / Math.max(0.001, dist);
+    const moveSpd = enemy.speed * speedMult;
 
     if (enemy.aiState === "chase") {
       const catchup = dist > 26 ? 1.45 : 1.0;
-      enemy.x += nx * enemy.speed * catchup * dt;
-      enemy.y += ny * enemy.speed * catchup * dt;
+      enemy.x += nx * moveSpd * catchup * dt;
+      enemy.y += ny * moveSpd * catchup * dt;
 
       enemy.attackTimer -= dt;
       if (enemy.attackTimer <= 0 && dist <= 23) {
@@ -420,8 +442,8 @@ export class EnemyManager {
     }
 
     if (enemy.aiState === "radial_windup") {
-      enemy.x += nx * enemy.speed * 0.25 * dt;
-      enemy.y += ny * enemy.speed * 0.25 * dt;
+      enemy.x += nx * moveSpd * 0.25 * dt;
+      enemy.y += ny * moveSpd * 0.25 * dt;
       enemy.stateTimer -= dt;
 
       if (enemy.stateTimer <= 0) {
@@ -458,8 +480,9 @@ export class EnemyManager {
     }
 
     if (enemy.aiState === "charging") {
-      enemy.x += enemy.chargeDirX * cfg.chargeSpeed * dt;
-      enemy.y += enemy.chargeDirY * cfg.chargeSpeed * dt;
+      const chargeSlow = 1 - (1 - speedMult) * 0.5;
+      enemy.x += enemy.chargeDirX * cfg.chargeSpeed * chargeSlow * dt;
+      enemy.y += enemy.chargeDirY * cfg.chargeSpeed * chargeSlow * dt;
       enemy.stateTimer -= dt;
       enemy.trailAccum += dt;
 
@@ -476,8 +499,8 @@ export class EnemyManager {
     }
 
     if (enemy.aiState === "recover") {
-      enemy.x += nx * enemy.speed * 0.3 * dt;
-      enemy.y += ny * enemy.speed * 0.3 * dt;
+      enemy.x += nx * moveSpd * 0.3 * dt;
+      enemy.y += ny * moveSpd * 0.3 * dt;
       enemy.stateTimer -= dt;
       if (enemy.stateTimer <= 0) {
         enemy.aiState = "chase";
@@ -511,6 +534,12 @@ export class EnemyManager {
       if (enemy.hitFlashTimer > 0) {
         enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - dt);
       }
+      if (enemy.slowTimer > 0) {
+        enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
+        if (enemy.slowTimer <= 0) {
+          enemy.slowFactor = 0;
+        }
+      }
 
       const dx = playerX - enemy.x;
       const dy = playerY - enemy.y;
@@ -520,13 +549,15 @@ export class EnemyManager {
         continue;
       }
 
+      const speedMult = this.getSpeedMult(enemy);
+
       if (enemy.isBoss) {
-        this.updateBoss(enemy, dt, dx, dy, dist, particles, audio);
+        this.updateBoss(enemy, dt, dx, dy, dist, speedMult, particles, audio);
       } else if (enemy.type === "shooter") {
-        this.updateShooter(enemy, dt, dx, dy, dist, audio);
+        this.updateShooter(enemy, dt, dx, dy, dist, speedMult, audio);
       } else if (dist > 0.001) {
-        enemy.x += (dx / dist) * enemy.speed * dt;
-        enemy.y += (dy / dist) * enemy.speed * dt;
+        enemy.x += (dx / dist) * enemy.speed * speedMult * dt;
+        enemy.y += (dy / dist) * enemy.speed * speedMult * dt;
       }
     }
 

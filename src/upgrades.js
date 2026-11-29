@@ -1,5 +1,7 @@
 import { WEAPONS, PASSIVES, XP_CONFIG, PALETTE } from "./config.js";
 
+const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
+
 export class UpgradeManager {
   constructor() {
     this.reset();
@@ -11,19 +13,15 @@ export class UpgradeManager {
     this.xpToNext = this.calcXpToNext(1);
     this.pendingLevelUps = 0;
 
-    this.weaponLevels = {
-      pulse: 1,
-      orbit: 0,
-      lightning: 0,
-      shockwave: 0,
-    };
+    this.weaponLevels = {};
+    for (const weaponId of Object.keys(WEAPONS)) {
+      this.weaponLevels[weaponId] = weaponId === "pulse" ? 1 : 0;
+    }
 
-    this.passiveLevels = {
-      magnet: 0,
-      speed: 0,
-      might: 0,
-      vitality: 0,
-    };
+    this.passiveLevels = {};
+    for (const passiveId of Object.keys(PASSIVES)) {
+      this.passiveLevels[passiveId] = 0;
+    }
 
     this.bonusDamageStacks = 0;
   }
@@ -63,6 +61,13 @@ export class UpgradeManager {
     return arr;
   }
 
+  getWeaponIcon(weaponCfg, stats) {
+    if (ICON_FROM_CONFIG_IDS.has(weaponCfg.id)) {
+      return weaponCfg.icon;
+    }
+    return stats.ch;
+  }
+
   buildPools() {
     const ownedWeaponPool = [];
     const newWeaponPool = [];
@@ -77,7 +82,7 @@ export class UpgradeManager {
           id: `weapon:${weaponCfg.id}`,
           category: currentLv === 0 ? "UUSI ASE" : "ASE",
           name: weaponCfg.name,
-          icon: weaponCfg.id === "lightning" ? weaponCfg.icon : nextStats.ch,
+          icon: this.getWeaponIcon(weaponCfg, nextStats),
           color: nextStats.color,
           badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
           desc: nextStats.desc,
@@ -199,13 +204,15 @@ export class UpgradeManager {
   }
 
   syncPlayerAndWeapons(player, weaponManager) {
-    const speedMult = 1 + this.passiveLevels.speed * PASSIVES.speed.stepValue;
-    const pickupMult = 1 + this.passiveLevels.magnet * PASSIVES.magnet.stepValue;
-    const maxHpBonus = this.passiveLevels.vitality * PASSIVES.vitality.stepValue;
+    const speedMult = 1 + (this.passiveLevels.speed || 0) * PASSIVES.speed.stepValue;
+    const pickupMult = 1 + (this.passiveLevels.magnet || 0) * PASSIVES.magnet.stepValue;
+    const maxHpBonus = (this.passiveLevels.vitality || 0) * PASSIVES.vitality.stepValue;
     const damageMult =
       1 +
-      this.passiveLevels.might * PASSIVES.might.stepValue +
+      (this.passiveLevels.might || 0) * PASSIVES.might.stepValue +
       this.bonusDamageStacks * 0.1;
+    const fireRateMult = 1 + (this.passiveLevels.haste || 0) * PASSIVES.haste.stepValue;
+    const areaMult = 1 + (this.passiveLevels.area || 0) * PASSIVES.area.stepValue;
 
     player.applyModifiers({
       speedMult,
@@ -215,6 +222,10 @@ export class UpgradeManager {
     });
 
     weaponManager.syncWeaponLevels(this.weaponLevels);
-    weaponManager.setDamageMultiplier(damageMult);
+    weaponManager.setModifiers({
+      damageMult,
+      fireRateMult,
+      areaMult,
+    });
   }
 }

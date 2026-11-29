@@ -1,23 +1,21 @@
 import { WEAPONS } from "./config.js";
 
+const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
+
 export class WeaponManager {
   constructor() {
     this.reset();
   }
 
   reset() {
-    this.levels = {
-      pulse: 1,
-      orbit: 0,
-      lightning: 0,
-      shockwave: 0,
-    };
-
-    this.timers = {
-      pulse: 0,
-      lightning: 0,
-      shockwave: 0,
-    };
+    this.levels = {};
+    this.timers = {};
+    for (const weaponId of Object.keys(WEAPONS)) {
+      this.levels[weaponId] = weaponId === "pulse" ? 1 : 0;
+      if (weaponId !== "orbit") {
+        this.timers[weaponId] = 0;
+      }
+    }
 
     this.orbitAngle = 0;
     this.orbitHitCooldowns = new Map();
@@ -27,9 +25,14 @@ export class WeaponManager {
     this.lightningArcs = [];
     this.shockwaves = [];
     this.pendingWaves = [];
+    this.lanceBeams = [];
+    this.acidPools = [];
 
+    this.animTime = 0;
     this.kills = 0;
     this.damageMultiplier = 1;
+    this.fireRateMultiplier = 1;
+    this.areaMultiplier = 1;
   }
 
   setWeaponLevel(weaponId, level) {
@@ -55,11 +58,24 @@ export class WeaponManager {
     this.damageMultiplier = Math.max(0.1, mult);
   }
 
+  setModifiers({ damageMult = 1, fireRateMult = 1, areaMult = 1 } = {}) {
+    this.damageMultiplier = Math.max(0.1, damageMult);
+    this.fireRateMultiplier = Math.max(0.1, fireRateMult);
+    this.areaMultiplier = Math.max(0.5, areaMult);
+  }
+
   getStats(weaponId) {
     const lv = this.levels[weaponId] || 0;
     if (lv <= 0) return null;
     const cfg = WEAPONS[weaponId];
-    return cfg.levels[lv - 1];
+    return cfg ? cfg.levels[lv - 1] : null;
+  }
+
+  getDisplayIcon(cfg, stats) {
+    if (ICON_FROM_CONFIG_IDS.has(cfg.id)) {
+      return cfg.icon;
+    }
+    return stats.ch;
   }
 
   getActiveWeapons() {
@@ -72,7 +88,7 @@ export class WeaponManager {
           id: cfg.id,
           name: cfg.name,
           level: lv,
-          icon: cfg.id === "lightning" ? cfg.icon : stats.ch,
+          icon: this.getDisplayIcon(cfg, stats),
           color: stats.color,
         });
       }
@@ -161,7 +177,7 @@ export class WeaponManager {
         traveled: 0,
         maxRange: stats.range,
         damage: stats.damage * this.damageMultiplier,
-        area: stats.area,
+        area: stats.area * this.areaMultiplier,
         pierceLeft: stats.pierce,
         knockback: stats.knockback,
         hitIds: new Set(),
@@ -187,7 +203,7 @@ export class WeaponManager {
 
     if (stats) {
       this.timers.pulse += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate);
+      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.pulse >= interval && enemies.length > 0) {
         const target = this.findNearestEnemy(playerX, playerY, enemies, stats.range + 6);
         if (target) {
@@ -277,7 +293,8 @@ export class WeaponManager {
       }
     }
 
-    this.orbitAngle = (this.orbitAngle + stats.speed * dt) % (Math.PI * 2);
+    this.orbitAngle =
+      (this.orbitAngle + stats.speed * this.fireRateMultiplier * dt) % (Math.PI * 2);
 
     while (this.orbitTrails.length < stats.count) {
       this.orbitTrails.push([]);
@@ -286,7 +303,8 @@ export class WeaponManager {
       this.orbitTrails.length = stats.count;
     }
 
-    const hitCooldown = 1 / Math.max(0.2, stats.fireRate);
+    const hitCooldown = 1 / Math.max(0.2, stats.fireRate * this.fireRateMultiplier);
+    const hitArea = stats.area * this.areaMultiplier;
     const damage = stats.damage * this.damageMultiplier;
     const powerScale = stats.damage / 10;
     const enemies = enemyManager.list;
@@ -309,7 +327,7 @@ export class WeaponManager {
 
         const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
         const dist = Math.hypot(enemy.x - ox, enemy.y - oy);
-        if (dist <= stats.area + extraR) {
+        if (dist <= hitArea + extraR) {
           this.orbitHitCooldowns.set(enemy.id, hitCooldown);
           anyHit = true;
 
@@ -344,11 +362,12 @@ export class WeaponManager {
     const cells = [];
     const dx = x2 - x1;
     const dy = y2 - y1;
-    const steps = Math.max(2, Math.ceil(Math.hypot(dx, dy) * 1.15));
-    const perpX = -dy / Math.max(0.001, Math.hypot(dx, dy));
-    const perpY = dx / Math.max(0.001, Math.hypot(dx, dy));
+    const len = Math.max(0.001, Math.hypot(dx, dy));
+    const steps = Math.max(2, Math.ceil(len * 1.15));
+    const perpX = -dy / len;
+    const perpY = dx / len;
 
-    const diagChar = (dx * dy >= 0) ? "\\" : "/";
+    const diagChar = dx * dy >= 0 ? "\\" : "/";
 
     for (let s = 1; s < steps; s++) {
       const t = s / steps;
@@ -376,6 +395,7 @@ export class WeaponManager {
     const first = this.findNearestEnemy(playerX, playerY, enemies, stats.range);
     if (!first) return false;
 
+    const hopRange = stats.area * this.areaMultiplier;
     const chosen = [first];
     const visitedIds = new Set([first.id]);
     let current = first;
@@ -385,7 +405,7 @@ export class WeaponManager {
         current.x,
         current.y,
         enemies,
-        stats.area,
+        hopRange,
         visitedIds
       );
       if (!next) break;
@@ -450,7 +470,7 @@ export class WeaponManager {
 
     if (stats) {
       this.timers.lightning += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate);
+      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.lightning >= interval && enemyManager.list.length > 0) {
         const fired = this.fireLightning(
           playerX,
@@ -481,9 +501,9 @@ export class WeaponManager {
       x,
       y,
       radius: 1.0,
-      maxRadius: stats.range,
+      maxRadius: stats.range * this.areaMultiplier,
       speed: stats.speed,
-      thickness: stats.area,
+      thickness: stats.area * this.areaMultiplier,
       damage: stats.damage * this.damageMultiplier,
       knockback: stats.knockback,
       powerScale: stats.damage / 12,
@@ -503,9 +523,10 @@ export class WeaponManager {
 
     if (stats) {
       this.timers.shockwave += dt;
-      const interval = 1 / Math.max(0.1, stats.fireRate);
+      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.shockwave >= interval && enemies.length > 0) {
-        const nearby = this.findNearestEnemy(playerX, playerY, enemies, stats.range + 4.5);
+        const detectRange = stats.range * this.areaMultiplier + 4.5;
+        const nearby = this.findNearestEnemy(playerX, playerY, enemies, detectRange);
         if (nearby) {
           this.timers.shockwave = 0;
           this.spawnShockwaveRing(playerX, playerY, stats, audio);
@@ -574,14 +595,292 @@ export class WeaponManager {
     }
   }
 
+  // ---------- 5. KISKOSÄDE ----------
+  pickLanceChar(dirX, dirY, stats, stepIdx) {
+    if (stats.coreCh && stepIdx % 3 === 0) {
+      return stats.coreCh;
+    }
+    const ax = Math.abs(dirX);
+    const ay = Math.abs(dirY);
+    if (ax >= ay * 1.6) return stats.ch;
+    if (ay >= ax * 1.6) return stats.vertCh || "│";
+    return dirX * dirY >= 0 ? "\\" : "/";
+  }
+
+  fireLance(playerX, playerY, target, stats, enemyManager, particles, audio, killedEnemies) {
+    const dx = target.x - playerX;
+    const dy = target.y - playerY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.001) return false;
+
+    const dirX = dx / dist;
+    const dirY = dy / dist;
+    const perpX = -dirY;
+    const perpY = dirX;
+
+    const beamRange = stats.range * (1 + (this.areaMultiplier - 1) * 0.5);
+    const beamHalfWidth = stats.area * this.areaMultiplier;
+    const damage = stats.damage * this.damageMultiplier;
+    const powerScale = stats.damage / 15;
+    const enemies = enemyManager.list;
+
+    const count = stats.count;
+    const offsetStep = 1.25;
+
+    for (let k = 0; k < count; k++) {
+      const offset = (k - (count - 1) / 2) * offsetStep;
+      const ox = playerX + perpX * offset;
+      const oy = playerY + perpY * offset;
+
+      // Etsi kaikki säteen reitille osuvat viholliset etäisyysjärjestyksessä
+      const hits = [];
+      for (const enemy of enemies) {
+        const rx = enemy.x - ox;
+        const ry = enemy.y - oy;
+        const along = rx * dirX + ry * dirY;
+        if (along < 0.3 || along > beamRange) continue;
+
+        const perpDist = Math.abs(rx * perpX + ry * perpY);
+        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        if (perpDist <= beamHalfWidth + extraR) {
+          hits.push({ id: enemy.id, along });
+        }
+      }
+
+      hits.sort((a, b) => a.along - b.along);
+      const maxHits = Math.max(1, stats.pierce || 1);
+      const selected = hits.slice(0, maxHits);
+
+      let visualLen = beamRange;
+      if (hits.length >= maxHits && selected.length > 0) {
+        visualLen = Math.min(beamRange, selected[selected.length - 1].along + 1.0);
+      }
+
+      for (const hit of selected) {
+        const idx = enemies.findIndex((e) => e.id === hit.id);
+        if (idx === -1) continue;
+        this.applyHit(
+          idx,
+          damage,
+          dirX * stats.knockback,
+          dirY * stats.knockback,
+          "lance",
+          powerScale,
+          stats.color,
+          enemyManager,
+          particles,
+          audio,
+          killedEnemies
+        );
+      }
+
+      if (selected.length === 0) {
+        particles?.spawnWeaponMiss(ox + dirX * visualLen, oy + dirY * visualLen, "lance");
+      }
+
+      // Rakenna säteen merkkisolut
+      const cells = [];
+      const steps = Math.max(3, Math.ceil(visualLen * 1.15));
+      for (let s = 1; s <= steps; s++) {
+        const t = (s / steps) * visualLen;
+        const px = ox + dirX * t;
+        const py = oy + dirY * t;
+        cells.push({
+          x: px,
+          y: py,
+          ch: this.pickLanceChar(dirX, dirY, stats, s),
+          color: stats.color,
+          prio: 8,
+        });
+
+        if (stats.sparkCh && s % 2 === 0) {
+          const side = s % 4 === 0 ? 1 : -1;
+          cells.push({
+            x: px + perpX * side * 0.9,
+            y: py + perpY * side * 0.9,
+            ch: stats.sparkCh,
+            color: stats.secondaryColor,
+            prio: 5,
+          });
+        }
+      }
+
+      this.lanceBeams.push({
+        cells,
+        secondaryColor: stats.secondaryColor,
+        life: stats.speed,
+        maxLife: stats.speed,
+      });
+    }
+
+    audio?.playShoot("lance");
+    return true;
+  }
+
+  updateLance(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
+    const stats = this.getStats("lance");
+    const enemies = enemyManager.list;
+
+    if (stats) {
+      this.timers.lance += dt;
+      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      if (this.timers.lance >= interval && enemies.length > 0) {
+        const detectRange = stats.range * (1 + (this.areaMultiplier - 1) * 0.5) + 4;
+        const target = this.findNearestEnemy(playerX, playerY, enemies, detectRange);
+        if (target) {
+          const fired = this.fireLance(
+            playerX,
+            playerY,
+            target,
+            stats,
+            enemyManager,
+            particles,
+            audio,
+            killedEnemies
+          );
+          if (fired) {
+            this.timers.lance = 0;
+          }
+        }
+      }
+    }
+
+    for (let i = this.lanceBeams.length - 1; i >= 0; i--) {
+      this.lanceBeams[i].life -= dt;
+      if (this.lanceBeams[i].life <= 0) {
+        this.lanceBeams.splice(i, 1);
+      }
+    }
+  }
+
+  // ---------- 6. HAPPOKENTTÄ ----------
+  spawnAcidPool(x, y, stats) {
+    if (this.acidPools.length >= 12) {
+      this.acidPools.shift();
+    }
+    this.acidPools.push({
+      x,
+      y,
+      radius: stats.area * this.areaMultiplier,
+      life: stats.speed,
+      maxLife: stats.speed,
+      tickTimer: 0,
+      tickInterval: stats.tickInterval || 0.55,
+      damage: stats.damage * this.damageMultiplier,
+      slowFactor: stats.slowFactor || 0.3,
+      knockback: stats.knockback || 0.2,
+      powerScale: stats.damage / 10,
+      ch: stats.ch,
+      coreCh: stats.coreCh || "¤",
+      edgeCh: stats.edgeCh,
+      color: stats.color,
+      edgeColor: stats.edgeColor,
+      bubbleColor: stats.bubbleColor || stats.color,
+    });
+  }
+
+  updateAcid(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
+    const stats = this.getStats("acid");
+    const enemies = enemyManager.list;
+
+    if (stats) {
+      this.timers.acid += dt;
+      const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
+      if (this.timers.acid >= interval && enemies.length > 0) {
+        const candidates = enemies.filter(
+          (e) => Math.hypot(e.x - playerX, e.y - playerY) <= stats.range + 4
+        );
+
+        if (candidates.length > 0) {
+          this.timers.acid = 0;
+          const chosenSpots = [];
+
+          for (let k = 0; k < stats.count; k++) {
+            let pick = null;
+            if (k === 0) {
+              // Ensimmäinen lammikko lähimpään viholliseen
+              pick = this.findNearestEnemy(playerX, playerY, candidates, stats.range + 4);
+            } else {
+              // Seuraava lammikko toiseen viholliseen eri kohdassa
+              const farCandidates = candidates.filter((e) =>
+                chosenSpots.every((s) => Math.hypot(e.x - s.x, e.y - s.y) >= 2.8)
+              );
+              const pool = farCandidates.length > 0 ? farCandidates : candidates;
+              pick = pool[Math.floor(Math.random() * pool.length)];
+            }
+
+            if (pick) {
+              const jitterX = k > 0 && candidates.length === 1 ? (Math.random() - 0.5) * 4.5 : 0;
+              const jitterY = k > 0 && candidates.length === 1 ? (Math.random() - 0.5) * 4.5 : 0;
+              const spot = { x: pick.x + jitterX, y: pick.y + jitterY };
+              chosenSpots.push(spot);
+              this.spawnAcidPool(spot.x, spot.y, stats);
+            }
+          }
+
+          audio?.playShoot("acid");
+        }
+      }
+    }
+
+    for (let i = this.acidPools.length - 1; i >= 0; i--) {
+      const pool = this.acidPools[i];
+      pool.life -= dt;
+      if (pool.life <= 0) {
+        this.acidPools.splice(i, 1);
+        continue;
+      }
+
+      // Jatkuva hidastus kaikille lammikon päällä oleville vihollisille
+      for (const enemy of enemies) {
+        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        if (Math.hypot(enemy.x - pool.x, enemy.y - pool.y) <= pool.radius + extraR) {
+          enemyManager.applySlow(enemy, pool.slowFactor, 0.35);
+        }
+      }
+
+      pool.tickTimer -= dt;
+      if (pool.tickTimer <= 0) {
+        pool.tickTimer += pool.tickInterval;
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const enemy = enemies[j];
+          const dx = enemy.x - pool.x;
+          const dy = enemy.y - pool.y;
+          const dist = Math.hypot(dx, dy);
+          const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+
+          if (dist <= pool.radius + extraR) {
+            const len = Math.max(0.001, dist);
+            this.applyHit(
+              j,
+              pool.damage,
+              (dx / len) * pool.knockback,
+              (dy / len) * pool.knockback,
+              "acid",
+              pool.powerScale,
+              pool.color,
+              enemyManager,
+              particles,
+              audio,
+              killedEnemies
+            );
+          }
+        }
+      }
+    }
+  }
+
   // ---------- PÄÄPÄIVITYS & PIIRTO ----------
   update(dt, playerX, playerY, enemyManager, particles, audio) {
+    this.animTime += dt;
     const killedEnemies = [];
 
     this.updatePulse(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies);
     this.updateOrbit(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies);
     this.updateLightning(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies);
     this.updateShockwave(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies);
+    this.updateLance(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies);
+    this.updateAcid(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies);
 
     return killedEnemies;
   }
@@ -589,6 +888,48 @@ export class WeaponManager {
   draw(grid, camX, camY, playerX, playerY) {
     const centerX = Math.floor(grid.cols / 2);
     const centerY = Math.floor(grid.rows / 2);
+    const bubblePhase = Math.floor(this.animTime * 6);
+
+    // 0. Maassa olevat happokentät (prio 2: maaston päällä, esineiden ja vihollisten alla)
+    for (const pool of this.acidPools) {
+      const rCeil = Math.ceil(pool.radius);
+      const baseWx = Math.round(pool.x);
+      const baseWy = Math.round(pool.y);
+      const fading = pool.life < 0.75;
+
+      for (let oy = -rCeil; oy <= rCeil; oy++) {
+        for (let ox = -rCeil; ox <= rCeil; ox++) {
+          const dist = Math.hypot(ox, oy);
+          if (dist > pool.radius) continue;
+
+          const wx = baseWx + ox;
+          const wy = baseWy + oy;
+          const cellHash = Math.abs((wx * 31) ^ (wy * 17));
+
+          if (fading && (cellHash + bubblePhase) % 2 === 0) {
+            continue;
+          }
+
+          const sx = centerX + (wx - camX);
+          const sy = centerY + (wy - camY);
+
+          if (dist > pool.radius - 0.85) {
+            if (pool.edgeCh) {
+              grid.setCell(sx, sy, pool.edgeCh, pool.edgeColor, 2);
+            } else if ((cellHash + bubblePhase) % 2 === 0) {
+              grid.setCell(sx, sy, pool.ch, pool.edgeColor, 2);
+            }
+            continue;
+          }
+
+          if (dist < 0.75 || (cellHash + bubblePhase) % 7 === 0) {
+            grid.setCell(sx, sy, pool.coreCh, fading ? pool.edgeColor : pool.bubbleColor, 2);
+          } else {
+            grid.setCell(sx, sy, pool.ch, fading ? pool.edgeColor : pool.color, 2);
+          }
+        }
+      }
+    }
 
     // 1. Iskuaallot
     for (const wave of this.shockwaves) {
@@ -627,7 +968,22 @@ export class WeaponManager {
       }
     }
 
-    // 3. Kiertorata
+    // 3. Kiskosäteet
+    for (const beam of this.lanceBeams) {
+      const fading = beam.life < beam.maxLife * 0.45;
+      for (const cell of beam.cells) {
+        const color = fading ? beam.secondaryColor : cell.color;
+        grid.setCell(
+          centerX + (cell.x - camX),
+          centerY + (cell.y - camY),
+          cell.ch,
+          color,
+          cell.prio || 8
+        );
+      }
+    }
+
+    // 4. Kiertorata
     const orbitStats = this.getStats("orbit");
     if (orbitStats) {
       for (let k = 0; k < orbitStats.count; k++) {
@@ -659,7 +1015,7 @@ export class WeaponManager {
       }
     }
 
-    // 4. Pulssitykin ammukset
+    // 5. Pulssitykin ammukset
     for (const b of this.projectiles) {
       const sx = centerX + (b.x - camX);
       const sy = centerY + (b.y - camY);
