@@ -1,4 +1,4 @@
-import { GRID_CONFIG, PLAYER_CONFIG } from "./config.js";
+import { GRID_CONFIG, INPUT_CONFIG, PLAYER_CONFIG } from "./config.js";
 import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
 import { EnemyManager } from "./enemies.js";
@@ -18,6 +18,7 @@ const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 
 const levelUpEl = document.getElementById("level-up");
+const luLevelTagEl = document.getElementById("lu-level-tag");
 const luSubtitleEl = document.getElementById("lu-subtitle");
 const luCardsEl = document.getElementById("lu-cards");
 
@@ -25,6 +26,7 @@ const gameOverEl = document.getElementById("game-over");
 const goTimeEl = document.getElementById("go-time");
 const goKillsEl = document.getElementById("go-kills");
 const goLevelEl = document.getElementById("go-level");
+const reviveBtn = document.getElementById("revive-btn");
 const restartBtn = document.getElementById("restart-btn");
 
 const grid = new GridBuffer(canvas, GRID_CONFIG.targetCols, GRID_CONFIG.aspectRatio);
@@ -57,7 +59,7 @@ function formatTime(seconds) {
 
 function updateMuteUi() {
   const muted = audio.isMuted();
-  hudMuteBtn.textContent = muted ? "♪ OFF" : "♪ ON";
+  hudMuteBtn.textContent = muted ? "[×]" : "[♪]";
   hudMuteBtn.classList.toggle("muted", muted);
 }
 
@@ -70,7 +72,7 @@ function updateWeaponHud() {
   hudWeaponsEl.innerHTML = active
     .map(
       (w) =>
-        `<span class="hud-wpn" style="--accent:${w.color}">${w.icon} ${w.name} Lv${w.level}</span>`
+        `<span class="hud-wpn" style="--accent:${w.color}" title="${w.name} Lv ${w.level}">${w.icon}${w.level}</span>`
     )
     .join("");
 }
@@ -103,7 +105,8 @@ function openLevelUpModal() {
   particles.spawnPickupEffect(player.x, player.y, "levelup");
 
   currentChoices = upgrades.getChoices(3);
-  luSubtitleEl.textContent = `Taso ${upgrades.level} saavutettu — valitse 1 päivitys`;
+  luLevelTagEl.textContent = `LV ${upgrades.level}`;
+  luSubtitleEl.textContent = `▸ Taso ${upgrades.level} saavutettu — valitse 1 päivitys [1-3]`;
   luCardsEl.innerHTML = "";
 
   currentChoices.forEach((choice, idx) => {
@@ -115,10 +118,10 @@ function openLevelUpModal() {
       <span class="lu-icon" aria-hidden="true">${choice.icon}</span>
       <span class="lu-body">
         <span class="lu-top">
-          <span class="lu-name">${choice.name}</span>
+          <span class="lu-name"><span class="lu-key">[${idx + 1}]</span>${choice.name}</span>
           <span class="lu-badge">${choice.badge}</span>
         </span>
-        <span class="lu-meta">${choice.category} • Näppäin ${idx + 1}</span>
+        <span class="lu-meta">${choice.category}</span>
         <span class="lu-desc">${choice.desc}</span>
       </span>
     `;
@@ -167,7 +170,30 @@ function triggerGameOver() {
   goTimeEl.textContent = formatTime(elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
+  reviveBtn.textContent = `▸ [V] REVIVE (+${PLAYER_CONFIG.reviveHp} HP • TESTI)`;
   gameOverEl.classList.add("visible");
+  updateHud();
+}
+
+function revivePlayer() {
+  if (gameState !== "gameover") return;
+  audio.unlock();
+
+  player.hp = Math.min(player.maxHp, PLAYER_CONFIG.reviveHp);
+  player.invulnTimer = PLAYER_CONFIG.reviveInvulnDuration;
+  enemies.pushEnemiesAway(
+    player.x,
+    player.y,
+    PLAYER_CONFIG.revivePushRadius,
+    PLAYER_CONFIG.revivePushDistance
+  );
+
+  audio.playHeal();
+  particles.spawnPickupEffect(player.x, player.y, "heal");
+
+  clearInputs();
+  gameOverEl.classList.remove("visible");
+  gameState = "playing";
   updateHud();
 }
 
@@ -219,6 +245,11 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (gameState === "gameover") {
+    if (k === "v") {
+      e.preventDefault();
+      revivePlayer();
+      return;
+    }
     if (k === "r" || k === "enter" || k === " ") {
       e.preventDefault();
       restartGame();
@@ -244,6 +275,18 @@ canvas.addEventListener("pointermove", (e) => {
   if (!pointerActive || gameState !== "playing") return;
   e.preventDefault();
   pointerCurrent = { x: e.clientX, y: e.clientY };
+
+  // Kelluva virtuaalijoystick: jos peukalo menee kehän yli, keskipiste liukuu mukana
+  if (INPUT_CONFIG.joystickFollow && pointerStart) {
+    const dx = pointerCurrent.x - pointerStart.x;
+    const dy = pointerCurrent.y - pointerStart.y;
+    const dist = Math.hypot(dx, dy);
+    const maxR = Math.max(8, INPUT_CONFIG.joystickRadiusPx);
+    if (dist > maxR) {
+      pointerStart.x = pointerCurrent.x - (dx / dist) * maxR;
+      pointerStart.y = pointerCurrent.y - (dy / dist) * maxR;
+    }
+  }
 });
 
 function clearPointer() {
@@ -254,6 +297,7 @@ function clearPointer() {
 
 window.addEventListener("pointerup", clearPointer);
 window.addEventListener("pointercancel", clearPointer);
+reviveBtn.addEventListener("click", revivePlayer);
 restartBtn.addEventListener("click", restartGame);
 
 function getMoveVector() {
@@ -265,23 +309,13 @@ function getMoveVector() {
   if (keys.has("d") || keys.has("arrowright")) x += 1;
 
   if (x === 0 && y === 0 && pointerActive && pointerStart && pointerCurrent) {
-    // Suhteellinen liuku: vetomatka määrittää suunnan ilman että sormi peittää @-hahmon
     const dx = pointerCurrent.x - pointerStart.x;
     const dy = pointerCurrent.y - pointerStart.y;
     const dragDist = Math.hypot(dx, dy);
 
-    if (dragDist > 10) {
+    if (dragDist >= INPUT_CONFIG.joystickDeadzonePx) {
       x = dx;
       y = dy;
-    } else {
-      const centerPxX = (Math.floor(grid.cols / 2) + 0.5) * grid.cellW;
-      const centerPxY = (Math.floor(grid.rows / 2) + 0.5) * grid.cellH;
-      const toCenterX = pointerCurrent.x - centerPxX;
-      const toCenterY = pointerCurrent.y - 36 - centerPxY;
-      if (Math.hypot(toCenterX, toCenterY) > 12) {
-        x = toCenterX;
-        y = toCenterY;
-      }
     }
   }
   return { x, y };

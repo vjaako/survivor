@@ -4,11 +4,13 @@ export class PickupManager {
   constructor() {
     this.list = [];
     this.pulseTime = 0;
+    this.healCooldownTimer = 0;
   }
 
   reset() {
     this.list = [];
     this.pulseTime = 0;
+    this.healCooldownTimer = 0;
   }
 
   getXpTier(value) {
@@ -21,7 +23,6 @@ export class PickupManager {
   }
 
   spawnXp(x, y, value = 1) {
-    // Jos kentällä on paljon kristalleja, yhdistetään arvo lähimpään XP-kristalliin
     if (this.list.length >= PICKUP_CONFIG.maxPickups) {
       let closest = null;
       let bestDist = Infinity;
@@ -75,6 +76,8 @@ export class PickupManager {
   maybeDropFromEnemy(x, y, enemy, player) {
     this.spawnXp(x, y, enemy.xpValue || 1);
 
+    if (this.healCooldownTimer > 0) return;
+
     const chance =
       player.hp < player.maxHp
         ? PICKUP_CONFIG.healLowHpChance
@@ -82,11 +85,16 @@ export class PickupManager {
 
     if (Math.random() < chance) {
       this.spawnHeal(x, y);
+      this.healCooldownTimer = PICKUP_CONFIG.healMinDropInterval || 0;
     }
   }
 
   update(dt, player) {
     this.pulseTime += dt;
+    if (this.healCooldownTimer > 0) {
+      this.healCooldownTimer = Math.max(0, this.healCooldownTimer - dt);
+    }
+
     let xpGained = 0;
     let healed = 0;
 

@@ -81,6 +81,7 @@ export class EnemyManager {
         ch: base.ch,
         color: base.color,
         material: base.material,
+        size: base.size,
         hitFlashTimer: 0,
       });
       return true;
@@ -103,6 +104,34 @@ export class EnemyManager {
       return enemy;
     }
     return null;
+  }
+
+  // Työntää aivan pelaajan ympärillä olevat viholliset kauemmas Revive-hetkellä
+  pushEnemiesAway(x, y, radius, pushDist) {
+    for (const enemy of this.list) {
+      const dx = enemy.x - x;
+      const dy = enemy.y - y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < radius) {
+        const angle = dist > 0.001 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+        const move = Math.max(pushDist, radius - dist + 1.5);
+        enemy.x += Math.cos(angle) * move;
+        enemy.y += Math.sin(angle) * move;
+      }
+    }
+  }
+
+  // Haalistaa vihollisen punaista väriä 4 portaassa HP-prosentin laskiessa (100% / 75% / 50% / 25%)
+  getEnemyColor(enemy) {
+    if (enemy.hitFlashTimer > 0) return PALETTE.hitFlash;
+    const tiers = PALETTE.enemyHpTiers;
+    if (!tiers || tiers.length < 4) return enemy.color;
+
+    const ratio = enemy.hp / Math.max(1, enemy.maxHp);
+    if (ratio > 0.75) return tiers[0];
+    if (ratio > 0.5) return tiers[1];
+    if (ratio > 0.25) return tiers[2];
+    return tiers[3];
   }
 
   pruneDistantEnemies(playerX, playerY) {
@@ -229,7 +258,7 @@ export class EnemyManager {
     for (const enemy of this.list) {
       const sx = centerX + (enemy.x - camX);
       const sy = centerY + (enemy.y - camY);
-      const color = enemy.hitFlashTimer > 0 ? PALETTE.hitFlash : enemy.color;
+      const color = this.getEnemyColor(enemy);
       // Prioriteetti 6: esineiden (4) ja jäljen (2) päällä, pelaajan (@, 10) alla
       grid.setCell(sx, sy, enemy.ch, color, 6);
     }
