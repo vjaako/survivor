@@ -2,8 +2,9 @@
 // Muokkaa numeroita täällä — muutokset tulevat heti voimaan selainpäivityksellä (F5).
 
 export const PALETTE = {
-  // Tausta, maasto & hillitty maahuti (matala kontrasti)
+  // Tausta, maasto & hillitty maahuti (matala kontrasti, prio 1)
   bg: "#0d1117",
+  terrainDim: "#1a212e",
   terrain: "#262e3d",
   missDim: "#475569",
 
@@ -17,9 +18,15 @@ export const PALETTE = {
   dangerOrange: "#f97316",
   dangerCrimson: "#e11d48",
   dangerWarning: "#ff3b30",
+  enemyProjectile: "#ff3b30",
+  enemyProjectileAlt: "#f97316",
 
-  // Vihollisen HP-haalistuminen 4 portaassa: >75%, 50–75%, 25–50%, <=25%
+  // 4-portainen HP-haalistuminen: >75%, 50–75%, 25–50%, <=25%
   enemyHpTiers: ["#ef4444", "#c93b3b", "#9e3333", "#732b2b"],
+  runnerHpTiers: ["#f97316", "#d96116", "#ad4b14", "#7c3712"],
+  tankHpTiers: ["#e11d48", "#be1e42", "#941d39", "#69192c"],
+  shooterHpTiers: ["#fb7185", "#e11d48", "#be123c", "#881337"],
+  bossHpTiers: ["#ff3b30", "#dc2626", "#b91c1c", "#7f1d1d"],
 
   // Materiaalireaktiot (kuolleen vihollisen himmenevät roiskeet)
   fleshSplatter: "#b91c1c",
@@ -34,11 +41,11 @@ export const PALETTE = {
   xpMedium: "#60a5fa",
   xpLarge: "#818cf8",
 
-  // Aarre & valuutta (kulta = arvotavaraa / pysyvää edistystä)
+  // Aarre & Pomoarkku (kulta = arvotavaraa / pysyvää edistystä)
   gold: "#facc15",
-  goldBright: "#fbbf24",
+  goldBright: "#fef08a",
 
-  // Pelaajan aseet (jääminttu, puhdas valkoinen, salamakeltainen, plasma, lime — ei XP-sinistä eikä vaaranpunaista)
+  // Pelaajan aseet (jääminttu, puhdas valkoinen, salamakeltainen, plasma, lime)
   weaponIce: "#99f6e4",
   weaponElectric: "#f8fafc",
   weaponSpark: "#fde047",
@@ -54,9 +61,16 @@ export const GRID_CONFIG = {
   aspectRatio: 17 / 11,
 };
 
+// Deterministiset, himmeät maastomerkit äärettömän maailman vauhdin tajuun (prio 1)
+export const TERRAIN_CONFIG = {
+  enabled: true,
+  density: 0.022,        // ~2.2 % ruuduista saa hienovaraisen maastomerkin
+  sectorGridStep: 16,    // joka 16. solun risteyksessä hyvin himmeä + -koordinaattipiste (0 = pois)
+  chars: [".", ",", "'", "`", ":"],
+};
+
 // Kosketusnäytön virtuaalijoystickin herkkyys:
 // joystickRadiusPx ~ 24 px ≈ 0.5 cm säde (= ~1 cm halkaisijainen ympyrä kännykällä).
-// Kun joystickFollow = true, keskipiste liukuu mukana säteen ylittyessä -> välitön 180° käännös.
 export const INPUT_CONFIG = {
   joystickRadiusPx: 24,
   joystickDeadzonePx: 4,
@@ -64,47 +78,209 @@ export const INPUT_CONFIG = {
 };
 
 export const PLAYER_CONFIG = {
-  maxSpeed: 15.0,          // liikkumisnopeus (solua / s)
-  accel: 95.0,             // kiihdytys
-  friction: 75.0,          // jarrutus
-  maxHp: 5,                // aloitus-HP
-  invulnDuration: 0.75,    // kuolemattomuusaika osuman jälkeen (s)
-  reviveHp: 3,             // kuinka monta HP:ta Revive-nappi antaa
+  maxSpeed: 15.0,            // liikkumisnopeus (solua / s)
+  accel: 95.0,               // kiihdytys
+  friction: 75.0,            // jarrutus
+  maxHp: 5,                  // aloitus-HP
+  invulnDuration: 0.75,      // kuolemattomuusaika osuman jälkeen (s)
+  reviveHp: 3,               // kuinka monta HP:ta Revive-nappi antaa
   reviveInvulnDuration: 2.0, // suoja-aika henkiinheräämisen jälkeen (s)
-  revivePushRadius: 6.5,   // säde, jonka sisältä viholliset työnnetään pois Revivessä
-  revivePushDistance: 5.5, // kuinka kauas lähimmät viholliset työnnetään
-  pickupRadius: 5.5,       // magneetti-imun aloitussäde (solua)
-  collectRadius: 1.05,     // etäisyys, jolla esine poimitaan (solua)
-  contactRadius: 1.05,     // etäisyys, jolla vihollinen tekee vahinkoa (solua)
+  revivePushRadius: 7.5,     // säde, jonka sisältä viholliset ja ammukset työnnetään pois
+  revivePushDistance: 6.5,   // kuinka kauas lähimmät viholliset työnnetään
+  pickupRadius: 5.5,         // magneetti-imun aloitussäde (solua)
+  collectRadius: 1.05,       // etäisyys, jolla esine poimitaan (solua)
+  contactRadius: 1.05,       // perusetäisyys 1x1-vihollisen kosketusvahingolle (solua)
 };
 
 export const ENEMY_CONFIG = {
-  spawnInterval: 2.0,      // uusi vihollinen X sekunnin välein
-  maxEnemies: 180,         // maksimimäärä muistissa
-  separationRadius: 1.65,  // etäisyys, jolla viholliset alkavat tönäistä toisiaan
+  spawnInterval: 1.6,        // varaoletus (aalto-ohjain src/waves.js ohjaa varsinaista rytmiä)
+  maxEnemies: 180,           // maksimimäärä vihollisia muistissa
+  maxEnemiesDuringBoss: 45,  // rajaa vihollismassaa pomotaistelun aikana, jotta pomo pysyy selkeänä
+  maxEnemyProjectiles: 90,   // maksimimäärä vihollisammuksia kerralla
+  separationRadius: 1.65,    // perusetäisyys 1x1-vihollisten erottelulle
   separationStrength: 11.0,
-  minSpawnPlayerDist: 6.0,
+  minSpawnPlayerDist: 6.5,
   minSpawnEnemyDist: 1.6,
   spawnPadding: 5.0,
   activeRadius: 75.0,
   despawnRadius: 95.0,
-  hitFlashDuration: 0.08,  // valkoisen osumavälähdyksen kesto (s)
+  hitFlashDuration: 0.08,    // valkoisen osumavälähdyksen kesto (s)
 };
 
 export const ENEMY_TYPES = {
   swarmer: {
     id: "swarmer",
     name: "Parveilija",
-    speed: 2.5,          // perusnopeus (solua / s)
-    speedVariance: 0.8,  // pieni satunnainen lisänopeus 0..0.8
+    speed: 2.5,
+    speedVariance: 0.8,
     hp: 50,
     damage: 1,
     xpValue: 1,
     ch: "e",
     color: PALETTE.dangerRed,
+    hpTiers: PALETTE.enemyHpTiers,
     material: "flesh",
     size: 1,
+    hitRadius: 0.55,
+    knockbackResist: 0,
   },
+
+  runner: {
+    id: "runner",
+    name: "Juoksija",
+    speed: 5.2,
+    speedVariance: 0.9,
+    hp: 25,
+    damage: 1,
+    xpValue: 2,
+    ch: "r",
+    color: PALETTE.dangerOrange,
+    hpTiers: PALETTE.runnerHpTiers,
+    material: "flesh",
+    size: 1,
+    hitRadius: 0.55,
+    knockbackResist: 0,
+  },
+
+  tank: {
+    id: "tank",
+    name: "Tankki",
+    speed: 1.55,
+    speedVariance: 0.25,
+    hp: 240,
+    damage: 2,
+    xpValue: 6,
+    glyphs: ["╔╗", "╚╝"],
+    color: PALETTE.dangerCrimson,
+    hpTiers: PALETTE.tankHpTiers,
+    material: "armored",
+    size: 2,
+    hitRadius: 1.15,
+    knockbackResist: 0.78,
+  },
+
+  shooter: {
+    id: "shooter",
+    name: "Ampuja",
+    speed: 2.3,
+    speedVariance: 0.4,
+    hp: 45,
+    damage: 1,
+    xpValue: 3,
+    ch: "s",
+    windupCh: "S",
+    color: PALETTE.shooterHpTiers[0],
+    hpTiers: PALETTE.shooterHpTiers,
+    material: "energy",
+    size: 1,
+    hitRadius: 0.55,
+    knockbackResist: 0.1,
+    preferredRange: 11.5,
+    shootRange: 16.5,
+    shootCooldown: 3.1,
+    windupDuration: 0.5,
+    projectileSpeed: 9.2,
+    projectileRange: 22.0,
+    projectileDamage: 1,
+  },
+
+  boss_warden: {
+    id: "boss_warden",
+    name: "RAUTAVARTIJA",
+    isBoss: true,
+    speed: 2.35,
+    speedVariance: 0,
+    hp: 950,
+    damage: 2,
+    xpValue: 25,
+    glyphs: ["╔╦╗", "╠Ω╣", "╚╩╝"],
+    windupGlyphs: ["╔╦╗", "╠╬╣", "╚╩╝"],
+    color: PALETTE.dangerWarning,
+    hpTiers: PALETTE.bossHpTiers,
+    material: "armored",
+    size: 3,
+    hitRadius: 1.65,
+    escortClearRadius: 3.4, // pitää tavalliset viholliset irti pomon ympäriltä, jotta pomo ei hautaudu
+    knockbackResist: 0.92,
+    attackCooldown: 4.0,
+    radialWindup: 0.9,
+    radialCount: 8,
+    radialSpeed: 9.5,
+    radialRange: 26.0,
+    radialDamage: 1,
+    chargeWindup: 0.85,
+    chargeDuration: 0.65,
+    chargeSpeed: 14.5,
+    recoverDuration: 0.55,
+  },
+};
+
+// Aalto-ohjaimen (src/waves.js) ajastukset ja spawn-painotukset.
+// VINKKI TESTAAMISEEN: vaihda firstBossTime hetkeksi esim. 20 (sekuntia),
+// jos haluat nähdä 3x3 Pomon ja Pomoarkun heti! Palauta 180 ennen julkaisua.
+export const WAVE_CONFIG = {
+  firstBossTime: 180,          // 3:00 — lukitun 10 min roadmapin ensimmäinen pomo
+  bossRepeatInterval: 180,     // seuraavat pomot 6:00, 9:00 jne.
+  bossWarningDuration: 3.5,    // varoitusbannerin kesto ennen pomon tuloa (s)
+  bossHpScalePerSpawn: 1.45,   // myöhempien pomojen HP-kerroin
+  bossType: "boss_warden",
+  bossEscortCount: 4,          // kertalukuinen saattue pomon rinnalle (ei loputonta massaa)
+  bossSpawnIntervalMult: 2.2,  // pidentää normaalia spawn-väliä pomotaistelun aikana
+  bossBatchMax: 1,             // enintään 1 lisävihollinen kerrallaan pomotaistelun aikana
+  phases: [
+    {
+      // 0:00 – 0:45: Parveilija-lämmittely
+      startTime: 0,
+      spawnInterval: 1.45,
+      batchMin: 1,
+      batchMax: 1,
+      hpScale: 1.0,
+      weights: { swarmer: 100 },
+    },
+    {
+      // 0:45 – 1:30: Juoksijat tulevat mukaan
+      startTime: 45,
+      spawnInterval: 1.2,
+      batchMin: 1,
+      batchMax: 2,
+      hpScale: 1.0,
+      weights: { swarmer: 68, runner: 32 },
+    },
+    {
+      // 1:30 – 2:15: 2x2 Tankit (armored) mukaan
+      startTime: 90,
+      spawnInterval: 1.05,
+      batchMin: 1,
+      batchMax: 2,
+      hpScale: 1.05,
+      weights: { swarmer: 54, runner: 30, tank: 16 },
+    },
+    {
+      // 2:15 – 3:00: Ampujat (energy) täydentävät parven ennen pomoa
+      startTime: 135,
+      spawnInterval: 0.95,
+      batchMin: 2,
+      batchMax: 3,
+      hpScale: 1.12,
+      weights: { swarmer: 44, runner: 26, tank: 14, shooter: 16 },
+    },
+    {
+      // 3:00+: Jatkuva aalto pomotaistelun ympärille ja jälkeen
+      startTime: 180,
+      spawnInterval: 0.9,
+      batchMin: 1,
+      batchMax: 2,
+      hpScale: 1.25,
+      weights: { swarmer: 42, runner: 28, tank: 14, shooter: 16 },
+    },
+  ],
+};
+
+export const CHEST_CONFIG = {
+  healAmount: 2,             // montako HP:ta pomoarkku palauttaa avatessa
+  collectExtraRadius: 0.6,   // arkku on helppo poimia päälle kävelemällä
+  xpBurstCount: 5,           // montako isoa XP-kristallia pomo pudottaa ympärilleen
+  xpBurstValue: 5,           // yhden pudotetun kristallin XP-arvo
 };
 
 // LUKITUT SÄÄNNÖT KAIKISSA ASEISSA:
@@ -139,7 +315,6 @@ export const WEAPONS = {
         desc: "Automaattinen jäämintunvärinen pulssiammus lähimpään viholliseen.",
       },
       {
-        // VAIN count: 1 -> 2 (sama ulkonäkö)
         level: 2,
         damage: 20,
         fireRate: 0.8,
@@ -159,7 +334,6 @@ export const WEAPONS = {
         desc: "+1 ammus (yhteensä 2 pulssia per laukaus).",
       },
       {
-        // VAIN damage: 20 -> 35 (tehopäivitys -> uusi ulkonäkö ✦ + häntä)
         level: 3,
         damage: 35,
         fireRate: 0.8,
@@ -179,7 +353,6 @@ export const WEAPONS = {
         desc: "+75% vahinko (20 → 35) per ammus.",
       },
       {
-        // VAIN fireRate: 0.8 -> 1.2 (tahtipäivitys -> sama ulkonäkö kuin Lv 3)
         level: 4,
         damage: 35,
         fireRate: 1.2,
@@ -199,7 +372,6 @@ export const WEAPONS = {
         desc: "+50% tulinopeus (0.8 → 1.2 laukausta/s).",
       },
       {
-        // VAIN damage: 35 -> 55 (tehopäivitys -> plasmapulssi ✸ + aura)
         level: 5,
         damage: 55,
         fireRate: 1.2,
@@ -248,7 +420,6 @@ export const WEAPONS = {
         desc: "2 energiakehää kiertää ympärilläsi ja pitää parven loitolla.",
       },
       {
-        // VAIN count: 2 -> 3 (sama ulkonäkö)
         level: 2,
         damage: 18,
         fireRate: 2.0,
@@ -268,7 +439,6 @@ export const WEAPONS = {
         desc: "+1 kiertäjä (yhteensä 3 kehää).",
       },
       {
-        // VAIN damage: 18 -> 32 (tehopäivitys -> ◎ sähkövalkoinen)
         level: 3,
         damage: 32,
         fireRate: 2.0,
@@ -288,7 +458,6 @@ export const WEAPONS = {
         desc: "+78% vahinko (18 → 32) per osuma.",
       },
       {
-        // VAIN speed: 2.6 -> 3.8 (nopeuspäivitys -> sama ulkonäkö kuin Lv 3)
         level: 4,
         damage: 32,
         fireRate: 2.0,
@@ -308,7 +477,6 @@ export const WEAPONS = {
         desc: "+46% pyörimisnopeus kiertoradalle.",
       },
       {
-        // VAIN area: 1.25 -> 1.95 (kokopäivitys -> happo-lime ◈ + aura)
         level: 5,
         damage: 32,
         fireRate: 2.0,
@@ -355,7 +523,6 @@ export const WEAPONS = {
         desc: "Iskee ketjusalaman, joka hyppii 2 viholliseen.",
       },
       {
-        // VAIN count: 2 -> 3 (sama ulkonäkö)
         level: 2,
         damage: 25,
         fireRate: 0.55,
@@ -373,7 +540,6 @@ export const WEAPONS = {
         desc: "+1 ketjuhyppy (yhteensä 3 kohdetta).",
       },
       {
-        // VAIN damage: 25 -> 45 (tehopäivitys -> ┼ / ≈ sähkövalkoinen)
         level: 3,
         damage: 45,
         fireRate: 0.55,
@@ -391,7 +557,6 @@ export const WEAPONS = {
         desc: "+80% vahinko (25 → 45) jokaiseen kohteeseen.",
       },
       {
-        // VAIN count: 3 -> 5 (sama ulkonäkö kuin Lv 3)
         level: 4,
         damage: 45,
         fireRate: 0.55,
@@ -409,7 +574,6 @@ export const WEAPONS = {
         desc: "+2 ketjuhyppyä (yhteensä 5 kohdetta).",
       },
       {
-        // VAIN damage: 45 -> 75 (tehopäivitys -> ╬ / ═ plasma-valokaari + sivukipinät)
         level: 5,
         damage: 75,
         fireRate: 0.55,
@@ -453,7 +617,6 @@ export const WEAPONS = {
         desc: "360° laajeneva paineaalto, joka työntää ympäröivää parvea ulospäin.",
       },
       {
-        // VAIN range: 6.5 -> 9.0 (kokopäivitys -> ▒ + sisä-·)
         level: 2,
         damage: 22,
         fireRate: 0.36,
@@ -470,7 +633,6 @@ export const WEAPONS = {
         desc: "+38% kantama (6.5 → 9.0 solun säde).",
       },
       {
-        // VAIN count: 1 -> 2 (sama ulkonäkö kuin Lv 2)
         level: 3,
         damage: 22,
         fireRate: 0.36,
@@ -487,7 +649,6 @@ export const WEAPONS = {
         desc: "+1 peräkkäinen aalto (tuplapulssi).",
       },
       {
-        // VAIN damage: 22 -> 42 (tehopäivitys -> ▓ sähkövalkoinen + sisä-░)
         level: 4,
         damage: 42,
         fireRate: 0.36,
@@ -504,7 +665,6 @@ export const WEAPONS = {
         desc: "+91% vahinko (22 → 42) per aalto.",
       },
       {
-        // VAIN count: 2 -> 3 (sama ulkonäkö kuin Lv 4)
         level: 5,
         damage: 42,
         fireRate: 0.36,
@@ -531,7 +691,7 @@ export const PASSIVES = {
     icon: "◉",
     color: PALETTE.xpMedium,
     maxLevel: 5,
-    stepValue: 0.35, // +35% keräyssäde per taso
+    stepValue: 0.35,
     desc: "+35% XP-kristallien ja esineiden magneettisäde.",
   },
   speed: {
@@ -540,7 +700,7 @@ export const PASSIVES = {
     icon: "»",
     color: PALETTE.weaponIce,
     maxLevel: 5,
-    stepValue: 0.12, // +12% liikkumisnopeus per taso
+    stepValue: 0.12,
     desc: "+12% liikkumisnopeus parven väistelyyn.",
   },
   might: {
@@ -549,7 +709,7 @@ export const PASSIVES = {
     icon: "★",
     color: PALETTE.weaponSpark,
     maxLevel: 5,
-    stepValue: 0.25, // +25% asevahinko per taso
+    stepValue: 0.25,
     desc: "+25% lisävahinko kaikkiin hyökkäyksiin.",
   },
   vitality: {
@@ -558,25 +718,24 @@ export const PASSIVES = {
     icon: "+",
     color: PALETTE.healBright,
     maxLevel: 5,
-    stepValue: 2, // +2 Max HP & välitön parannus +2 HP
+    stepValue: 2,
     desc: "+2 maksimi-HP ja parantaa heti +2 HP.",
   },
 };
 
 export const PICKUP_CONFIG = {
-  // Pelkästään geometrisia kristallisymboleita (ei ·-pistettä), jotta XP erottuu aseista
   xpTiers: [
     { minValue: 8, ch: "◆", color: PALETTE.xpLarge },
     { minValue: 3, ch: "♦", color: PALETTE.xpMedium },
     { minValue: 1, ch: "▫", color: PALETTE.xpSmall },
   ],
-  magnetSpeed: 22.0,       // alkunopeus kun esine alkaa imeytyä (solua / s)
-  magnetAccel: 45.0,       // imeytymisen kiihtyvyys
-  healDropChance: 0.004,   // pudotustodennäköisyys täydellä HP:lla (0.4 %)
-  healLowHpChance: 0.012,  // pudotustodennäköisyys vajaalla HP:lla (1.2 %)
-  healMinDropInterval: 25, // vähintään X sekuntia edellisestä parannuspudotuksesta (0 = ei rajaa)
-  healAmount: 2,           // montako HP:ta "+" palauttaa
-  maxPickups: 220,         // suojaraja muistille
+  magnetSpeed: 22.0,
+  magnetAccel: 45.0,
+  healDropChance: 0.004,
+  healLowHpChance: 0.012,
+  healMinDropInterval: 25,
+  healAmount: 2,
+  maxPickups: 220,
   despawnRadius: 95.0,
 };
 

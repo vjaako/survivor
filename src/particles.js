@@ -13,7 +13,6 @@ export class ParticleManager {
 
   addParticle(p) {
     if (this.list.length >= this.maxParticles) {
-      // Pudotetaan vanhin partikkeli, jotta ruudunpäivitys pysyy vakaana mobiilissa
       this.list.shift();
     }
     this.list.push({
@@ -173,7 +172,6 @@ export class ParticleManager {
   // KERROS 2A: Vihollisen materiaalireaktio osumassa (flesh | armored | energy)
   spawnMaterialHit(x, y, material = "flesh") {
     if (material === "armored") {
-      // Metallikipinät: valkokeltainen kimpoaminen
       const sparks = ["*", "´", "`"];
       for (let i = 0; i < 3; i++) {
         const angle = Math.random() * Math.PI * 2;
@@ -196,7 +194,6 @@ export class ParticleManager {
     }
 
     if (material === "energy") {
-      // Sähköinen/violetti väreily
       for (let i = 0; i < 2; i++) {
         const angle = Math.random() * Math.PI * 2;
         const spd = 4.5 + Math.random() * 4;
@@ -217,7 +214,6 @@ export class ParticleManager {
       return;
     }
 
-    // Oletus: flesh (lyhyt tummanpunainen pisara; itse vihollinen välähtää jo valkoisena)
     const angle = Math.random() * Math.PI * 2;
     this.addParticle({
       x,
@@ -297,7 +293,6 @@ export class ParticleManager {
       return;
     }
 
-    // Oletus: flesh — tummanpunainen roiske, joka laskeutuu lopuksi maaprioriteetille 1
     const count = 4 * mult;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
@@ -320,7 +315,47 @@ export class ParticleManager {
     }
   }
 
-  // Kevyt visuaalipalaute parannukselle ja tasonnousulle
+  // Pomon lataus- ja syöksykipinät (vaaranoranssi/punainen)
+  spawnBossTelegraph(x, y) {
+    const count = 8;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      this.addParticle({
+        x: x + Math.cos(angle) * 2.1,
+        y: y + Math.sin(angle) * 2.1,
+        vx: -Math.cos(angle) * 4.5,
+        vy: -Math.sin(angle) * 4.5,
+        drag: 5.0,
+        life: 0.35,
+        prio: 7,
+        stages: [
+          { ch: "!", color: PALETTE.dangerWarning },
+          { ch: "·", color: PALETTE.dangerOrange },
+        ],
+      });
+    }
+  }
+
+  spawnBossChargeTrail(x, y) {
+    for (let i = 0; i < 2; i++) {
+      const ox = (Math.random() - 0.5) * 2.0;
+      const oy = (Math.random() - 0.5) * 2.0;
+      this.addParticle({
+        x: x + ox,
+        y: y + oy,
+        life: 0.25,
+        prio: 5,
+        settlePrio: 1,
+        stages: [
+          { ch: "▒", color: PALETTE.dangerOrange },
+          { ch: "░", color: PALETTE.dangerRed },
+          { ch: "·", color: PALETTE.fleshDark },
+        ],
+      });
+    }
+  }
+
+  // Visuaalipalaute parannukselle, tasonnousulle ja kultaiselle pomoarkulle
   spawnPickupEffect(x, y, kind = "heal") {
     if (kind === "heal") {
       for (let i = 0; i < 4; i++) {
@@ -358,6 +393,29 @@ export class ParticleManager {
             { ch: "✦", color: PALETTE.hitFlash },
             { ch: "♦", color: PALETTE.xpMedium },
             { ch: "·", color: PALETTE.xpSmall },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (kind === "chest") {
+      const count = 14;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        const spd = 7.5 + (i % 2) * 3.5;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 4.2,
+          life: 0.5,
+          prio: 7,
+          stages: [
+            { ch: "✦", color: PALETTE.hitFlash },
+            { ch: "▣", color: PALETTE.goldBright },
+            { ch: "·", color: PALETTE.gold },
           ],
         });
       }

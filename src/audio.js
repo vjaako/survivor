@@ -11,7 +11,6 @@ export class AudioManager {
     this.lastXpAt = 0;
   }
 
-  // Avataan selaimen äänimoottori ensimmäisestä kosketuksesta / näppäimestä (mobiilituki)
   unlock() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -189,6 +188,68 @@ export class AudioManager {
     }
   }
 
+  playEnemyShoot() {
+    if (!this.canPlay("enemy:shoot", 110)) return;
+    this.tone({
+      type: "sawtooth",
+      startFreq: 420,
+      endFreq: 180,
+      duration: 0.07,
+      volume: 0.11,
+    });
+  }
+
+  playBossWarning() {
+    if (!this.canPlay("boss:warn", 800)) return;
+    for (let i = 0; i < 3; i++) {
+      this.tone({
+        type: "sawtooth",
+        startFreq: 220,
+        endFreq: 165,
+        duration: 0.18,
+        volume: 0.24,
+        delay: i * 0.28,
+      });
+    }
+  }
+
+  playBossAttack(kind = "radial") {
+    if (!this.canPlay(`boss:atk:${kind}`, 200)) return;
+    if (kind === "charge") {
+      this.tone({
+        type: "sawtooth",
+        startFreq: 140,
+        endFreq: 320,
+        duration: 0.22,
+        volume: 0.26,
+      });
+      this.noiseBurst({ duration: 0.16, volume: 0.15, filterFreq: 900 });
+      return;
+    }
+    this.tone({
+      type: "square",
+      startFreq: 260,
+      endFreq: 90,
+      duration: 0.18,
+      volume: 0.22,
+    });
+  }
+
+  playChestOpen() {
+    if (!this.canPlay("chest:open", 300)) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((n, idx) => {
+      this.tone({
+        type: "triangle",
+        startFreq: n,
+        endFreq: n * 1.03,
+        duration: 0.13,
+        volume: 0.24,
+        delay: idx * 0.06,
+      });
+    });
+  }
+
   playHit(material = "flesh") {
     if (!this.canPlay(`hit:${material}`, 48)) return;
 
@@ -214,7 +275,6 @@ export class AudioManager {
       return;
     }
 
-    // flesh
     this.tone({
       type: "sine",
       startFreq: 210,
@@ -251,7 +311,6 @@ export class AudioManager {
       return;
     }
 
-    // flesh
     this.tone({
       type: "triangle",
       startFreq: 280 * jitter,
@@ -271,7 +330,6 @@ export class AudioManager {
     }
     this.lastXpAt = now;
 
-    // Miellyttävä nouseva pentatoninen asteikko keräysputkessa
     const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
     const freq = scale[this.xpStreak % scale.length];
 

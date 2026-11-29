@@ -63,17 +63,17 @@ export class UpgradeManager {
     return arr;
   }
 
-  getChoices(count = 3) {
-    const weaponPool = [];
+  buildPools() {
+    const ownedWeaponPool = [];
+    const newWeaponPool = [];
     const passivePool = [];
 
-    // Kaikki 4 asetta (uusi Lv 1 tai päivitys Lv 2–5)
     for (const weaponCfg of Object.values(WEAPONS)) {
       const currentLv = this.weaponLevels[weaponCfg.id] || 0;
       if (currentLv < weaponCfg.maxLevel) {
         const nextLv = currentLv + 1;
         const nextStats = weaponCfg.levels[nextLv - 1];
-        weaponPool.push({
+        const card = {
           id: `weapon:${weaponCfg.id}`,
           category: currentLv === 0 ? "UUSI ASE" : "ASE",
           name: weaponCfg.name,
@@ -81,11 +81,15 @@ export class UpgradeManager {
           color: nextStats.color,
           badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
           desc: nextStats.desc,
-        });
+        };
+        if (currentLv > 0) {
+          ownedWeaponPool.push(card);
+        } else {
+          newWeaponPool.push(card);
+        }
       }
     }
 
-    // 4 peruspassiivia (Lv 0 -> Lv 5)
     for (const passive of Object.values(PASSIVES)) {
       const currentLv = this.passiveLevels[passive.id] || 0;
       if (currentLv < passive.maxLevel) {
@@ -102,23 +106,10 @@ export class UpgradeManager {
       }
     }
 
-    this.shuffle(weaponPool);
-    this.shuffle(passivePool);
+    return { ownedWeaponPool, newWeaponPool, passivePool };
+  }
 
-    let selected = [];
-
-    // Ensimmäisellä tasonnousulla (Lv 2) varmistetaan vähintään 1 asekortti
-    if (this.level === 2 && weaponPool.length > 0) {
-      selected.push(weaponPool.shift());
-    }
-
-    const combined = this.shuffle([...weaponPool, ...passivePool]);
-    while (selected.length < count && combined.length > 0) {
-      selected.push(combined.shift());
-    }
-    this.shuffle(selected);
-
-    // Varakortit, jos lähes kaikki päivitykset ovat jo maksimitasolla
+  appendFallbackCards(selected, count) {
     if (selected.length < count) {
       selected.push({
         id: "bonus:heal",
@@ -141,11 +132,50 @@ export class UpgradeManager {
         desc: "Pysyvä +10% lisävahinko tämän kierroksen loppuun.",
       });
     }
-
     return selected.slice(0, count);
   }
 
-  applyChoice(choiceId, player, weaponManager) {
+  getChoices(count = 3) {
+    const { ownedWeaponPool, newWeaponPool, passivePool } = this.buildPools();
+    const weaponPool = this.shuffle([...ownedWeaponPool, ...newWeaponPool]);
+    this.shuffle(passivePool);
+
+    const selected = [];
+
+    // Ensimmäisellä tasonnousulla (Lv 2) varmistetaan vähintään 1 asekortti
+    if (this.level === 2 && weaponPool.length > 0) {
+      selected.push(weaponPool.shift());
+    }
+
+    const combined = this.shuffle([...weaponPool, ...passivePool]);
+    while (selected.length < count && combined.length > 0) {
+      selected.push(combined.shift());
+    }
+    this.shuffle(selected);
+
+    return this.appendFallbackCards(selected, count);
+  }
+
+  // Pomoarkku suosii jo omistettujen aseiden vahvistamista ja uusia aseita
+  getChestChoices(count = 3) {
+    const { ownedWeaponPool, newWeaponPool, passivePool } = this.buildPools();
+    this.shuffle(ownedWeaponPool);
+    this.shuffle(newWeaponPool);
+    this.shuffle(passivePool);
+
+    const selected = [];
+    while (selected.length < count && ownedWeaponPool.length > 0) {
+      selected.push(ownedWeaponPool.shift());
+    }
+    const rest = this.shuffle([...newWeaponPool, ...passivePool]);
+    while (selected.length < count && rest.length > 0) {
+      selected.push(rest.shift());
+    }
+
+    return this.appendFallbackCards(selected, count);
+  }
+
+  applyChoice(choiceId, player, weaponManager, consumeLevelUp = true) {
     const [kind, key] = choiceId.split(":");
 
     if (kind === "weapon" && WEAPONS[key]) {
@@ -163,7 +193,9 @@ export class UpgradeManager {
     }
 
     this.syncPlayerAndWeapons(player, weaponManager);
-    this.consumeLevelUp();
+    if (consumeLevelUp) {
+      this.consumeLevelUp();
+    }
   }
 
   syncPlayerAndWeapons(player, weaponManager) {

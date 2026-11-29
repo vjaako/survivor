@@ -1,4 +1,10 @@
-import { GRID_CONFIG, PALETTE } from "./config.js";
+import { GRID_CONFIG, PALETTE, TERRAIN_CONFIG } from "./config.js";
+
+function hashCell(wx, wy) {
+  let h = Math.imul(wx | 0, 374761393) ^ Math.imul(wy | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0);
+}
 
 export class GridBuffer {
   constructor(
@@ -55,6 +61,46 @@ export class GridBuffer {
     this.chars[idx] = ch;
     this.colors[idx] = color;
     this.prios[idx] = prio;
+  }
+
+  // Piirtää himmeät, maailmakoordinaatteihin lukitut maastomerkit (prio 1)
+  drawTerrain(camX, camY) {
+    if (!TERRAIN_CONFIG.enabled) return;
+
+    const centerX = Math.floor(this.cols / 2);
+    const centerY = Math.floor(this.rows / 2);
+    const startWx = Math.floor(camX - centerX) - 1;
+    const endWx = startWx + this.cols + 2;
+    const startWy = Math.floor(camY - centerY) - 1;
+    const endWy = startWy + this.rows + 2;
+
+    const step = TERRAIN_CONFIG.sectorGridStep || 0;
+    const threshold = Math.floor(Math.max(0, Math.min(1, TERRAIN_CONFIG.density)) * 10000);
+    const chars = TERRAIN_CONFIG.chars;
+
+    for (let wy = startWy; wy <= endWy; wy++) {
+      const sy = centerY + (wy - camY);
+      if (sy < 0 || sy >= this.rows) continue;
+
+      const isGridY = step > 0 && ((wy % step) + step) % step === 0;
+
+      for (let wx = startWx; wx <= endWx; wx++) {
+        const sx = centerX + (wx - camX);
+        if (sx < 0 || sx >= this.cols) continue;
+
+        if (isGridY && ((wx % step) + step) % step === 0) {
+          this.setCell(sx, sy, "+", PALETTE.terrainDim, 1);
+          continue;
+        }
+
+        const h = hashCell(wx, wy);
+        if (h % 10000 < threshold) {
+          const ch = chars[(h >>> 14) % chars.length];
+          const color = (h & 1) === 0 ? PALETTE.terrainDim : PALETTE.terrain;
+          this.setCell(sx, sy, ch, color, 1);
+        }
+      }
+    }
   }
 
   render() {

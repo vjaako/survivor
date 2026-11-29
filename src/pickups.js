@@ -1,4 +1,4 @@
-import { PICKUP_CONFIG, PALETTE } from "./config.js";
+import { PICKUP_CONFIG, CHEST_CONFIG, PALETTE } from "./config.js";
 
 export class PickupManager {
   constructor() {
@@ -20,6 +20,13 @@ export class PickupManager {
       }
     }
     return PICKUP_CONFIG.xpTiers[PICKUP_CONFIG.xpTiers.length - 1];
+  }
+
+  getActiveChest() {
+    for (const p of this.list) {
+      if (p.type === "chest") return p;
+    }
+    return null;
   }
 
   spawnXp(x, y, value = 1) {
@@ -73,7 +80,35 @@ export class PickupManager {
     });
   }
 
+  spawnChest(x, y, bossName = "POMO") {
+    this.list.push({
+      x,
+      y,
+      type: "chest",
+      bossName,
+      ch: "▣",
+      color: PALETTE.gold,
+      magnetized: false,
+      speed: 0,
+    });
+  }
+
   maybeDropFromEnemy(x, y, enemy, player) {
+    if (enemy.isBoss) {
+      // Pomo pudottaa ison XP-ryöpyn ja kultaisen Pomoarkun (▣)
+      const count = CHEST_CONFIG.xpBurstCount || 5;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        this.spawnXp(
+          x + Math.cos(a) * 1.8,
+          y + Math.sin(a) * 1.8,
+          CHEST_CONFIG.xpBurstValue || 5
+        );
+      }
+      this.spawnChest(x, y, enemy.name || "POMO");
+      return;
+    }
+
     this.spawnXp(x, y, enemy.xpValue || 1);
 
     if (this.healCooldownTimer > 0) return;
@@ -97,6 +132,7 @@ export class PickupManager {
 
     let xpGained = 0;
     let healed = 0;
+    let chestOpened = null;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
@@ -104,8 +140,17 @@ export class PickupManager {
       const dy = player.y - p.y;
       const dist = Math.hypot(dx, dy);
 
-      if (dist > PICKUP_CONFIG.despawnRadius) {
+      // Pomoarkku ei koskaan despawnaa etäisyyden takia
+      if (p.type !== "chest" && dist > PICKUP_CONFIG.despawnRadius) {
         this.list.splice(i, 1);
+        continue;
+      }
+
+      if (p.type === "chest") {
+        if (dist <= player.collectRadius + CHEST_CONFIG.collectExtraRadius) {
+          chestOpened = p;
+          this.list.splice(i, 1);
+        }
         continue;
       }
 
@@ -142,20 +187,47 @@ export class PickupManager {
       }
     }
 
-    return { xpGained, healed };
+    return { xpGained, healed, chestOpened };
+  }
+
+  drawChestIndicator(grid, sx, sy, brightPhase) {
+    const minY = 3;
+    const maxY = grid.rows - 2;
+    const minX = 1;
+    const maxX = grid.cols - 2;
+
+    if (sx >= minX && sx <= maxX && sy >= minY && sy <= maxY) return;
+
+    const ix = Math.max(minX, Math.min(maxX, Math.round(sx)));
+    const iy = Math.max(minY, Math.min(maxY, Math.round(sy)));
+    const color = brightPhase ? PALETTE.goldBright : PALETTE.gold;
+    grid.setCell(ix, iy, "▣", color, 9);
   }
 
   draw(grid, camX, camY) {
     const centerX = Math.floor(grid.cols / 2);
     const centerY = Math.floor(grid.rows / 2);
-    const healBrightPhase = Math.floor(this.pulseTime * 4) % 2 === 0;
+    const brightPhase = Math.floor(this.pulseTime * 4) % 2 === 0;
 
     for (const p of this.list) {
       const sx = centerX + (p.x - camX);
       const sy = centerY + (p.y - camY);
+
+      if (p.type === "chest") {
+        const chestColor = brightPhase ? PALETTE.goldBright : PALETTE.gold;
+        // Hento kultainen kimallus ympärillä (prio 3) + itse arkku (prio 5)
+        grid.setCell(sx - 1, sy, "·", PALETTE.gold, 3);
+        grid.setCell(sx + 1, sy, "·", PALETTE.gold, 3);
+        grid.setCell(sx, sy - 1, "·", PALETTE.gold, 3);
+        grid.setCell(sx, sy + 1, "·", PALETTE.gold, 3);
+        grid.setCell(sx, sy, p.ch, chestColor, 5);
+        this.drawChestIndicator(grid, sx, sy, brightPhase);
+        continue;
+      }
+
       const color =
         p.type === "heal"
-          ? healBrightPhase
+          ? brightPhase
             ? PALETTE.healBright
             : PALETTE.heal
           : p.color;

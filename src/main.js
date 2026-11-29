@@ -1,7 +1,8 @@
-import { GRID_CONFIG, INPUT_CONFIG, PLAYER_CONFIG } from "./config.js";
+import { GRID_CONFIG, INPUT_CONFIG, PLAYER_CONFIG, CHEST_CONFIG } from "./config.js";
 import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
 import { EnemyManager } from "./enemies.js";
+import { WaveManager } from "./waves.js";
 import { WeaponManager } from "./weapons.js";
 import { ParticleManager } from "./particles.js";
 import { AudioManager } from "./audio.js";
@@ -17,7 +18,13 @@ const hudMuteBtn = document.getElementById("hud-mute");
 const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 
+const bossBarWrapEl = document.getElementById("boss-bar-wrap");
+const bossBarFillEl = document.getElementById("boss-bar-fill");
+const bossBarLabelEl = document.getElementById("boss-bar-label");
+
 const levelUpEl = document.getElementById("level-up");
+const luWindowEl = document.getElementById("lu-window");
+const luHeadingEl = document.getElementById("lu-heading");
 const luLevelTagEl = document.getElementById("lu-level-tag");
 const luSubtitleEl = document.getElementById("lu-subtitle");
 const luCardsEl = document.getElementById("lu-cards");
@@ -32,6 +39,7 @@ const restartBtn = document.getElementById("restart-btn");
 const grid = new GridBuffer(canvas, GRID_CONFIG.targetCols, GRID_CONFIG.aspectRatio);
 const player = new Player(0, 0);
 const enemies = new EnemyManager();
+const waves = new WaveManager();
 const weapons = new WeaponManager();
 const particles = new ParticleManager();
 const audio = new AudioManager();
@@ -44,11 +52,12 @@ let pointerStart = null;
 let pointerCurrent = null;
 
 let gameState = "playing"; // "playing" | "levelup" | "gameover"
+let upgradeModalMode = "levelup"; // "levelup" | "chest"
 let elapsedTime = 0;
 let currentChoices = [];
 let levelUpOpenedAt = 0;
 let lastWeaponHudKey = "";
-const LEVEL_UP_INPUT_DELAY_MS = 280; // estää vahinkoklikkauksen kesken kosketusliikkeen
+const LEVEL_UP_INPUT_DELAY_MS = 280;
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds));
@@ -77,6 +86,28 @@ function updateWeaponHud() {
     .join("");
 }
 
+function updateBossHud() {
+  const banner = waves.getBannerState(enemies);
+  if (!banner) {
+    bossBarWrapEl.classList.remove("visible", "warning");
+    return;
+  }
+
+  bossBarWrapEl.classList.add("visible");
+
+  if (banner.mode === "warning") {
+    bossBarWrapEl.classList.add("warning");
+    bossBarFillEl.style.width = "100%";
+    bossBarLabelEl.textContent = `▲ VAROITUS // ${banner.bossName} SAAPUU [${banner.timeLeft.toFixed(1)}s] ▲`;
+    return;
+  }
+
+  bossBarWrapEl.classList.remove("warning");
+  const ratio = Math.max(0, Math.min(1, banner.hp / banner.maxHp));
+  bossBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+  bossBarLabelEl.textContent = `[POMO] ${banner.bossName}  HP ${banner.hp}/${banner.maxHp}`;
+}
+
 function updateHud() {
   hudHpEl.textContent = `HP ${player.hp}/${player.maxHp}`;
   hudLvEl.textContent = `LV ${upgrades.level}`;
@@ -87,6 +118,7 @@ function updateHud() {
   xpBarFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
 
   updateWeaponHud();
+  updateBossHud();
 }
 
 function clearInputs() {
@@ -96,17 +128,35 @@ function clearInputs() {
   pointerCurrent = null;
 }
 
-function openLevelUpModal() {
+function openUpgradeModal(mode = "levelup", chestInfo = null) {
   gameState = "levelup";
+  upgradeModalMode = mode;
   clearInputs();
   levelUpOpenedAt = performance.now();
 
-  audio.playLevelUp();
-  particles.spawnPickupEffect(player.x, player.y, "levelup");
+  const isChest = mode === "chest";
+  luWindowEl.classList.toggle("gold", isChest);
 
-  currentChoices = upgrades.getChoices(3);
-  luLevelTagEl.textContent = `LV ${upgrades.level}`;
-  luSubtitleEl.textContent = `▸ Taso ${upgrades.level} saavutettu — valitse 1 päivitys [1-3]`;
+  if (isChest) {
+    const healed = player.heal(CHEST_CONFIG.healAmount);
+    audio.playChestOpen();
+    particles.spawnPickupEffect(player.x, player.y, "chest");
+
+    currentChoices = upgrades.getChestChoices(3);
+    luHeadingEl.textContent = "▣ POMOARKKU // PALKINTO";
+    luLevelTagEl.textContent = healed > 0 ? `+${healed} HP` : "AARRE";
+    const healNote = healed > 0 ? ` (+${healed} HP palautettu)` : "";
+    luSubtitleEl.textContent = `▸ ${chestInfo?.bossName || "Pomo"} kaadettu${healNote} — valitse palkintopäivitys [1-3]`;
+  } else {
+    audio.playLevelUp();
+    particles.spawnPickupEffect(player.x, player.y, "levelup");
+
+    currentChoices = upgrades.getChoices(3);
+    luHeadingEl.textContent = "LEVEL UP // PÄIVITYS";
+    luLevelTagEl.textContent = `LV ${upgrades.level}`;
+    luSubtitleEl.textContent = `▸ Taso ${upgrades.level} saavutettu — valitse 1 päivitys [1-3]`;
+  }
+
   luCardsEl.innerHTML = "";
 
   currentChoices.forEach((choice, idx) => {
@@ -143,7 +193,8 @@ function selectUpgrade(index) {
   const choice = currentChoices[index];
   if (!choice) return;
 
-  upgrades.applyChoice(choice.id, player, weapons);
+  const consumeLevelUp = upgradeModalMode === "levelup";
+  upgrades.applyChoice(choice.id, player, weapons, consumeLevelUp);
   if (choice.id === "bonus:heal") {
     audio.playHeal();
     particles.spawnPickupEffect(player.x, player.y, "heal");
@@ -151,9 +202,10 @@ function selectUpgrade(index) {
   updateHud();
 
   if (upgrades.pendingLevelUps > 0) {
-    openLevelUpModal();
+    openUpgradeModal("levelup");
   } else {
     levelUpEl.classList.remove("visible");
+    luWindowEl.classList.remove("gold");
     currentChoices = [];
     gameState = "playing";
   }
@@ -167,6 +219,7 @@ function triggerGameOver() {
   audio.playGameOver();
 
   levelUpEl.classList.remove("visible");
+  luWindowEl.classList.remove("gold");
   goTimeEl.textContent = formatTime(elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
@@ -201,12 +254,14 @@ function restartGame() {
   audio.unlock();
   elapsedTime = 0;
   gameState = "playing";
+  upgradeModalMode = "levelup";
   currentChoices = [];
   lastWeaponHudKey = "";
   clearInputs();
 
   player.reset(0, 0);
   enemies.reset();
+  waves.reset();
   weapons.reset();
   particles.reset();
   pickups.reset();
@@ -214,6 +269,7 @@ function restartGame() {
   upgrades.syncPlayerAndWeapons(player, weapons);
 
   levelUpEl.classList.remove("visible");
+  luWindowEl.classList.remove("gold");
   gameOverEl.classList.remove("visible");
   updateHud();
 }
@@ -276,7 +332,6 @@ canvas.addEventListener("pointermove", (e) => {
   e.preventDefault();
   pointerCurrent = { x: e.clientX, y: e.clientY };
 
-  // Kelluva virtuaalijoystick: jos peukalo menee kehän yli, keskipiste liukuu mukana
   if (INPUT_CONFIG.joystickFollow && pointerStart) {
     const dx = pointerCurrent.x - pointerStart.x;
     const dy = pointerCurrent.y - pointerStart.y;
@@ -322,15 +377,34 @@ function getMoveVector() {
 }
 
 function checkEnemyContacts() {
+  // 1. Viholliskosketus (tukee 1x1, 2x2 ja 3x3 kokoja)
   for (const enemy of enemies.list) {
+    const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
     const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
-    if (dist <= PLAYER_CONFIG.contactRadius) {
+    if (dist <= PLAYER_CONFIG.contactRadius + extraR) {
       const damaged = player.takeDamage(enemy.damage || 1);
       if (damaged) {
         audio.playPlayerHurt();
         if (player.hp <= 0) {
           triggerGameOver();
-          break;
+          return;
+        }
+      }
+    }
+  }
+
+  // 2. Vihollisammukset (Ampuja ja Pomo)
+  const projHitR = PLAYER_CONFIG.contactRadius * 0.85;
+  for (let i = enemies.projectiles.length - 1; i >= 0; i--) {
+    const p = enemies.projectiles[i];
+    if (Math.hypot(p.x - player.x, p.y - player.y) <= projHitR) {
+      enemies.projectiles.splice(i, 1);
+      const damaged = player.takeDamage(p.damage || 1);
+      if (damaged) {
+        audio.playPlayerHurt();
+        if (player.hp <= 0) {
+          triggerGameOver();
+          return;
         }
       }
     }
@@ -351,26 +425,32 @@ function loop(now) {
     elapsedTime += dt;
     const move = getMoveVector();
     player.update(dt, move.x, move.y);
-    enemies.update(dt, player.x, player.y, grid.cols, grid.rows);
+
+    waves.update(dt, elapsedTime, enemies, grid.cols, grid.rows, player.x, player.y, audio);
+    enemies.update(dt, player.x, player.y, grid.cols, grid.rows, particles, audio);
 
     const killedEnemies = weapons.update(dt, player.x, player.y, enemies, particles, audio);
     for (const dead of killedEnemies) {
       pickups.maybeDropFromEnemy(dead.x, dead.y, dead, player);
     }
 
-    const { xpGained, healed } = pickups.update(dt, player);
+    const { xpGained, healed, chestOpened } = pickups.update(dt, player);
     if (healed > 0) {
       audio.playHeal();
       particles.spawnPickupEffect(player.x, player.y, "heal");
     }
     if (xpGained > 0) {
       audio.playXp();
-      if (upgrades.addXp(xpGained)) {
-        openLevelUpModal();
-      }
+      upgrades.addXp(xpGained);
     }
 
     particles.update(dt, player.x, player.y);
+
+    if (chestOpened) {
+      openUpgradeModal("chest", chestOpened);
+    } else if (upgrades.pendingLevelUps > 0) {
+      openUpgradeModal("levelup");
+    }
 
     if (gameState === "playing") {
       checkEnemyContacts();
@@ -382,6 +462,7 @@ function loop(now) {
   const camY = player.y;
 
   grid.clear();
+  grid.drawTerrain(camX, camY);
   pickups.draw(grid, camX, camY);
   particles.draw(grid, camX, camY);
   enemies.draw(grid, camX, camY);

@@ -214,7 +214,6 @@ export class WeaponManager {
       b.traveled += Math.hypot(stepX, stepY);
 
       if (b.traveled >= b.maxRange) {
-        // Hillitty maahuti-efekti, jos ammus ei osunut kehenkään
         if (!b.hadHit) {
           particles?.spawnWeaponMiss(b.x, b.y, "pulse");
         }
@@ -227,8 +226,9 @@ export class WeaponManager {
         const enemy = enemies[j];
         if (b.hitIds.has(enemy.id)) continue;
 
+        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
         const dist = Math.hypot(enemy.x - b.x, enemy.y - b.y);
-        if (dist <= b.area) {
+        if (dist <= b.area + extraR) {
           b.hitIds.add(enemy.id);
           b.hadHit = true;
 
@@ -269,7 +269,6 @@ export class WeaponManager {
       return;
     }
 
-    // Vähennetään viholliskohtaisia osuma-cooldowneja
     for (const [id, cd] of this.orbitHitCooldowns.entries()) {
       if (cd - dt <= 0) {
         this.orbitHitCooldowns.delete(id);
@@ -308,12 +307,12 @@ export class WeaponManager {
         const enemy = enemies[j];
         if (this.orbitHitCooldowns.has(enemy.id)) continue;
 
+        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
         const dist = Math.hypot(enemy.x - ox, enemy.y - oy);
-        if (dist <= stats.area) {
+        if (dist <= stats.area + extraR) {
           this.orbitHitCooldowns.set(enemy.id, hitCooldown);
           anyHit = true;
 
-          // Säteittäinen tönäisy ulospäin pelaajasta
           const dx = enemy.x - playerX;
           const dy = enemy.y - playerY;
           const len = Math.max(0.001, Math.hypot(dx, dy));
@@ -395,7 +394,6 @@ export class WeaponManager {
       current = next;
     }
 
-    // Rakennetaan visuaalinen salamaketju ennen vahingon jakoa
     const segments = [];
     const nodes = [];
     let prevX = playerX;
@@ -418,7 +416,6 @@ export class WeaponManager {
 
     audio?.playShoot("lightning");
 
-    // Jaetaan vahinko ID:n perusteella, jotta usean vihollisen kuolema ei sotke indeksejä
     const damage = stats.damage * this.damageMultiplier;
     const powerScale = stats.damage / 14;
 
@@ -538,8 +535,9 @@ export class WeaponManager {
         const dx = enemy.x - wave.x;
         const dy = enemy.y - wave.y;
         const dist = Math.hypot(dx, dy);
+        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
 
-        if (Math.abs(dist - wave.radius) <= wave.thickness) {
+        if (Math.abs(dist - wave.radius) <= wave.thickness + extraR) {
           wave.hitIds.add(enemy.id);
           wave.hadHit = true;
 
@@ -562,7 +560,6 @@ export class WeaponManager {
 
       if (wave.radius >= wave.maxRadius) {
         if (!wave.hadHit) {
-          // Hillitty huti-haihtuminen renkaan ulkoreunalle, jos yhtään vihollista ei jäänyt aaltoon
           for (let k = 0; k < 4; k++) {
             const a = (k / 4) * Math.PI * 2 + Math.random() * 0.5;
             particles?.spawnWeaponMiss(

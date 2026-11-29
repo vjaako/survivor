@@ -127,6 +127,50 @@
       border-color: #1e293b;
     }
 
+    /* Ultra-kompakti TUI-pomovaroitus ja pomon HP-palkki */
+    #boss-bar-wrap {
+      display: none;
+      position: relative;
+      height: 17px;
+      background: #14090c;
+      border-top: 1px solid #ef4444;
+      overflow: hidden;
+    }
+    #boss-bar-wrap.visible {
+      display: block;
+    }
+    #boss-bar-wrap.warning {
+      background: #230d0a;
+      border-top-color: #f97316;
+    }
+    #boss-bar-fill {
+      width: 0%;
+      height: 100%;
+      background: #b91c1c;
+      transition: width 0.08s linear;
+    }
+    #boss-bar-wrap.warning #boss-bar-fill {
+      width: 100%;
+      background: rgba(249, 115, 22, 0.22);
+    }
+    #boss-bar-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #f8fafc;
+      text-shadow: 0 1px 0 #090d14;
+      white-space: nowrap;
+    }
+    #boss-bar-wrap.warning #boss-bar-label {
+      color: #fdba74;
+    }
+
     /* Yhteinen modaalipohja (TUI / terminaaliestetiikka) */
     .modal-overlay {
       position: fixed;
@@ -153,6 +197,9 @@
     .tui-window.danger {
       border-color: #ef4444;
     }
+    .tui-window.gold {
+      border-color: #facc15;
+    }
     .tui-header {
       display: flex;
       justify-content: space-between;
@@ -168,6 +215,10 @@
     .tui-window.danger .tui-header {
       color: #ef4444;
     }
+    .tui-window.gold .tui-header {
+      color: #facc15;
+      border-bottom-color: #854d0e;
+    }
     .tui-body {
       padding: 10px;
     }
@@ -178,8 +229,12 @@
       padding-bottom: 6px;
       border-bottom: 1px dashed #263142;
     }
+    .tui-window.gold .tui-sub {
+      color: #fde68a;
+      border-bottom-color: #713f12;
+    }
 
-    /* Level Up -kortit */
+    /* Level Up & Pomoarkku -kortit */
     #lu-cards {
       display: flex;
       flex-direction: column;
@@ -242,6 +297,9 @@
     .lu-key {
       color: #c084fc;
       margin-right: 4px;
+    }
+    .tui-window.gold .lu-key {
+      color: #facc15;
     }
     .lu-badge {
       font-size: 10px;
@@ -342,12 +400,16 @@
         <button class="hud-mute" id="hud-mute" type="button" aria-label="Äänet päälle tai pois">[♪]</button>
       </div>
     </header>
+    <div id="boss-bar-wrap" aria-live="polite">
+      <div id="boss-bar-fill"></div>
+      <span id="boss-bar-label"></span>
+    </div>
   </div>
 
   <canvas id="screen"></canvas>
 
   <section id="level-up" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lu-heading">
-    <div class="tui-window">
+    <div class="tui-window" id="lu-window">
       <div class="tui-header">
         <span id="lu-heading">LEVEL UP // PÄIVITYS</span>
         <span id="lu-level-tag">LV 2</span>
