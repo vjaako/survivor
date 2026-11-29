@@ -4,6 +4,8 @@ import {
   PLAYER_CONFIG,
   CHEST_CONFIG,
   SETTINGS_CONFIG,
+  WEAPONS,
+  EVOLUTIONS,
 } from "./config.js";
 import { StorageManager } from "./storage.js";
 import { GridBuffer } from "./grid.js";
@@ -245,15 +247,16 @@ function hideResetConfirmation() {
 
 function updateWeaponHud() {
   const active = weapons.getActiveWeapons();
-  const key = active.map((w) => `${w.id}:${w.level}`).join("|");
+  const key = active.map((w) => `${w.id}:${w.level}:${w.evolved ? 1 : 0}`).join("|");
   if (key === lastWeaponHudKey) return;
   lastWeaponHudKey = key;
 
   hudWeaponsEl.innerHTML = active
-    .map(
-      (w) =>
-        `<span class="hud-wpn" style="--accent:${w.color}" title="${w.name} Lv ${w.level}">${w.icon}${w.level}</span>`
-    )
+    .map((w) => {
+      const cls = w.evolved ? "hud-wpn evolved" : "hud-wpn";
+      const title = w.evolved ? `${w.name} (EVOLUUTIO)` : `${w.name} Lv ${w.level}`;
+      return `<span class="${cls}" style="--accent:${w.color}" title="${title}">${w.icon}${w.level}</span>`;
+    })
     .join("");
 }
 
@@ -487,10 +490,15 @@ function openUpgradeModal(mode = "levelup", chestInfo = null) {
     particles.spawnPickupEffect(player.x, player.y, "chest");
 
     currentChoices = upgrades.getChestChoices(3);
-    luHeadingEl.textContent = "▣ POMOARKKU // PALKINTO";
-    luLevelTagEl.textContent = healed > 0 ? `+${healed} HP` : "AARRE";
+    const hasEvolution = currentChoices.some((c) => c.isEvolution);
+    luHeadingEl.textContent = hasEvolution
+      ? "▣ POMOARKKU // EVOLUUTIO VALMIS"
+      : "▣ POMOARKKU // PALKINTO";
+    luLevelTagEl.textContent = healed > 0 ? `+${healed} HP` : hasEvolution ? "EVOLUUTIO" : "AARRE";
     const healNote = healed > 0 ? ` (+${healed} HP palautettu)` : "";
-    luSubtitleEl.textContent = `▸ ${chestInfo?.bossName || "Pomo"} kaadettu${healNote} — valitse palkintopäivitys [1-3]`;
+    luSubtitleEl.textContent = hasEvolution
+      ? `▸ ${chestInfo?.bossName || "Pomo"} kaadettu${healNote} — ase-evoluutio avautui [1-3]`
+      : `▸ ${chestInfo?.bossName || "Pomo"} kaadettu${healNote} — valitse palkintopäivitys [1-3]`;
   } else {
     audio.playLevelUp();
     particles.spawnPickupEffect(player.x, player.y, "levelup");
@@ -506,8 +514,13 @@ function openUpgradeModal(mode = "levelup", chestInfo = null) {
   currentChoices.forEach((choice, idx) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "lu-card";
+    btn.className = choice.isEvolution ? "lu-card evolution" : "lu-card";
     btn.style.setProperty("--accent", choice.color);
+
+    const pairHtml = choice.pairText
+      ? `<span class="lu-pair${choice.pairReady ? " ready" : ""}">${choice.pairText}</span>`
+      : "";
+
     btn.innerHTML = `
       <span class="lu-icon" aria-hidden="true">${choice.icon}</span>
       <span class="lu-body">
@@ -517,6 +530,7 @@ function openUpgradeModal(mode = "levelup", chestInfo = null) {
         </span>
         <span class="lu-meta">${choice.category}</span>
         <span class="lu-desc">${choice.desc}</span>
+        ${pairHtml}
       </span>
     `;
     btn.addEventListener("click", () => {
@@ -539,7 +553,11 @@ function selectUpgrade(index) {
 
   const consumeLevelUp = upgradeModalMode === "levelup";
   upgrades.applyChoice(choice.id, player, weapons, consumeLevelUp);
-  if (choice.id === "bonus:heal") {
+
+  if (choice.id.startsWith("evolution:")) {
+    audio.playEvolution();
+    particles.spawnPickupEffect(player.x, player.y, "evolution");
+  } else if (choice.id === "bonus:heal") {
     audio.playHeal();
     particles.spawnPickupEffect(player.x, player.y, "heal");
   }
@@ -870,6 +888,69 @@ function checkEnemyContacts() {
     }
   }
 }
+
+// Kevyt selainkonsolin pikatestityökalu (ei vaikuta normaaliin pelaamiseen)
+window.survivorDebug = {
+  prepEvolution(weaponId = "pulse") {
+    if (gameState === "menu") startNewRun();
+    const wpn = WEAPONS[weaponId];
+    const evo = upgrades.getEvolutionForWeapon(weaponId);
+    if (!wpn || !evo) {
+      console.warn("Tuntematon ase:", weaponId, "Kelvolliset:", Object.keys(WEAPONS));
+      return;
+    }
+    delete upgrades.evolutions[weaponId];
+    upgrades.weaponLevels[weaponId] = wpn.maxLevel;
+    upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
+    upgrades.syncPlayerAndWeapons(player, weapons);
+    pickups.spawnChest(player.x + 3.2, player.y, "TESTIPOMO");
+    updateHud();
+    console.info(`Valmis! ${wpn.name} Lv 5 + ${evo.passiveId} Lv 1. Kävele kultaisen ▣-arkun päälle.`);
+  },
+  spawnChest() {
+    if (gameState === "menu") startNewRun();
+    pickups.spawnChest(player.x + 3.2, player.y, "TESTIPOMO");
+  },
+  spawnBoss() {
+    if (gameState === "menu") startNewRun();
+    enemies.spawnBoss(grid.cols, grid.rows, player.x, player.y, "boss_warden", 1);
+  },
+  evolveNow(evoId = "overload") {
+    if (gameState === "menu") startNewRun();
+    const evo = EVOLUTIONS[evoId];
+    if (!evo) {
+      console.warn("Tuntematon evoluutio:", evoId, "Kelvolliset:", Object.keys(EVOLUTIONS));
+      return;
+    }
+    upgrades.weaponLevels[evo.baseWeaponId] = WEAPONS[evo.baseWeaponId].maxLevel;
+    upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
+    upgrades.evolutions[evo.baseWeaponId] = evo.id;
+    upgrades.syncPlayerAndWeapons(player, weapons);
+    audio.playEvolution();
+    particles.spawnPickupEffect(player.x, player.y, "evolution");
+    updateHud();
+  },
+  allEvolutions() {
+    if (gameState === "menu") startNewRun();
+    for (const evo of Object.values(EVOLUTIONS)) {
+      upgrades.weaponLevels[evo.baseWeaponId] = WEAPONS[evo.baseWeaponId].maxLevel;
+      upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
+      upgrades.evolutions[evo.baseWeaponId] = evo.id;
+    }
+    upgrades.syncPlayerAndWeapons(player, weapons);
+    audio.playEvolution();
+    particles.spawnPickupEffect(player.x, player.y, "evolution");
+    updateHud();
+  },
+  addXp(amount = 30) {
+    if (gameState === "menu") startNewRun();
+    upgrades.addXp(amount);
+    if (upgrades.pendingLevelUps > 0 && gameState === "playing") {
+      openUpgradeModal("levelup");
+    }
+    updateHud();
+  },
+};
 
 // Alustus
 buildSettingsOptionButtons();

@@ -95,6 +95,12 @@
       font-size: clamp(9px, 2.5vw, 10px);
       white-space: nowrap;
     }
+    .hud-wpn.evolved {
+      border-color: #facc15;
+      color: #fef08a;
+      background: #201a06;
+      box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.28);
+    }
     #hud-time {
       text-align: center;
       color: #f8fafc;
@@ -509,7 +515,7 @@
     }
     .lu-card {
       width: 100%;
-      min-height: 70px;
+      min-height: 74px;
       display: flex;
       align-items: stretch;
       gap: 10px;
@@ -531,6 +537,16 @@
     .lu-card:active {
       background: #1e293b;
     }
+    .lu-card.evolution {
+      background: #181407;
+      border-color: #facc15;
+      border-left: 4px solid #facc15;
+    }
+    .lu-card.evolution:hover,
+    .lu-card.evolution:focus-visible {
+      background: #251e09;
+      border-color: #fef08a;
+    }
     .lu-icon {
       flex: 0 0 38px;
       display: flex;
@@ -541,6 +557,11 @@
       color: var(--accent, #99f6e4);
       background: #0d1117;
       border: 1px solid #263142;
+    }
+    .lu-card.evolution .lu-icon {
+      color: #fef08a;
+      background: #221b06;
+      border-color: #a16207;
     }
     .lu-body {
       flex: 1;
@@ -561,11 +582,15 @@
       font-weight: 700;
       color: #f8fafc;
     }
+    .lu-card.evolution .lu-name {
+      color: #fef08a;
+    }
     .lu-key {
       color: #c084fc;
       margin-right: 4px;
     }
-    .tui-window.gold .lu-key {
+    .tui-window.gold .lu-key,
+    .lu-card.evolution .lu-key {
       color: #facc15;
     }
     .lu-badge {
@@ -576,15 +601,36 @@
       padding: 1px 5px;
       white-space: nowrap;
     }
+    .lu-card.evolution .lu-badge {
+      background: #2a2107;
+      color: #fef08a;
+      border-color: #facc15;
+    }
     .lu-meta {
       font-size: 10px;
       color: #64748b;
       letter-spacing: 0.05em;
     }
+    .lu-card.evolution .lu-meta {
+      color: #facc15;
+    }
     .lu-desc {
       font-size: 11px;
       line-height: 1.35;
       color: #cbd5e1;
+    }
+    .lu-pair {
+      margin-top: 2px;
+      padding-top: 3px;
+      border-top: 1px dashed #263142;
+      font-size: 10px;
+      line-height: 1.3;
+      color: #94a3b8;
+      letter-spacing: 0.02em;
+    }
+    .lu-pair.ready {
+      color: #facc15;
+      border-top-color: #713f12;
     }
 
     /* Game Over & yhteiset TUI-painikkeet */
@@ -716,7 +762,7 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SURVIVOR // UNICODE GRID</span>
-        <span>[v0.5a]</span>
+        <span>[v0.5b]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">

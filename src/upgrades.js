@@ -1,4 +1,4 @@
-import { WEAPONS, PASSIVES, XP_CONFIG, PALETTE } from "./config.js";
+import { WEAPONS, PASSIVES, EVOLUTIONS, XP_CONFIG, PALETTE } from "./config.js";
 
 const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
 
@@ -23,6 +23,8 @@ export class UpgradeManager {
       this.passiveLevels[passiveId] = 0;
     }
 
+    // baseWeaponId -> evoId (esim. { pulse: "overload" })
+    this.evolutions = {};
     this.bonusDamageStacks = 0;
   }
 
@@ -68,23 +70,97 @@ export class UpgradeManager {
     return stats.ch;
   }
 
+  getEvolutionForWeapon(weaponId) {
+    for (const evo of Object.values(EVOLUTIONS)) {
+      if (evo.baseWeaponId === weaponId) return evo;
+    }
+    return null;
+  }
+
+  getEvolutionForPassive(passiveId) {
+    for (const evo of Object.values(EVOLUTIONS)) {
+      if (evo.passiveId === passiveId) return evo;
+    }
+    return null;
+  }
+
+  getReadyEvolutions() {
+    const ready = [];
+    for (const evo of Object.values(EVOLUTIONS)) {
+      if (this.evolutions[evo.baseWeaponId]) continue;
+      const baseCfg = WEAPONS[evo.baseWeaponId];
+      if (!baseCfg) continue;
+
+      const wpnLv = this.weaponLevels[evo.baseWeaponId] || 0;
+      const pasLv = this.passiveLevels[evo.passiveId] || 0;
+      if (wpnLv >= baseCfg.maxLevel && pasLv >= 1) {
+        ready.push(evo);
+      }
+    }
+    return ready;
+  }
+
+  buildEvolutionCard(evo) {
+    const baseCfg = WEAPONS[evo.baseWeaponId];
+    const passiveCfg = PASSIVES[evo.passiveId];
+    const pasLv = this.passiveLevels[evo.passiveId] || 1;
+    const baseLabel = baseCfg ? `${baseCfg.name} Lv ${baseCfg.maxLevel}` : evo.baseWeaponId;
+    const pasLabel = passiveCfg ? `${passiveCfg.name} ${passiveCfg.icon} Lv ${pasLv}` : evo.passiveId;
+
+    return {
+      id: `evolution:${evo.id}`,
+      isEvolution: true,
+      category: "★ EVOLUUTIO // POMOARKKU",
+      name: evo.name,
+      icon: evo.icon,
+      color: PALETTE.gold,
+      badge: "EVOLUUTIO ★",
+      pairText: `PARI VALMIS: ${baseLabel} + ${pasLabel}`,
+      pairReady: true,
+      desc: evo.desc,
+    };
+  }
+
   buildPools() {
     const ownedWeaponPool = [];
     const newWeaponPool = [];
     const passivePool = [];
 
     for (const weaponCfg of Object.values(WEAPONS)) {
+      if (this.evolutions[weaponCfg.id]) continue;
+
       const currentLv = this.weaponLevels[weaponCfg.id] || 0;
       if (currentLv < weaponCfg.maxLevel) {
         const nextLv = currentLv + 1;
         const nextStats = weaponCfg.levels[nextLv - 1];
+        const evo = this.getEvolutionForWeapon(weaponCfg.id);
+
+        let pairText = "";
+        let pairReady = false;
+        if (evo) {
+          const passive = PASSIVES[evo.passiveId];
+          const pasLv = this.passiveLevels[evo.passiveId] || 0;
+          if (passive) {
+            if (pasLv >= 1) {
+              const chestNote = nextLv >= weaponCfg.maxLevel ? " (▣)" : "";
+              pairText = `PARI: ${passive.name} ${passive.icon} (Lv ${pasLv} ✓) → ${evo.name} ${evo.icon}${chestNote}`;
+              pairReady = true;
+            } else {
+              pairText = `PARI: ${passive.name} ${passive.icon} → ${evo.name} ${evo.icon}`;
+            }
+          }
+        }
+
         const card = {
           id: `weapon:${weaponCfg.id}`,
+          isEvolution: false,
           category: currentLv === 0 ? "UUSI ASE" : "ASE",
           name: weaponCfg.name,
           icon: this.getWeaponIcon(weaponCfg, nextStats),
           color: nextStats.color,
           badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
+          pairText,
+          pairReady,
           desc: nextStats.desc,
         };
         if (currentLv > 0) {
@@ -99,13 +175,39 @@ export class UpgradeManager {
       const currentLv = this.passiveLevels[passive.id] || 0;
       if (currentLv < passive.maxLevel) {
         const nextLv = currentLv + 1;
+        const evo = this.getEvolutionForPassive(passive.id);
+
+        let pairText = "";
+        let pairReady = false;
+        if (evo) {
+          const baseWpn = WEAPONS[evo.baseWeaponId];
+          if (baseWpn) {
+            const alreadyEvolved = Boolean(this.evolutions[baseWpn.id]);
+            const wpnLv = this.weaponLevels[baseWpn.id] || 0;
+            if (alreadyEvolved) {
+              pairText = `EVOLUOITU: ${evo.name} ${evo.icon} ✓`;
+              pairReady = true;
+            } else if (wpnLv >= baseWpn.maxLevel) {
+              pairText = `PARI: ${baseWpn.name} ${baseWpn.icon} (Lv ${wpnLv} ✓) → ${evo.name} ${evo.icon} (▣)`;
+              pairReady = true;
+            } else if (wpnLv > 0) {
+              pairText = `PARI: ${baseWpn.name} ${baseWpn.icon} (Lv ${wpnLv}) → ${evo.name} ${evo.icon}`;
+            } else {
+              pairText = `PARI: ${baseWpn.name} ${baseWpn.icon} → ${evo.name} ${evo.icon}`;
+            }
+          }
+        }
+
         passivePool.push({
           id: `passive:${passive.id}`,
+          isEvolution: false,
           category: "PASSIIVI",
           name: passive.name,
           icon: passive.icon,
           color: passive.color,
           badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
+          pairText,
+          pairReady,
           desc: passive.desc,
         });
       }
@@ -118,28 +220,35 @@ export class UpgradeManager {
     if (selected.length < count) {
       selected.push({
         id: "bonus:heal",
+        isEvolution: false,
         category: "BONUS",
         name: "Pikaparannus",
         icon: "+",
         color: PALETTE.healBright,
         badge: "+2 HP",
+        pairText: "",
+        pairReady: false,
         desc: "Palauttaa heti 2 terveyspistettä.",
       });
     }
     if (selected.length < count) {
       selected.push({
         id: "bonus:overclock",
+        isEvolution: false,
         category: "BONUS",
         name: "Ylikellotus",
         icon: "★",
         color: PALETTE.gold,
         badge: "+10% DMG",
+        pairText: "",
+        pairReady: false,
         desc: "Pysyvä +10% lisävahinko tämän kierroksen loppuun.",
       });
     }
     return selected.slice(0, count);
   }
 
+  // Tavallinen Level Up: ei koskaan evoluutioita (lukittu Pomoarkkuun)
   getChoices(count = 3) {
     const { ownedWeaponPool, newWeaponPool, passivePool } = this.buildPools();
     const weaponPool = this.shuffle([...ownedWeaponPool, ...newWeaponPool]);
@@ -161,14 +270,20 @@ export class UpgradeManager {
     return this.appendFallbackCards(selected, count);
   }
 
-  // Pomoarkku suosii jo omistettujen aseiden vahvistamista ja uusia aseita
+  // Kultainen Pomoarkku: valmiit evoluutiot nousevat AINA taatusti kärkivalinnoiksi
   getChestChoices(count = 3) {
+    const selected = [];
+    const readyEvos = this.shuffle(this.getReadyEvolutions());
+
+    while (selected.length < count && readyEvos.length > 0) {
+      selected.push(this.buildEvolutionCard(readyEvos.shift()));
+    }
+
     const { ownedWeaponPool, newWeaponPool, passivePool } = this.buildPools();
     this.shuffle(ownedWeaponPool);
     this.shuffle(newWeaponPool);
     this.shuffle(passivePool);
 
-    const selected = [];
     while (selected.length < count && ownedWeaponPool.length > 0) {
       selected.push(ownedWeaponPool.shift());
     }
@@ -183,7 +298,10 @@ export class UpgradeManager {
   applyChoice(choiceId, player, weaponManager, consumeLevelUp = true) {
     const [kind, key] = choiceId.split(":");
 
-    if (kind === "weapon" && WEAPONS[key]) {
+    if (kind === "evolution" && EVOLUTIONS[key]) {
+      const evo = EVOLUTIONS[key];
+      this.evolutions[evo.baseWeaponId] = evo.id;
+    } else if (kind === "weapon" && WEAPONS[key]) {
       const maxLv = WEAPONS[key].maxLevel;
       this.weaponLevels[key] = Math.min(maxLv, (this.weaponLevels[key] || 0) + 1);
     } else if (kind === "passive" && PASSIVES[key]) {
@@ -222,6 +340,7 @@ export class UpgradeManager {
     });
 
     weaponManager.syncWeaponLevels(this.weaponLevels);
+    weaponManager.syncEvolutions(this.evolutions);
     weaponManager.setModifiers({
       damageMult,
       fireRateMult,

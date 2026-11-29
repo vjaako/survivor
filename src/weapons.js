@@ -1,4 +1,4 @@
-import { WEAPONS } from "./config.js";
+import { WEAPONS, EVOLUTIONS } from "./config.js";
 
 const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
 
@@ -9,6 +9,7 @@ export class WeaponManager {
 
   reset() {
     this.levels = {};
+    this.evolutions = {};
     this.timers = {};
     for (const weaponId of Object.keys(WEAPONS)) {
       this.levels[weaponId] = weaponId === "pulse" ? 1 : 0;
@@ -54,6 +55,21 @@ export class WeaponManager {
     }
   }
 
+  syncEvolutions(evolutions = {}) {
+    const next = {};
+    for (const [baseWeaponId, evoId] of Object.entries(evolutions)) {
+      const evo = EVOLUTIONS[evoId];
+      if (evo && evo.baseWeaponId === baseWeaponId) {
+        next[baseWeaponId] = evoId;
+        if (!this.evolutions[baseWeaponId] && baseWeaponId in this.timers) {
+          // Juuri evoluoitu ase laukeaa heti näytettäväksi
+          this.timers[baseWeaponId] = 999;
+        }
+      }
+    }
+    this.evolutions = next;
+  }
+
   setDamageMultiplier(mult) {
     this.damageMultiplier = Math.max(0.1, mult);
   }
@@ -64,11 +80,39 @@ export class WeaponManager {
     this.areaMultiplier = Math.max(0.5, areaMult);
   }
 
-  getStats(weaponId) {
+  getEvolution(weaponId) {
+    const evoId = this.evolutions[weaponId];
+    return evoId ? EVOLUTIONS[evoId] || null : null;
+  }
+
+  getEffectiveWeapon(weaponId) {
+    const evo = this.getEvolution(weaponId);
+    if (evo) {
+      return {
+        stats: evo.stats,
+        isEvolved: true,
+        impactStyle: evo.impactStyle || evo.id,
+        soundId: evo.id,
+        evo,
+      };
+    }
+
     const lv = this.levels[weaponId] || 0;
     if (lv <= 0) return null;
     const cfg = WEAPONS[weaponId];
-    return cfg ? cfg.levels[lv - 1] : null;
+    if (!cfg) return null;
+
+    return {
+      stats: cfg.levels[lv - 1],
+      isEvolved: false,
+      impactStyle: cfg.impactStyle || weaponId,
+      soundId: weaponId,
+      evo: null,
+    };
+  }
+
+  getStats(weaponId) {
+    return this.getEffectiveWeapon(weaponId)?.stats || null;
   }
 
   getDisplayIcon(cfg, stats) {
@@ -81,15 +125,31 @@ export class WeaponManager {
   getActiveWeapons() {
     const active = [];
     for (const cfg of Object.values(WEAPONS)) {
+      const evo = this.getEvolution(cfg.id);
+      if (evo) {
+        active.push({
+          id: evo.id,
+          baseWeaponId: cfg.id,
+          name: evo.name,
+          level: "★",
+          icon: evo.icon,
+          color: evo.color,
+          evolved: true,
+        });
+        continue;
+      }
+
       const lv = this.levels[cfg.id] || 0;
       if (lv > 0) {
         const stats = cfg.levels[lv - 1];
         active.push({
           id: cfg.id,
+          baseWeaponId: cfg.id,
           name: cfg.name,
           level: lv,
           icon: this.getDisplayIcon(cfg, stats),
           color: stats.color,
+          evolved: false,
         });
       }
     }
@@ -150,8 +210,9 @@ export class WeaponManager {
     return killed;
   }
 
-  // ---------- 1. PULSSITYKKI ----------
-  firePulse(fromX, fromY, target, stats, audio) {
+  // ---------- 1. PULSSITYKKI / YLIKUORMATYKKI ----------
+  firePulse(fromX, fromY, target, effective, audio) {
+    const { stats, impactStyle, soundId } = effective;
     const dx = target.x - fromX;
     const dy = target.y - fromY;
     const dist = Math.hypot(dx, dy);
@@ -159,7 +220,7 @@ export class WeaponManager {
 
     const baseAngle = Math.atan2(dy, dx);
     const count = stats.count;
-    const spreadStep = 0.2;
+    const spreadStep = effective.isEvolved ? 0.16 : 0.2;
 
     for (let k = 0; k < count; k++) {
       const offset = (k - (count - 1) / 2) * spreadStep;
@@ -180,6 +241,7 @@ export class WeaponManager {
         area: stats.area * this.areaMultiplier,
         pierceLeft: stats.pierce,
         knockback: stats.knockback,
+        impactStyle,
         hitIds: new Set(),
         hadHit: false,
         powerScale: stats.damage / 12,
@@ -194,21 +256,22 @@ export class WeaponManager {
       });
     }
 
-    audio?.playShoot("pulse");
+    audio?.playShoot(soundId);
   }
 
   updatePulse(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
-    const stats = this.getStats("pulse");
+    const effective = this.getEffectiveWeapon("pulse");
     const enemies = enemyManager.list;
 
-    if (stats) {
+    if (effective) {
+      const { stats } = effective;
       this.timers.pulse += dt;
       const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.pulse >= interval && enemies.length > 0) {
         const target = this.findNearestEnemy(playerX, playerY, enemies, stats.range + 6);
         if (target) {
           this.timers.pulse = 0;
-          this.firePulse(playerX, playerY, target, stats, audio);
+          this.firePulse(playerX, playerY, target, effective, audio);
         }
       }
     }
@@ -231,7 +294,7 @@ export class WeaponManager {
 
       if (b.traveled >= b.maxRange) {
         if (!b.hadHit) {
-          particles?.spawnWeaponMiss(b.x, b.y, "pulse");
+          particles?.spawnWeaponMiss(b.x, b.y, b.impactStyle || "pulse");
         }
         this.projectiles.splice(i, 1);
         continue;
@@ -253,7 +316,7 @@ export class WeaponManager {
             b.damage,
             b.dirX * b.knockback,
             b.dirY * b.knockback,
-            "pulse",
+            b.impactStyle || "pulse",
             b.powerScale,
             b.color,
             enemyManager,
@@ -277,13 +340,15 @@ export class WeaponManager {
     }
   }
 
-  // ---------- 2. KIERTORATA ----------
+  // ---------- 2. KIERTORATA / PLASMAKEHÄ ----------
   updateOrbit(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
-    const stats = this.getStats("orbit");
-    if (!stats) {
+    const effective = this.getEffectiveWeapon("orbit");
+    if (!effective) {
       this.orbitTrails = [];
       return;
     }
+
+    const { stats, impactStyle, soundId } = effective;
 
     for (const [id, cd] of this.orbitHitCooldowns.entries()) {
       if (cd - dt <= 0) {
@@ -340,7 +405,7 @@ export class WeaponManager {
             damage,
             (dx / len) * stats.knockback,
             (dy / len) * stats.knockback,
-            "orbit",
+            impactStyle,
             powerScale,
             stats.color,
             enemyManager,
@@ -353,11 +418,11 @@ export class WeaponManager {
     }
 
     if (anyHit) {
-      audio?.playShoot("orbit");
+      audio?.playShoot(soundId);
     }
   }
 
-  // ---------- 3. KETJUSALAMA ----------
+  // ---------- 3. KETJUSALAMA / UKKOSMYRSKY ----------
   buildLightningSegment(x1, y1, x2, y2, stats) {
     const cells = [];
     const dx = x2 - x1;
@@ -390,7 +455,8 @@ export class WeaponManager {
     return cells;
   }
 
-  fireLightning(playerX, playerY, stats, enemyManager, particles, audio, killedEnemies) {
+  fireLightning(playerX, playerY, effective, enemyManager, particles, audio, killedEnemies) {
+    const { stats, impactStyle, soundId } = effective;
     const enemies = enemyManager.list;
     const first = this.findNearestEnemy(playerX, playerY, enemies, stats.range);
     if (!first) return false;
@@ -422,6 +488,26 @@ export class WeaponManager {
     for (const target of chosen) {
       segments.push(...this.buildLightningSegment(prevX, prevY, target.x, target.y, stats));
       nodes.push({ x: target.x, y: target.y, ch: stats.ch, color: stats.color });
+
+      // Ukkosmyrskyn aluepurkauksen visuaalirengas jokaisen solmun ympärille
+      if (stats.splashRadius > 0) {
+        const ringDirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ];
+        for (const [rx, ry] of ringDirs) {
+          segments.push({
+            x: target.x + rx * 1.4,
+            y: target.y + ry * 1.4,
+            ch: "✦",
+            color: stats.secondaryColor,
+            prio: 7,
+          });
+        }
+      }
+
       prevX = target.x;
       prevY = target.y;
     }
@@ -434,48 +520,85 @@ export class WeaponManager {
       maxLife: stats.speed,
     });
 
-    audio?.playShoot("lightning");
+    audio?.playShoot(soundId);
 
     const damage = stats.damage * this.damageMultiplier;
     const powerScale = stats.damage / 14;
+    const splashRadius = stats.splashRadius ? stats.splashRadius * this.areaMultiplier : 0;
+    const splashDamage = damage * (stats.splashDamageMult || 0.55);
 
     for (const target of chosen) {
-      const idx = enemies.findIndex((e) => e.id === target.id);
-      if (idx === -1) continue;
-      const e = enemies[idx];
-      const dx = e.x - playerX;
-      const dy = e.y - playerY;
-      const len = Math.max(0.001, Math.hypot(dx, dy));
+      const tx = target.x;
+      const ty = target.y;
+      const targetId = target.id;
 
-      this.applyHit(
-        idx,
-        damage,
-        (dx / len) * stats.knockback,
-        (dy / len) * stats.knockback,
-        "lightning",
-        powerScale,
-        stats.color,
-        enemyManager,
-        particles,
-        audio,
-        killedEnemies
-      );
+      const idx = enemies.findIndex((e) => e.id === targetId);
+      if (idx !== -1) {
+        const e = enemies[idx];
+        const dx = e.x - playerX;
+        const dy = e.y - playerY;
+        const len = Math.max(0.001, Math.hypot(dx, dy));
+
+        this.applyHit(
+          idx,
+          damage,
+          (dx / len) * stats.knockback,
+          (dy / len) * stats.knockback,
+          impactStyle,
+          powerScale,
+          stats.color,
+          enemyManager,
+          particles,
+          audio,
+          killedEnemies
+        );
+      }
+
+      // Evoluution aluepurkaus osuu ympäröiviin vihollisiin jokaisessa salamasolmussa
+      if (splashRadius > 0) {
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const other = enemies[j];
+          if (other.id === targetId) continue;
+
+          const sdx = other.x - tx;
+          const sdy = other.y - ty;
+          const sdist = Math.hypot(sdx, sdy);
+          const extraR = Math.max(0, (other.hitRadius || 0.55) - 0.55);
+          if (sdist <= splashRadius + extraR) {
+            const slen = Math.max(0.001, sdist);
+            this.applyHit(
+              j,
+              splashDamage,
+              (sdx / slen) * stats.knockback * 0.65,
+              (sdy / slen) * stats.knockback * 0.65,
+              impactStyle,
+              powerScale * 0.75,
+              stats.secondaryColor,
+              enemyManager,
+              particles,
+              audio,
+              killedEnemies
+            );
+          }
+        }
+      }
     }
 
     return true;
   }
 
   updateLightning(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
-    const stats = this.getStats("lightning");
+    const effective = this.getEffectiveWeapon("lightning");
 
-    if (stats) {
+    if (effective) {
+      const { stats } = effective;
       this.timers.lightning += dt;
       const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.lightning >= interval && enemyManager.list.length > 0) {
         const fired = this.fireLightning(
           playerX,
           playerY,
-          stats,
+          effective,
           enemyManager,
           particles,
           audio,
@@ -495,8 +618,9 @@ export class WeaponManager {
     }
   }
 
-  // ---------- 4. ISKUAALTO ----------
-  spawnShockwaveRing(x, y, stats, audio) {
+  // ---------- 4. ISKUAALTO / SUPERNOVA ----------
+  spawnShockwaveRing(x, y, effective, audio) {
+    const { stats, impactStyle, soundId } = effective;
     this.shockwaves.push({
       x,
       y,
@@ -507,6 +631,8 @@ export class WeaponManager {
       damage: stats.damage * this.damageMultiplier,
       knockback: stats.knockback,
       powerScale: stats.damage / 12,
+      impactStyle,
+      clearProjectiles: Boolean(stats.clearProjectiles),
       hitIds: new Set(),
       hadHit: false,
       ch: stats.ch,
@@ -514,14 +640,15 @@ export class WeaponManager {
       innerCh: stats.innerCh,
       innerColor: stats.innerColor,
     });
-    audio?.playShoot("shockwave");
+    audio?.playShoot(soundId);
   }
 
   updateShockwave(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
-    const stats = this.getStats("shockwave");
+    const effective = this.getEffectiveWeapon("shockwave");
     const enemies = enemyManager.list;
 
-    if (stats) {
+    if (effective) {
+      const { stats } = effective;
       this.timers.shockwave += dt;
       const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.shockwave >= interval && enemies.length > 0) {
@@ -529,9 +656,9 @@ export class WeaponManager {
         const nearby = this.findNearestEnemy(playerX, playerY, enemies, detectRange);
         if (nearby) {
           this.timers.shockwave = 0;
-          this.spawnShockwaveRing(playerX, playerY, stats, audio);
+          this.spawnShockwaveRing(playerX, playerY, effective, audio);
           for (let w = 1; w < stats.count; w++) {
-            this.pendingWaves.push({ delay: w * 0.17, stats });
+            this.pendingWaves.push({ delay: w * 0.17, effective });
           }
         }
       }
@@ -541,13 +668,25 @@ export class WeaponManager {
       this.pendingWaves[i].delay -= dt;
       if (this.pendingWaves[i].delay <= 0) {
         const queued = this.pendingWaves.splice(i, 1)[0];
-        this.spawnShockwaveRing(playerX, playerY, queued.stats, audio);
+        this.spawnShockwaveRing(playerX, playerY, queued.effective, audio);
       }
     }
 
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const wave = this.shockwaves[i];
       wave.radius += wave.speed * dt;
+
+      // Supernova pyyhkii vihollisammukset tieltään laajetessaan
+      if (wave.clearProjectiles && enemyManager.projectiles.length > 0) {
+        for (let pIdx = enemyManager.projectiles.length - 1; pIdx >= 0; pIdx--) {
+          const p = enemyManager.projectiles[pIdx];
+          if (Math.hypot(p.x - wave.x, p.y - wave.y) <= wave.radius + wave.thickness) {
+            particles?.spawnProjectileClear(p.x, p.y);
+            enemyManager.projectiles.splice(pIdx, 1);
+            wave.hadHit = true;
+          }
+        }
+      }
 
       for (let j = enemies.length - 1; j >= 0; j--) {
         const enemy = enemies[j];
@@ -568,7 +707,7 @@ export class WeaponManager {
             wave.damage,
             (dx / len) * wave.knockback,
             (dy / len) * wave.knockback,
-            "shockwave",
+            wave.impactStyle || "shockwave",
             wave.powerScale,
             wave.color,
             enemyManager,
@@ -586,7 +725,7 @@ export class WeaponManager {
             particles?.spawnWeaponMiss(
               wave.x + Math.cos(a) * wave.maxRadius,
               wave.y + Math.sin(a) * wave.maxRadius,
-              "shockwave"
+              wave.impactStyle || "shockwave"
             );
           }
         }
@@ -595,7 +734,7 @@ export class WeaponManager {
     }
   }
 
-  // ---------- 5. KISKOSÄDE ----------
+  // ---------- 5. KISKOSÄDE / ANNIHILAATTORI ----------
   pickLanceChar(dirX, dirY, stats, stepIdx) {
     if (stats.coreCh && stepIdx % 3 === 0) {
       return stats.coreCh;
@@ -607,7 +746,16 @@ export class WeaponManager {
     return dirX * dirY >= 0 ? "\\" : "/";
   }
 
-  fireLance(playerX, playerY, target, stats, enemyManager, particles, audio, killedEnemies) {
+  pickWideEdgeChar(dirX, dirY) {
+    const ax = Math.abs(dirX);
+    const ay = Math.abs(dirY);
+    if (ax >= ay * 1.6) return "─";
+    if (ay >= ax * 1.6) return "│";
+    return dirX * dirY >= 0 ? "\\" : "/";
+  }
+
+  fireLance(playerX, playerY, target, effective, enemyManager, particles, audio, killedEnemies) {
+    const { stats, impactStyle, soundId } = effective;
     const dx = target.x - playerX;
     const dy = target.y - playerY;
     const dist = Math.hypot(dx, dy);
@@ -625,7 +773,8 @@ export class WeaponManager {
     const enemies = enemyManager.list;
 
     const count = stats.count;
-    const offsetStep = 1.25;
+    const offsetStep = stats.wide ? 1.85 : 1.25;
+    const edgeChar = stats.wide ? this.pickWideEdgeChar(dirX, dirY) : null;
 
     for (let k = 0; k < count; k++) {
       const offset = (k - (count - 1) / 2) * offsetStep;
@@ -648,11 +797,12 @@ export class WeaponManager {
       }
 
       hits.sort((a, b) => a.along - b.along);
+      const infinitePierce = (stats.pierce || 1) >= 99;
       const maxHits = Math.max(1, stats.pierce || 1);
-      const selected = hits.slice(0, maxHits);
+      const selected = infinitePierce ? hits : hits.slice(0, maxHits);
 
       let visualLen = beamRange;
-      if (hits.length >= maxHits && selected.length > 0) {
+      if (!infinitePierce && hits.length >= maxHits && selected.length > 0) {
         visualLen = Math.min(beamRange, selected[selected.length - 1].along + 1.0);
       }
 
@@ -664,7 +814,7 @@ export class WeaponManager {
           damage,
           dirX * stats.knockback,
           dirY * stats.knockback,
-          "lance",
+          impactStyle,
           powerScale,
           stats.color,
           enemyManager,
@@ -675,7 +825,7 @@ export class WeaponManager {
       }
 
       if (selected.length === 0) {
-        particles?.spawnWeaponMiss(ox + dirX * visualLen, oy + dirY * visualLen, "lance");
+        particles?.spawnWeaponMiss(ox + dirX * visualLen, oy + dirY * visualLen, impactStyle);
       }
 
       // Rakenna säteen merkkisolut
@@ -693,11 +843,30 @@ export class WeaponManager {
           prio: 8,
         });
 
+        // Annihilaattorin leveät rinnakkaisreunat
+        if (stats.wide && edgeChar) {
+          cells.push({
+            x: px + perpX * 0.85,
+            y: py + perpY * 0.85,
+            ch: edgeChar,
+            color: stats.secondaryColor,
+            prio: 7,
+          });
+          cells.push({
+            x: px - perpX * 0.85,
+            y: py - perpY * 0.85,
+            ch: edgeChar,
+            color: stats.secondaryColor,
+            prio: 7,
+          });
+        }
+
         if (stats.sparkCh && s % 2 === 0) {
           const side = s % 4 === 0 ? 1 : -1;
+          const sparkOffset = stats.wide ? 1.45 : 0.9;
           cells.push({
-            x: px + perpX * side * 0.9,
-            y: py + perpY * side * 0.9,
+            x: px + perpX * side * sparkOffset,
+            y: py + perpY * side * sparkOffset,
             ch: stats.sparkCh,
             color: stats.secondaryColor,
             prio: 5,
@@ -713,15 +882,16 @@ export class WeaponManager {
       });
     }
 
-    audio?.playShoot("lance");
+    audio?.playShoot(soundId);
     return true;
   }
 
   updateLance(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
-    const stats = this.getStats("lance");
+    const effective = this.getEffectiveWeapon("lance");
     const enemies = enemyManager.list;
 
-    if (stats) {
+    if (effective) {
+      const { stats } = effective;
       this.timers.lance += dt;
       const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.lance >= interval && enemies.length > 0) {
@@ -732,7 +902,7 @@ export class WeaponManager {
             playerX,
             playerY,
             target,
-            stats,
+            effective,
             enemyManager,
             particles,
             audio,
@@ -753,9 +923,10 @@ export class WeaponManager {
     }
   }
 
-  // ---------- 6. HAPPOKENTTÄ ----------
-  spawnAcidPool(x, y, stats) {
-    if (this.acidPools.length >= 12) {
+  // ---------- 6. HAPPOKENTTÄ / KORROOSIOMYRSKY ----------
+  spawnAcidPool(x, y, effective) {
+    const { stats, impactStyle } = effective;
+    if (this.acidPools.length >= 18) {
       this.acidPools.shift();
     }
     this.acidPools.push({
@@ -770,6 +941,7 @@ export class WeaponManager {
       slowFactor: stats.slowFactor || 0.3,
       knockback: stats.knockback || 0.2,
       powerScale: stats.damage / 10,
+      impactStyle,
       ch: stats.ch,
       coreCh: stats.coreCh || "¤",
       edgeCh: stats.edgeCh,
@@ -780,10 +952,11 @@ export class WeaponManager {
   }
 
   updateAcid(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
-    const stats = this.getStats("acid");
+    const effective = this.getEffectiveWeapon("acid");
     const enemies = enemyManager.list;
 
-    if (stats) {
+    if (effective) {
+      const { stats, soundId } = effective;
       this.timers.acid += dt;
       const interval = 1 / Math.max(0.1, stats.fireRate * this.fireRateMultiplier);
       if (this.timers.acid >= interval && enemies.length > 0) {
@@ -798,10 +971,8 @@ export class WeaponManager {
           for (let k = 0; k < stats.count; k++) {
             let pick = null;
             if (k === 0) {
-              // Ensimmäinen lammikko lähimpään viholliseen
               pick = this.findNearestEnemy(playerX, playerY, candidates, stats.range + 4);
             } else {
-              // Seuraava lammikko toiseen viholliseen eri kohdassa
               const farCandidates = candidates.filter((e) =>
                 chosenSpots.every((s) => Math.hypot(e.x - s.x, e.y - s.y) >= 2.8)
               );
@@ -814,11 +985,11 @@ export class WeaponManager {
               const jitterY = k > 0 && candidates.length === 1 ? (Math.random() - 0.5) * 4.5 : 0;
               const spot = { x: pick.x + jitterX, y: pick.y + jitterY };
               chosenSpots.push(spot);
-              this.spawnAcidPool(spot.x, spot.y, stats);
+              this.spawnAcidPool(spot.x, spot.y, effective);
             }
           }
 
-          audio?.playShoot("acid");
+          audio?.playShoot(soundId);
         }
       }
     }
@@ -831,11 +1002,11 @@ export class WeaponManager {
         continue;
       }
 
-      // Jatkuva hidastus kaikille lammikon päällä oleville vihollisille
+      // Jatkuva hidastus kaikille lammikon/myrskykentän päällä oleville vihollisille
       for (const enemy of enemies) {
         const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
         if (Math.hypot(enemy.x - pool.x, enemy.y - pool.y) <= pool.radius + extraR) {
-          enemyManager.applySlow(enemy, pool.slowFactor, 0.35);
+          enemyManager.applySlow(enemy, pool.slowFactor, 0.45);
         }
       }
 
@@ -856,7 +1027,7 @@ export class WeaponManager {
               pool.damage,
               (dx / len) * pool.knockback,
               (dy / len) * pool.knockback,
-              "acid",
+              pool.impactStyle || "acid",
               pool.powerScale,
               pool.color,
               enemyManager,
@@ -890,12 +1061,12 @@ export class WeaponManager {
     const centerY = Math.floor(grid.rows / 2);
     const bubblePhase = Math.floor(this.animTime * 6);
 
-    // 0. Maassa olevat happokentät (prio 2: maaston päällä, esineiden ja vihollisten alla)
+    // 0. Maassa olevat happo- ja korroosiomyrskykentät (prio 2)
     for (const pool of this.acidPools) {
       const rCeil = Math.ceil(pool.radius);
       const baseWx = Math.round(pool.x);
       const baseWy = Math.round(pool.y);
-      const fading = pool.life < 0.75;
+      const fading = pool.life < 0.85;
 
       for (let oy = -rCeil; oy <= rCeil; oy++) {
         for (let ox = -rCeil; ox <= rCeil; ox++) {
@@ -931,7 +1102,7 @@ export class WeaponManager {
       }
     }
 
-    // 1. Iskuaallot
+    // 1. Iskuaallot & Supernovat
     for (const wave of this.shockwaves) {
       const steps = Math.max(24, Math.ceil(2 * Math.PI * wave.radius * 2.1));
       for (let s = 0; s < steps; s++) {
@@ -949,7 +1120,7 @@ export class WeaponManager {
       }
     }
 
-    // 2. Ketjusalamat
+    // 2. Ketjusalamat & Ukkosmyrskyt
     for (const arc of this.lightningArcs) {
       const fading = arc.life < arc.maxLife * 0.45;
       for (const seg of arc.segments) {
@@ -968,7 +1139,7 @@ export class WeaponManager {
       }
     }
 
-    // 3. Kiskosäteet
+    // 3. Kiskosäteet & Annihilaattorit
     for (const beam of this.lanceBeams) {
       const fading = beam.life < beam.maxLife * 0.45;
       for (const cell of beam.cells) {
@@ -983,9 +1154,10 @@ export class WeaponManager {
       }
     }
 
-    // 4. Kiertorata
-    const orbitStats = this.getStats("orbit");
-    if (orbitStats) {
+    // 4. Kiertorata & Plasmakehä
+    const orbitEffective = this.getEffectiveWeapon("orbit");
+    if (orbitEffective) {
+      const orbitStats = orbitEffective.stats;
       for (let k = 0; k < orbitStats.count; k++) {
         const angle = this.orbitAngle + (k / orbitStats.count) * Math.PI * 2;
         const ox = playerX + Math.cos(angle) * orbitStats.range;
@@ -1009,13 +1181,17 @@ export class WeaponManager {
         if (orbitStats.auraCh) {
           grid.setCell(sx - 1, sy, orbitStats.auraCh, orbitStats.auraColor, 7);
           grid.setCell(sx + 1, sy, orbitStats.auraCh, orbitStats.auraColor, 7);
+          if (orbitEffective.isEvolved) {
+            grid.setCell(sx, sy - 1, orbitStats.auraCh, orbitStats.auraColor, 7);
+            grid.setCell(sx, sy + 1, orbitStats.auraCh, orbitStats.auraColor, 7);
+          }
         }
 
         grid.setCell(sx, sy, orbitStats.ch, orbitStats.color, 8);
       }
     }
 
-    // 5. Pulssitykin ammukset
+    // 5. Pulssitykin & Ylikuormatykin ammukset
     for (const b of this.projectiles) {
       const sx = centerX + (b.x - camX);
       const sy = centerY + (b.y - camY);

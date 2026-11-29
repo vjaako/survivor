@@ -41,9 +41,10 @@ export const PALETTE = {
   xpMedium: "#60a5fa",
   xpLarge: "#818cf8",
 
-  // Aarre & Pomoarkku (kulta = arvotavaraa / pysyvää edistystä)
+  // Aarre, Pomoarkku & ase-evoluutiot (kulta = arvotavaraa / pysyvää edistystä / evoluutio)
   gold: "#facc15",
   goldBright: "#fef08a",
+  goldDim: "#a16207",
 
   // Pelaajan aseet (jääminttu, puhdas valkoinen, salamakeltainen, plasma, lime)
   weaponIce: "#99f6e4",
@@ -246,10 +247,8 @@ export const ENEMY_TYPES = {
 };
 
 // Aalto-ohjaimen (src/waves.js) ajastukset ja spawn-painotukset.
-// VINKKI TESTAAMISEEN: vaihda firstBossTime hetkeksi esim. 20 (sekuntia),
-// jos haluat nähdä 3x3 Pomon ja Pomoarkun heti! Palauta 180 ennen julkaisua.
 export const WAVE_CONFIG = {
-  firstBossTime: 180,          // 3:00 — lukitun roadmapin ensimmäinen pomo
+  firstBossTime: 180,          // 3:00 — ensimmäinen pomo
   bossRepeatInterval: 180,     // seuraavat pomot 6:00, 9:00 jne.
   bossWarningDuration: 3.5,    // varoitusbannerin kesto ennen pomon tuloa (s)
   bossHpScalePerSpawn: 1.45,   // myöhempien pomojen HP-kerroin
@@ -978,6 +977,177 @@ export const PASSIVES = {
     maxLevel: 5,
     stepValue: 0.15,
     desc: "+15% osuma-alue, säde tai ketjuhypyn kantama kaikkiin aseisiin.",
+  },
+};
+
+// Lukitut 1:1 ase-evoluutiot (avautuvat YKSINOMAAN kultaisesta Pomoarkusta ▣,
+// kun perusase on Lv 5 ja pari-passiivi Lv 1+).
+export const EVOLUTIONS = {
+  overload: {
+    id: "overload",
+    baseWeaponId: "pulse",
+    passiveId: "haste",
+    name: "Ylikuormatykki",
+    icon: "‡",
+    impactStyle: "overload",
+    color: PALETTE.gold,
+    desc: "3 nopeaa, 2 vihollista lävistävää kulta-sähköpulssia korkealla tulinopeudella.",
+    stats: {
+      damage: 75,
+      fireRate: 2.0,
+      range: 17,
+      area: 1.25,
+      count: 3,
+      pierce: 2,
+      speed: 35,
+      knockback: 1.8,
+      ch: "‡",
+      color: PALETTE.goldBright,
+      tailCh: "✦",
+      tailColor: PALETTE.gold,
+      tailLength: 2,
+      auraCh: "·",
+      auraColor: PALETTE.weaponElectric,
+    },
+  },
+
+  plasma_ring: {
+    id: "plasma_ring",
+    baseWeaponId: "orbit",
+    passiveId: "speed",
+    name: "Plasmakehä",
+    icon: "⊗",
+    impactStyle: "plasma_ring",
+    color: PALETTE.gold,
+    desc: "5 huippunopeaa plasmasatelliittia laajalla osuma-alueella ja kultaisella vanalla.",
+    stats: {
+      damage: 52,
+      fireRate: 3.2,
+      range: 5.0,
+      area: 2.2,
+      count: 5,
+      pierce: 99,
+      speed: 5.2,
+      knockback: 2.3,
+      ch: "⊗",
+      color: PALETTE.goldBright,
+      tailCh: "•",
+      tailColor: PALETTE.gold,
+      tailLength: 3,
+      auraCh: "·",
+      auraColor: PALETTE.weaponPlasma,
+    },
+  },
+
+  thunderstorm: {
+    id: "thunderstorm",
+    baseWeaponId: "lightning",
+    passiveId: "magnet",
+    name: "Ukkosmyrsky",
+    icon: "╫",
+    impactStyle: "thunderstorm",
+    color: PALETTE.gold,
+    desc: "8 kohteen paksu ketjusalama, joka purkautuu sähköisenä alueiskuna joka osumassa.",
+    stats: {
+      damage: 95,
+      fireRate: 0.72,
+      range: 17,
+      area: 9.2,
+      count: 8,
+      pierce: 0,
+      speed: 0.32,
+      knockback: 1.0,
+      splashRadius: 2.9,
+      splashDamageMult: 0.55,
+      ch: "╫",
+      arcCh: "═",
+      color: PALETTE.goldBright,
+      secondaryColor: PALETTE.weaponSpark,
+      thick: true,
+    },
+  },
+
+  supernova: {
+    id: "supernova",
+    baseWeaponId: "shockwave",
+    passiveId: "vitality",
+    name: "Supernova",
+    icon: "▓",
+    impactStyle: "supernova",
+    color: PALETTE.gold,
+    desc: "3 valtavaa 13 solun paineaaltoa, jotka myös pyyhkivät vihollisammukset tieltään.",
+    stats: {
+      damage: 70,
+      fireRate: 0.46,
+      range: 13.0,
+      area: 1.65,
+      count: 3,
+      pierce: 99,
+      speed: 22,
+      knockback: 4.8,
+      clearProjectiles: true,
+      ch: "▓",
+      color: PALETTE.gold,
+      innerCh: "▒",
+      innerColor: PALETTE.weaponPlasma,
+    },
+  },
+
+  annihilator: {
+    id: "annihilator",
+    baseWeaponId: "lance",
+    passiveId: "might",
+    name: "Annihilaattori",
+    icon: "╬",
+    impactStyle: "annihilator",
+    color: PALETTE.gold,
+    desc: "3 leveää, äärettömästi lävistävää kulta-plasmasädettä murskaavalla voimalla.",
+    stats: {
+      damage: 85,
+      fireRate: 0.95,
+      range: 24,
+      area: 1.45,
+      count: 3,
+      pierce: 999,
+      speed: 0.28,
+      knockback: 1.6,
+      wide: true,
+      ch: "═",
+      vertCh: "║",
+      coreCh: "╬",
+      color: PALETTE.goldBright,
+      secondaryColor: PALETTE.weaponPlasma,
+      sparkCh: "✦",
+    },
+  },
+
+  corrosion_storm: {
+    id: "corrosion_storm",
+    baseWeaponId: "acid",
+    passiveId: "area",
+    name: "Korroosiomyrsky",
+    icon: "§",
+    impactStyle: "corrosion_storm",
+    color: PALETTE.gold,
+    desc: "3 suurta ja pitkäkestoista myrskykenttää raskaalla -45% hidastuksella.",
+    stats: {
+      damage: 28,
+      fireRate: 0.58,
+      range: 16,
+      area: 4.3,
+      count: 3,
+      pierce: 99,
+      speed: 6.5,
+      tickInterval: 0.42,
+      slowFactor: 0.45,
+      knockback: 0.35,
+      ch: "▓",
+      coreCh: "§",
+      edgeCh: "▒",
+      color: PALETTE.weaponAcid,
+      edgeColor: PALETTE.goldDim,
+      bubbleColor: PALETTE.goldBright,
+    },
   },
 };
 

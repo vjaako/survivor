@@ -179,6 +179,7 @@ export class AudioManager {
   }
 
   playShoot(weaponId) {
+    // --- Perusaseet ---
     if (weaponId === "pulse") {
       if (!this.canPlay("shoot:pulse", 55)) return;
       const jitter = 0.94 + Math.random() * 0.12;
@@ -253,7 +254,148 @@ export class AudioManager {
         volume: 0.15,
       });
       this.noiseBurst({ duration: 0.1, volume: 0.12, filterFreq: 1400, delay: 0.02 });
+      return;
     }
+
+    // --- Evoluoidut aseet ---
+    if (weaponId === "overload") {
+      if (!this.canPlay("shoot:overload", 48)) return;
+      const jitter = 0.95 + Math.random() * 0.1;
+      this.tone({
+        type: "sawtooth",
+        startFreq: 860 * jitter,
+        endFreq: 360 * jitter,
+        duration: 0.055,
+        volume: 0.17,
+      });
+      this.tone({
+        type: "triangle",
+        startFreq: 1280 * jitter,
+        endFreq: 640 * jitter,
+        duration: 0.04,
+        volume: 0.11,
+        delay: 0.015,
+      });
+      return;
+    }
+
+    if (weaponId === "plasma_ring") {
+      if (!this.canPlay("shoot:plasma_ring", 70)) return;
+      this.tone({
+        type: "sine",
+        startFreq: 560,
+        endFreq: 980,
+        duration: 0.055,
+        volume: 0.15,
+      });
+      this.tone({
+        type: "triangle",
+        startFreq: 840,
+        endFreq: 1320,
+        duration: 0.045,
+        volume: 0.1,
+        delay: 0.01,
+      });
+      return;
+    }
+
+    if (weaponId === "thunderstorm") {
+      if (!this.canPlay("shoot:thunderstorm", 100)) return;
+      this.tone({
+        type: "square",
+        startFreq: 1320,
+        endFreq: 240,
+        duration: 0.12,
+        volume: 0.16,
+      });
+      this.tone({
+        type: "triangle",
+        startFreq: 140,
+        endFreq: 52,
+        duration: 0.16,
+        volume: 0.24,
+        delay: 0.02,
+      });
+      this.noiseBurst({ duration: 0.12, volume: 0.2, filterFreq: 2900 });
+      return;
+    }
+
+    if (weaponId === "supernova") {
+      if (!this.canPlay("shoot:supernova", 110)) return;
+      this.tone({
+        type: "triangle",
+        startFreq: 190,
+        endFreq: 40,
+        duration: 0.22,
+        volume: 0.34,
+      });
+      this.tone({
+        type: "sine",
+        startFreq: 660,
+        endFreq: 220,
+        duration: 0.16,
+        volume: 0.16,
+        delay: 0.02,
+      });
+      this.noiseBurst({ duration: 0.14, volume: 0.14, filterFreq: 750 });
+      return;
+    }
+
+    if (weaponId === "annihilator") {
+      if (!this.canPlay("shoot:annihilator", 90)) return;
+      this.tone({
+        type: "sawtooth",
+        startFreq: 1480,
+        endFreq: 260,
+        duration: 0.14,
+        volume: 0.19,
+      });
+      this.tone({
+        type: "square",
+        startFreq: 420,
+        endFreq: 130,
+        duration: 0.13,
+        volume: 0.14,
+        delay: 0.015,
+      });
+      this.noiseBurst({ duration: 0.09, volume: 0.16, filterFreq: 3400 });
+      return;
+    }
+
+    if (weaponId === "corrosion_storm") {
+      if (!this.canPlay("shoot:corrosion_storm", 110)) return;
+      this.tone({
+        type: "sine",
+        startFreq: 190,
+        endFreq: 470,
+        duration: 0.13,
+        volume: 0.18,
+      });
+      this.noiseBurst({ duration: 0.15, volume: 0.16, filterFreq: 1100, delay: 0.02 });
+    }
+  }
+
+  playEvolution() {
+    if (!this.canPlay("evolution", 350)) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((n, idx) => {
+      this.tone({
+        type: idx % 2 === 0 ? "triangle" : "sine",
+        startFreq: n,
+        endFreq: n * 1.04,
+        duration: idx === notes.length - 1 ? 0.28 : 0.13,
+        volume: idx === notes.length - 1 ? 0.28 : 0.22,
+        delay: idx * 0.06,
+      });
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 261.63,
+      endFreq: 523.25,
+      duration: 0.34,
+      volume: 0.18,
+      delay: 0.04,
+    });
   }
 
   playEnemyShoot() {

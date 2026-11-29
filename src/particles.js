@@ -29,7 +29,7 @@ export class ParticleManager {
     });
   }
 
-  // KERROS 1A: Kirkas, asekohtainen osumapurkaus viholliseen
+  // KERROS 1A: Kirkas, asekohtainen osumapurkaus viholliseen (perusaseet + evoluutiot)
   spawnWeaponImpact(x, y, impactStyle = "pulse", powerScale = 1, colorOverride = null) {
     const scale = Math.max(0.8, Math.min(2.2, powerScale));
 
@@ -66,6 +66,39 @@ export class ParticleManager {
       return;
     }
 
+    if (impactStyle === "overload") {
+      const count = Math.round(3 + scale * 1.5);
+      this.addParticle({
+        x,
+        y,
+        life: 0.13,
+        prio: 7,
+        stages: [
+          { ch: "‡", color: PALETTE.hitFlash },
+          { ch: "✦", color: PALETTE.gold },
+        ],
+      });
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 5 + Math.random() * (6.5 * scale);
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 8.5,
+          life: 0.16 + Math.random() * 0.1,
+          prio: 7,
+          stages: [
+            { ch: i % 2 === 0 ? "✦" : "·", color: PALETTE.hitFlash },
+            { ch: "·", color: PALETTE.goldBright },
+            { ch: "·", color: PALETTE.gold },
+          ],
+        });
+      }
+      return;
+    }
+
     if (impactStyle === "orbit") {
       const mainColor = colorOverride || PALETTE.weaponElectric;
       const slashChars = ["/", "\\", "*"];
@@ -85,6 +118,30 @@ export class ParticleManager {
           stages: [
             { ch, color: PALETTE.hitFlash },
             { ch: "·", color: mainColor },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (impactStyle === "plasma_ring") {
+      const slashChars = ["⊗", "/", "\\", "✦"];
+      const count = Math.round(3 + scale);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 5.5 + Math.random() * 6.5;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 9.0,
+          life: 0.15 + Math.random() * 0.09,
+          prio: 7,
+          stages: [
+            { ch: slashChars[i % slashChars.length], color: PALETTE.hitFlash },
+            { ch: "·", color: PALETTE.gold },
+            { ch: "·", color: PALETTE.weaponPlasma },
           ],
         });
       }
@@ -117,6 +174,41 @@ export class ParticleManager {
       return;
     }
 
+    if (impactStyle === "thunderstorm") {
+      const arcChars = ["╫", "×", "~", "/"];
+      const count = Math.round(4 + scale * 1.5);
+      this.addParticle({
+        x,
+        y,
+        life: 0.16,
+        prio: 7,
+        stages: [
+          { ch: "╫", color: PALETTE.hitFlash },
+          { ch: "✦", color: PALETTE.goldBright },
+          { ch: "·", color: PALETTE.gold },
+        ],
+      });
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+        const spd = 5.5 + Math.random() * (7.0 * scale);
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 7.5,
+          life: 0.18 + Math.random() * 0.1,
+          prio: 7,
+          stages: [
+            { ch: arcChars[i % arcChars.length], color: PALETTE.hitFlash },
+            { ch: "~", color: PALETTE.goldBright },
+            { ch: "·", color: PALETTE.weaponSpark },
+          ],
+        });
+      }
+      return;
+    }
+
     if (impactStyle === "shockwave") {
       const mainColor = colorOverride || PALETTE.weaponPlasma;
       const count = Math.round(2 + scale);
@@ -135,6 +227,29 @@ export class ParticleManager {
             { ch: "▒", color: PALETTE.hitFlash },
             { ch: "░", color: mainColor },
             { ch: "·", color: PALETTE.weaponIce },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (impactStyle === "supernova") {
+      const count = Math.round(3 + scale * 1.3);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 4.5 + Math.random() * 6.0;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 6.5,
+          life: 0.2 + Math.random() * 0.09,
+          prio: 7,
+          stages: [
+            { ch: i === 0 ? "✦" : "▓", color: PALETTE.hitFlash },
+            { ch: "▒", color: PALETTE.gold },
+            { ch: "·", color: PALETTE.weaponPlasma },
           ],
         });
       }
@@ -174,6 +289,39 @@ export class ParticleManager {
       return;
     }
 
+    if (impactStyle === "annihilator") {
+      const count = Math.round(4 + scale * 1.3);
+      this.addParticle({
+        x,
+        y,
+        life: 0.15,
+        prio: 7,
+        stages: [
+          { ch: "╬", color: PALETTE.hitFlash },
+          { ch: "✦", color: PALETTE.goldBright },
+        ],
+      });
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 6.5 + Math.random() * (6.5 * scale);
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 8.5,
+          life: 0.16 + Math.random() * 0.1,
+          prio: 7,
+          stages: [
+            { ch: i % 2 === 0 ? "═" : "✦", color: PALETTE.hitFlash },
+            { ch: "·", color: PALETTE.gold },
+            { ch: "·", color: PALETTE.weaponPlasma },
+          ],
+        });
+      }
+      return;
+    }
+
     if (impactStyle === "acid") {
       const mainColor = colorOverride || PALETTE.weaponAcid;
       const count = Math.round(2 + scale * 0.9);
@@ -196,12 +344,56 @@ export class ParticleManager {
           ],
         });
       }
+      return;
     }
+
+    if (impactStyle === "corrosion_storm") {
+      const count = Math.round(3 + scale);
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 3.0 + Math.random() * 4.5;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 7.0,
+          life: 0.22 + Math.random() * 0.1,
+          prio: 7,
+          settlePrio: 2,
+          stages: [
+            { ch: i === 0 ? "§" : "°", color: PALETTE.goldBright },
+            { ch: "°", color: PALETTE.weaponAcid },
+            { ch: "·", color: PALETTE.goldDim },
+          ],
+        });
+      }
+    }
+  }
+
+  // Supernovan pyyhkimän vihollisammuksen haihtumiskipinä
+  spawnProjectileClear(x, y) {
+    this.addParticle({
+      x,
+      y,
+      life: 0.16,
+      prio: 7,
+      stages: [
+        { ch: "×", color: PALETTE.hitFlash },
+        { ch: "✦", color: PALETTE.goldBright },
+        { ch: "·", color: PALETTE.gold },
+      ],
+    });
   }
 
   // KERROS 1B: Hillitty maahuti / maksimikantaman haihtuminen (matala kontrasti, prio 1)
   spawnWeaponMiss(x, y, impactStyle = "pulse") {
-    const ch = impactStyle === "shockwave" ? "," : impactStyle === "acid" ? ":" : "·";
+    const ch =
+      impactStyle === "shockwave" || impactStyle === "supernova"
+        ? ","
+        : impactStyle === "acid" || impactStyle === "corrosion_storm"
+          ? ":"
+          : "·";
     this.addParticle({
       x,
       y,
@@ -212,7 +404,12 @@ export class ParticleManager {
         { ch: "·", color: PALETTE.terrain },
       ],
     });
-    if (impactStyle === "pulse" || impactStyle === "lance") {
+    if (
+      impactStyle === "pulse" ||
+      impactStyle === "overload" ||
+      impactStyle === "lance" ||
+      impactStyle === "annihilator"
+    ) {
       const angle = Math.random() * Math.PI * 2;
       this.addParticle({
         x,
@@ -413,7 +610,7 @@ export class ParticleManager {
     }
   }
 
-  // Visuaalipalaute parannukselle, tasonnousulle ja kultaiselle pomoarkulle
+  // Visuaalipalaute parannukselle, tasonnousulle, pomoarkulle ja evoluutiolle
   spawnPickupEffect(x, y, kind = "heal") {
     if (kind === "heal") {
       for (let i = 0; i < 4; i++) {
@@ -473,6 +670,30 @@ export class ParticleManager {
           stages: [
             { ch: "✦", color: PALETTE.hitFlash },
             { ch: "▣", color: PALETTE.goldBright },
+            { ch: "·", color: PALETTE.gold },
+          ],
+        });
+      }
+      return;
+    }
+
+    if (kind === "evolution") {
+      const count = 18;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2;
+        const outer = i % 2 === 0;
+        const spd = outer ? 13.0 : 7.5;
+        this.addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          drag: 3.6,
+          life: 0.62,
+          prio: 7,
+          stages: [
+            { ch: outer ? "★" : "✦", color: PALETTE.hitFlash },
+            { ch: "✦", color: PALETTE.goldBright },
             { ch: "·", color: PALETTE.gold },
           ],
         });
