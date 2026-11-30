@@ -1,4 +1,4 @@
-import { STORAGE_CONFIG, SETTINGS_CONFIG, AUDIO_CONFIG } from "./config.js";
+import { STORAGE_CONFIG, SETTINGS_CONFIG, AUDIO_CONFIG, META_CONFIG } from "./config.js";
 
 function clampNumber(value, min, max, fallback) {
   const num = Number(value);
@@ -21,6 +21,21 @@ function snapToOptions(options, prop, value, fallback) {
     }
   }
   return best;
+}
+
+function sanitizeMetaUpgrades(rawUpgrades) {
+  const clean = {};
+  if (!rawUpgrades || typeof rawUpgrades !== "object") return clean;
+
+  const catalog = META_CONFIG.upgrades || {};
+  for (const [id, cfg] of Object.entries(catalog)) {
+    const rawLv = rawUpgrades[id];
+    const lv = Math.floor(clampNumber(rawLv, 0, cfg.maxLevel || 5, 0));
+    if (lv > 0) {
+      clean[id] = lv;
+    }
+  }
+  return clean;
 }
 
 export class StorageManager {
@@ -48,11 +63,11 @@ export class StorageManager {
         bossesDefeated: 0,
         totalTimePlayed: 0,
       },
-      // Valmiit laajennuspohjat Vaiheelle 6 (metaprogressio) ja Vaiheelle 7 (saavutuskokoelma)
       meta: {
         currency: 0,
         upgrades: {},
       },
+      // Valmis laajennuspohja Vaiheelle 7 (saavutuskokoelma)
       compendium: {
         unlocked: {},
         counters: {},
@@ -102,13 +117,8 @@ export class StorageManager {
         totalTimePlayed: clampNumber(rawStats.totalTimePlayed, 0, 1e10, 0),
       },
       meta: {
-        ...def.meta,
-        ...rawMeta,
         currency: Math.floor(clampNumber(rawMeta.currency, 0, 1e12, 0)),
-        upgrades:
-          rawMeta.upgrades && typeof rawMeta.upgrades === "object"
-            ? { ...rawMeta.upgrades }
-            : {},
+        upgrades: sanitizeMetaUpgrades(rawMeta.upgrades),
       },
       compendium: {
         ...def.compendium,
@@ -170,6 +180,54 @@ export class StorageManager {
     return { ...this.data.stats };
   }
 
+  getMeta() {
+    return {
+      currency: this.data.meta.currency,
+      upgrades: { ...this.data.meta.upgrades },
+    };
+  }
+
+  addCurrency(amount) {
+    const gain = Math.max(0, Math.floor(Number(amount) || 0));
+    if (gain <= 0) return this.data.meta.currency;
+    this.data.meta.currency = Math.floor(
+      clampNumber(this.data.meta.currency + gain, 0, 1e12, this.data.meta.currency)
+    );
+    this.save();
+    return this.data.meta.currency;
+  }
+
+  spendCurrency(amount) {
+    const cost = Math.max(0, Math.floor(Number(amount) || 0));
+    if (cost <= 0) {
+      return { ok: true, currency: this.data.meta.currency };
+    }
+    if (this.data.meta.currency < cost) {
+      return { ok: false, currency: this.data.meta.currency };
+    }
+    this.data.meta.currency -= cost;
+    this.save();
+    return { ok: true, currency: this.data.meta.currency };
+  }
+
+  setMetaState({ currency, upgrades } = {}) {
+    const nextCurrency =
+      currency !== undefined
+        ? Math.floor(clampNumber(currency, 0, 1e12, this.data.meta.currency))
+        : this.data.meta.currency;
+    const nextUpgrades =
+      upgrades !== undefined
+        ? sanitizeMetaUpgrades(upgrades)
+        : this.data.meta.upgrades;
+
+    this.data.meta = {
+      currency: nextCurrency,
+      upgrades: nextUpgrades,
+    };
+    this.save();
+    return this.getMeta();
+  }
+
   recordRunStart() {
     this.data.stats.totalRuns += 1;
     this.save();
@@ -213,7 +271,7 @@ export class StorageManager {
     };
   }
 
-  // Nollaa tilastot ja tulevan peliedistyksen, mutta säilyttää käyttäjän asetukset
+  // Nollaa tilastot, metaprogressiot ja saavutukset, mutta säilyttää käyttäjän asetukset
   resetProgress() {
     const def = this.getDefaultData();
     this.data.stats = def.stats;

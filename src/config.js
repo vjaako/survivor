@@ -46,7 +46,7 @@ export const PALETTE = {
   xpMedium: "#60a5fa",
   xpLarge: "#818cf8",
 
-  // Aarre, Pomoarkku, ase-evoluutiot & voitto (kulta)
+  // Aarre, Pomoarkku, pysyvä valuutta (¢), ase-evoluutiot & voitto (kulta)
   gold: "#facc15",
   goldBright: "#fef08a",
   goldDim: "#a16207",
@@ -114,7 +114,7 @@ export const PLAYER_CONFIG = {
   friction: 75.0,            // jarrutus
   maxHp: 5,                  // aloitus-HP
   invulnDuration: 0.75,      // kuolemattomuusaika osuman jälkeen (s)
-  reviveHp: 3,               // kuinka monta HP:ta Revive-nappi antaa
+  reviveHp: 3,               // vähimmäis-HP, jonka Revive palauttaa
   reviveInvulnDuration: 2.0, // suoja-aika henkiinheräämisen jälkeen (s)
   revivePushRadius: 7.5,     // säde, jonka sisältä viholliset ja ammukset työnnetään pois
   revivePushDistance: 6.5,   // kuinka kauas lähimmät viholliset työnnetään
@@ -1628,6 +1628,133 @@ export const XP_CONFIG = {
   baseXp: 5,
   xpPerLevel: 4,
   xpScale: 1.18,
+};
+
+// Roguelite-metaprogressio: pysyvä kultainen valuutta (Krediitit ¢),
+// 8 datavetoista pysyvää metapäivitystä ja Game Overin valuutta-Revive (src/meta.js).
+export const META_CONFIG = {
+  currencyName: "Krediitit",
+  currencyShort: "KRED.",
+  currencySymbol: "¢",
+  currencyColor: PALETTE.gold,
+  rewards: {
+    perMinute: 18,      // 0.3 ¢ / sekunti (5 min = 90 ¢)
+    perKill: 0.4,       // 100 tappoa = 40 ¢
+    perBoss: 45,        // jokainen kaadettu 3x3-pomo
+    victoryBonus: 90,   // kertabonus 11-vaiheisen aikajanan läpäisystä
+  },
+  revive: {
+    baseCost: 40,       // 1. Revive = 40 ¢
+    costStep: 40,       // 2. Revive = 80 ¢, 3. Revive = 120 ¢
+    maxPerRun: 3,       // enintään 3 Revivea yhdellä kierroksella
+    minHpPercent: 0.5,  // palauttaa vähintään 50% Max HP:sta (tai PLAYER_CONFIG.reviveHp)
+  },
+  upgrades: {
+    vitality: {
+      id: "vitality",
+      name: "Runkopanssari",
+      icon: "+",
+      color: PALETTE.healBright,
+      effect: "maxHpBonus",
+      format: "flat",
+      unit: "HP",
+      maxLevel: 5,
+      stepValue: 1,
+      costs: [35, 75, 130, 210, 320],
+      desc: "Pysyvä +1 Max HP kierroksen alussa (max +5 HP).",
+    },
+    might: {
+      id: "might",
+      name: "Aseydin",
+      icon: "★",
+      color: PALETTE.weaponSpark,
+      effect: "damageBonus",
+      format: "percent",
+      unit: "DMG",
+      maxLevel: 5,
+      stepValue: 0.08,
+      costs: [40, 85, 150, 240, 360],
+      desc: "Pysyvä +8% lisävahinko kaikkiin aseisiin (max +40%).",
+    },
+    haste: {
+      id: "haste",
+      name: "Sykeajuri",
+      icon: "↻",
+      color: PALETTE.weaponIce,
+      effect: "fireRateBonus",
+      format: "percent",
+      unit: "TULI",
+      maxLevel: 5,
+      stepValue: 0.06,
+      costs: [45, 95, 165, 260, 390],
+      desc: "Pysyvä +6% tulinopeus ja kiertonopeus (max +30%).",
+    },
+    speed: {
+      id: "speed",
+      name: "Liikemoottori",
+      icon: "»",
+      color: PALETTE.weaponIce,
+      effect: "speedBonus",
+      format: "percent",
+      unit: "NOP.",
+      maxLevel: 5,
+      stepValue: 0.05,
+      costs: [35, 75, 130, 210, 320],
+      desc: "Pysyvä +5% liikkumisnopeus väistelyyn (max +25%).",
+    },
+    magnet: {
+      id: "magnet",
+      name: "Keräyskenttä",
+      icon: "◉",
+      color: PALETTE.xpMedium,
+      effect: "pickupBonus",
+      format: "percent",
+      unit: "IMU",
+      maxLevel: 5,
+      stepValue: 0.15,
+      costs: [30, 65, 115, 185, 280],
+      desc: "Pysyvä +15% XP-kristallien magneettisäde (max +75%).",
+    },
+    area: {
+      id: "area",
+      name: "Kenttävahvistin",
+      icon: "⊕",
+      color: PALETTE.weaponPlasma,
+      effect: "areaBonus",
+      format: "percent",
+      unit: "ALUE",
+      maxLevel: 5,
+      stepValue: 0.06,
+      costs: [45, 95, 165, 260, 390],
+      desc: "Pysyvä +6% osuma-alue, säde tai ketjuhyppy (max +30%).",
+    },
+    wisdom: {
+      id: "wisdom",
+      name: "Data-analytiikka",
+      icon: "♦",
+      color: PALETTE.xpLarge,
+      effect: "xpBonus",
+      format: "percent",
+      unit: "XP",
+      maxLevel: 5,
+      stepValue: 0.1,
+      costs: [40, 85, 150, 240, 360],
+      desc: "Pysyvä +10% kerätty XP kaikista kristalleista (max +50%).",
+    },
+    greed: {
+      id: "greed",
+      name: "Krediittilouhija",
+      icon: "¢",
+      color: PALETTE.gold,
+      effect: "currencyBonus",
+      format: "percent",
+      unit: "¢",
+      maxLevel: 5,
+      stepValue: 0.15,
+      costs: [35, 80, 145, 235, 350],
+      desc: "Pysyvä +15% krediittiansainta kierroksilta (max +75%).",
+    },
+  },
 };
 
 export const PARTICLE_CONFIG = {

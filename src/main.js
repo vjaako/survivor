@@ -9,9 +9,11 @@ import {
   WEAPONS,
   EVOLUTIONS,
   FIELD_ITEMS,
+  META_CONFIG,
   PALETTE,
 } from "./config.js";
 import { StorageManager } from "./storage.js";
+import { MetaManager } from "./meta.js";
 import { GridBuffer } from "./grid.js";
 import { Player } from "./player.js";
 import { EnemyManager } from "./enemies.js";
@@ -47,6 +49,8 @@ const bossBarLabelEl = document.getElementById("boss-bar-label");
 
 // Aloitusvalikko
 const startMenuEl = document.getElementById("start-menu");
+const menuCreditsEl = document.getElementById("menu-credits");
+const menuMetaLevelsEl = document.getElementById("menu-meta-levels");
 const menuBestTimeEl = document.getElementById("menu-best-time");
 const menuHighestLevelEl = document.getElementById("menu-highest-level");
 const menuBestKillsEl = document.getElementById("menu-best-kills");
@@ -54,7 +58,21 @@ const menuTotalKillsEl = document.getElementById("menu-total-kills");
 const menuTotalRunsEl = document.getElementById("menu-total-runs");
 const menuBossesEl = document.getElementById("menu-bosses");
 const startBtn = document.getElementById("start-btn");
+const menuMetaBtn = document.getElementById("menu-meta-btn");
 const menuSettingsBtn = document.getElementById("menu-settings-btn");
+
+// TUI-Metakauppa
+const metaModalEl = document.getElementById("meta-modal");
+const metaBalanceTagEl = document.getElementById("meta-balance-tag");
+const metaSummaryLineEl = document.getElementById("meta-summary-line");
+const metaListEl = document.getElementById("meta-list");
+const metaFeedbackEl = document.getElementById("meta-feedback");
+const metaRefundAskBtn = document.getElementById("meta-refund-ask-btn");
+const metaRefundConfirmEl = document.getElementById("meta-refund-confirm");
+const metaRefundWarnEl = document.getElementById("meta-refund-warn");
+const metaRefundYesBtn = document.getElementById("meta-refund-yes-btn");
+const metaRefundNoBtn = document.getElementById("meta-refund-no-btn");
+const metaBackBtn = document.getElementById("meta-back-btn");
 
 // Pause-valikko
 const pauseMenuEl = document.getElementById("pause-menu");
@@ -92,6 +110,7 @@ const luCardsEl = document.getElementById("lu-cards");
 const victoryModalEl = document.getElementById("victory-modal");
 const vicSubtitleEl = document.getElementById("vic-subtitle");
 const vicRecordTagEl = document.getElementById("vic-record-tag");
+const vicCreditsTagEl = document.getElementById("vic-credits-tag");
 const vicTimeEl = document.getElementById("vic-time");
 const vicLevelEl = document.getElementById("vic-level");
 const vicKillsEl = document.getElementById("vic-kills");
@@ -103,14 +122,17 @@ const vicMenuBtn = document.getElementById("vic-menu-btn");
 // Game Over
 const gameOverEl = document.getElementById("game-over");
 const goRecordTagEl = document.getElementById("go-record-tag");
+const goCreditsTagEl = document.getElementById("go-credits-tag");
 const goTimeEl = document.getElementById("go-time");
 const goKillsEl = document.getElementById("go-kills");
 const goLevelEl = document.getElementById("go-level");
+const goFeedbackEl = document.getElementById("go-feedback");
 const reviveBtn = document.getElementById("revive-btn");
 const restartBtn = document.getElementById("restart-btn");
 const goMenuBtn = document.getElementById("go-menu-btn");
 
 const storage = new StorageManager();
+const meta = new MetaManager(storage);
 const initialSettings = storage.getSettings();
 
 const grid = new GridBuffer(canvas, initialSettings.zoomCols, GRID_CONFIG.aspectRatio);
@@ -130,7 +152,7 @@ let pointerCurrent = null;
 let activeJoystickRadiusPx = INPUT_CONFIG.joystickRadiusPx;
 let activeJoystickDeadzonePx = INPUT_CONFIG.joystickDeadzonePx;
 
-// Pelitila: "menu" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
+// Pelitila: "menu" | "meta" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
 let gameState = "menu";
 let settingsReturnState = "menu";
 let upgradeModalMode = "levelup"; // "levelup" | "chest"
@@ -148,13 +170,19 @@ let overdriveSparkAccum = 0;
 let fieldNotice = null; // { text, color, timer, maxTimer, itemId }
 let stageNotice = null; // { text, color, timer, maxTimer }
 
-// Aloitusvalikon taustaruudukon rauhallinen kameran liuku
+// Aloitusvalikon ja metakaupan taustaruudukon rauhallinen kameran liuku
 let menuCamX = 0;
 let menuCamY = 0;
 
 // Kierroksen delta-tallennuksen seuranta (estää tuplalaskennan Revivessä ja Voitto -> Loputon tilassa)
 let runActive = false;
 let runBossesDefeated = 0;
+let runVictoryEarned = false;
+let runAwardedCredits = 0;
+let runReportedCredits = 0;
+let runLastResumeReason = null; // null | "revive" | "endless"
+let lastModalCreditsGain = 0;
+let runRevivesUsed = 0;
 let runSavedTime = 0;
 let runSavedKills = 0;
 let runSavedBosses = 0;
@@ -171,6 +199,17 @@ function normalizeAngleDiff(a, b) {
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   return diff;
+}
+
+function formatGameOverCreditsBanner(earned, currency) {
+  const sym = META_CONFIG.currencySymbol || "¢";
+  if (runLastResumeReason === "revive") {
+    return `${sym} +${earned} KREDIITTIÄ REVIVEN JÄLKEEN • SALDO: ${currency} ${sym}`;
+  }
+  if (runLastResumeReason === "endless") {
+    return `${sym} +${earned} KREDIITTIÄ LOPUTTOMASSA • SALDO: ${currency} ${sym}`;
+  }
+  return `${sym} +${earned} KREDIITTIÄ ANSAITTU • SALDO: ${currency} ${sym}`;
 }
 
 function resolveJoystickOption(radiusPx) {
@@ -199,6 +238,11 @@ function applySettings(settings) {
   updateSettingsUi();
 }
 
+function applyMetaToCurrentRun() {
+  upgrades.setMetaModifiers(meta.getModifiers());
+  upgrades.syncPlayerAndWeapons(player, weapons);
+}
+
 function updateMuteUi() {
   const muted = audio.isMuted();
   hudMuteBtn.textContent = muted ? "[×]" : "[♪]";
@@ -212,6 +256,15 @@ function updateThumbPauseUi() {
 
 function updateMenuStatsUi() {
   const stats = storage.getStats();
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const currency = meta.getCurrency();
+  const levels = meta.getTotalUpgradeLevels();
+  const maxLevels = meta.getMaxTotalLevels();
+
+  menuCreditsEl.textContent = `${sym} ${META_CONFIG.currencyShort || "KRED."} ${currency}`;
+  menuMetaLevelsEl.textContent = `META ${levels}/${maxLevels}`;
+  menuMetaBtn.textContent = `▸ [U] METAKAUPPA (${sym} ${currency})`;
+
   menuBestTimeEl.textContent = formatTime(stats.bestTime);
   menuHighestLevelEl.textContent = `LV ${stats.highestLevel}`;
   menuBestKillsEl.textContent = String(stats.bestKills);
@@ -283,6 +336,123 @@ function hideResetConfirmation() {
   setResetAskBtn.style.display = "";
 }
 
+function hideMetaRefundConfirmation() {
+  metaRefundConfirmEl.classList.remove("visible");
+  metaRefundAskBtn.style.display = "";
+}
+
+function setMetaFeedback(message, isError = false) {
+  metaFeedbackEl.textContent = message || "";
+  metaFeedbackEl.classList.toggle("error", Boolean(isError));
+}
+
+function renderMetaShop() {
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const currency = meta.getCurrency();
+  const invested = meta.getTotalInvested();
+  const levels = meta.getTotalUpgradeLevels();
+  const maxLevels = meta.getMaxTotalLevels();
+  const items = meta.getShopItems();
+
+  metaBalanceTagEl.textContent = `${sym} ${currency}`;
+  metaSummaryLineEl.textContent = `▸ Sijoitettu: ${sym} ${invested} • Tasot: ${levels}/${maxLevels} • Palautus 100% ilmainen`;
+
+  metaListEl.innerHTML = "";
+  for (const item of items) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const stateCls = item.isMax ? "maxed" : item.canAfford ? "affordable" : "locked";
+    btn.className = `meta-card ${stateCls}`;
+    btn.style.setProperty("--accent", item.color);
+
+    const pips = "█".repeat(item.level) + "░".repeat(item.maxLevel - item.level);
+    const costLabel = item.isMax ? "MAX" : `${item.cost} ${sym}`;
+    const effectLabel = item.isMax
+      ? `MAX: ${item.currentText}`
+      : `${item.currentText} → ${item.nextText}`;
+
+    btn.innerHTML = `
+      <span class="meta-icon" aria-hidden="true">${item.icon}</span>
+      <span class="meta-body">
+        <span class="meta-top">
+          <span class="meta-name">${item.name}</span>
+          <span class="meta-cost">${costLabel}</span>
+        </span>
+        <span class="meta-mid">
+          <span class="meta-pips">${pips} ${item.level}/${item.maxLevel}</span>
+          <span class="meta-effect">${effectLabel}</span>
+        </span>
+        <span class="meta-desc">${item.desc}</span>
+      </span>
+    `;
+
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      hideMetaRefundConfirmation();
+      const res = meta.buyUpgrade(item.id);
+      if (res.ok) {
+        audio.playMetaBuy();
+        setMetaFeedback(`✓ ${res.name} → Lv ${res.level} (-${res.cost} ${sym})`, false);
+        updateMenuStatsUi();
+        renderMetaShop();
+      } else if (res.reason === "maxed") {
+        audio.playUiError();
+        setMetaFeedback(`▲ ${item.name} on jo maksimitasolla (${item.maxLevel}/${item.maxLevel}).`, true);
+      } else {
+        const missing = Math.max(1, (res.cost || 0) - (res.currency || 0));
+        audio.playUiError();
+        setMetaFeedback(`▲ Krediitit eivät riitä (${item.name}: tarvitaan ${missing} ${sym} lisää).`, true);
+      }
+    });
+
+    metaListEl.appendChild(btn);
+  }
+
+  metaRefundAskBtn.textContent = `▸ [X] PALAUTA KAIKKI (100% ILMAINEN • +${invested} ${sym})`;
+  metaRefundAskBtn.classList.toggle("disabled", invested <= 0 && levels <= 0);
+}
+
+function openMetaModal() {
+  clearInputs();
+  hideAllModals();
+  hideMetaRefundConfirmation();
+  setMetaFeedback("");
+  renderMetaShop();
+  metaModalEl.classList.add("visible");
+  gameState = "meta";
+  updateThumbPauseUi();
+}
+
+function closeMetaModal() {
+  if (gameState !== "meta") return;
+  metaModalEl.classList.remove("visible");
+  hideMetaRefundConfirmation();
+  setMetaFeedback("");
+  updateMenuStatsUi();
+  startMenuEl.classList.add("visible");
+  gameState = "menu";
+  updateThumbPauseUi();
+  audio.playUiClick();
+}
+
+function askMetaRefund() {
+  const invested = meta.getTotalInvested();
+  const levels = meta.getTotalUpgradeLevels();
+  const sym = META_CONFIG.currencySymbol || "¢";
+
+  if (invested <= 0 && levels <= 0) {
+    audio.playUiError();
+    setMetaFeedback("▲ Ei palautettavia metapäivityksiä.", true);
+    return;
+  }
+
+  setMetaFeedback("");
+  metaRefundWarnEl.textContent = `▲ Palautetaanko kaikki ${levels} metapäivitystä ja hyvitetään +${invested} ${sym} (100% ilmainen)?`;
+  metaRefundAskBtn.style.display = "none";
+  metaRefundConfirmEl.classList.add("visible");
+  audio.playUiClick();
+}
+
 function syncTempBuffs() {
   if (overdriveTimer > 0) {
     player.setTempSpeedMultiplier(FIELD_ITEMS.overdrive.speedMult);
@@ -332,6 +502,7 @@ function handleEnemyDeath(dead) {
     wasBoss = true;
     const outcome = waves.onBossDefeated(dead);
     if (outcome?.victory) {
+      runVictoryEarned = true;
       victory = true;
       bossName = outcome.bossName || dead.name || "POMO";
     }
@@ -580,6 +751,27 @@ function updateHud() {
   updateThumbPauseUi();
 }
 
+function updateGameOverReviveUi() {
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const info = meta.getReviveInfo(runRevivesUsed, player.maxHp);
+
+  if (info.remaining <= 0) {
+    reviveBtn.textContent = `▸ [V] REVIVE KÄYTETTY (0/${info.maxPerRun} JÄLJELLÄ)`;
+    reviveBtn.classList.add("disabled");
+    return;
+  }
+
+  if (!info.canAfford) {
+    const missing = Math.max(1, info.cost - info.currency);
+    reviveBtn.textContent = `▸ [V] REVIVE (+${info.hpRestore} HP • ${info.cost} ${sym} — PUUTTUU ${missing} ${sym})`;
+    reviveBtn.classList.add("disabled");
+    return;
+  }
+
+  reviveBtn.textContent = `▸ [V] REVIVE (+${info.hpRestore} HP • ${info.cost} ${sym} • ${info.remaining}/${info.maxPerRun})`;
+  reviveBtn.classList.remove("disabled");
+}
+
 function clearInputs() {
   keys.clear();
   pointerActive = false;
@@ -589,6 +781,7 @@ function clearInputs() {
 
 function hideAllModals() {
   startMenuEl.classList.remove("visible");
+  metaModalEl.classList.remove("visible");
   pauseMenuEl.classList.remove("visible");
   settingsModalEl.classList.remove("visible");
   levelUpEl.classList.remove("visible");
@@ -599,7 +792,13 @@ function hideAllModals() {
 
 function commitRunProgress() {
   if (!runActive) {
-    return { isNewBestTime: false, stats: storage.getStats() };
+    return {
+      isNewBestTime: false,
+      stats: storage.getStats(),
+      creditsDelta: 0,
+      runCreditsTotal: runAwardedCredits,
+      currency: meta.getCurrency(),
+    };
   }
 
   const deltaTime = Math.max(0, elapsedTime - runSavedTime);
@@ -619,8 +818,25 @@ function commitRunProgress() {
     runKills: weapons.kills,
   });
 
+  const creditCalc = meta.calculateRunCredits({
+    runTime: elapsedTime,
+    runKills: weapons.kills,
+    runBosses: runBossesDefeated,
+    victory: runVictoryEarned,
+  });
+  const creditsDelta = Math.max(0, creditCalc.total - runAwardedCredits);
+  if (creditsDelta > 0) {
+    storage.addCurrency(creditsDelta);
+    runAwardedCredits += creditsDelta;
+  }
+
   updateMenuStatsUi();
-  return result;
+  return {
+    ...result,
+    creditsDelta,
+    runCreditsTotal: runAwardedCredits,
+    currency: meta.getCurrency(),
+  };
 }
 
 function resetWorldState() {
@@ -634,6 +850,12 @@ function resetWorldState() {
   fieldNotice = null;
   stageNotice = null;
   runBossesDefeated = 0;
+  runVictoryEarned = false;
+  runAwardedCredits = 0;
+  runReportedCredits = 0;
+  runLastResumeReason = null;
+  lastModalCreditsGain = 0;
+  runRevivesUsed = 0;
   runSavedTime = 0;
   runSavedKills = 0;
   runSavedBosses = 0;
@@ -645,7 +867,7 @@ function resetWorldState() {
   particles.reset();
   pickups.reset();
   upgrades.reset();
-  upgrades.syncPlayerAndWeapons(player, weapons);
+  applyMetaToCurrentRun();
   syncTempBuffs();
 }
 
@@ -882,16 +1104,22 @@ function selectUpgrade(index) {
 function triggerVictoryModal(bossName = "YDINKOLOSSI") {
   if (gameState === "victory") return;
   gameState = "victory";
+  runVictoryEarned = true;
   clearInputs();
   hideAllModals();
   updateThumbPauseUi();
 
-  const { isNewBestTime } = commitRunProgress();
+  const { isNewBestTime, runCreditsTotal, currency } = commitRunProgress();
+  const newlyEarned = Math.max(0, runCreditsTotal - runReportedCredits);
+  runReportedCredits = runCreditsTotal;
+  lastModalCreditsGain = newlyEarned;
+  const sym = META_CONFIG.currencySymbol || "¢";
   audio.playVictory();
   particles.spawnPickupEffect(player.x, player.y, "evolution");
 
   vicSubtitleEl.textContent = `▸ ${bossName} kaadettu ja aikajana läpäisty! Voit jatkaa Loputtomassa tilassa.`;
   vicRecordTagEl.classList.toggle("visible", isNewBestTime);
+  vicCreditsTagEl.textContent = `${sym} +${newlyEarned} KREDIITTIÄ (SIS. VOITTOBONUS) • SALDO: ${currency} ${sym}`;
   vicTimeEl.textContent = formatTime(elapsedTime);
   vicLevelEl.textContent = `LV ${upgrades.level}`;
   vicKillsEl.textContent = String(weapons.kills);
@@ -907,6 +1135,7 @@ function continueEndlessMode() {
   clearInputs();
   victoryModalEl.classList.remove("visible");
 
+  runLastResumeReason = "endless";
   waves.enterEndlessMode(audio);
   consumeWaveEvents(waves.drainEvents());
 
@@ -922,17 +1151,22 @@ function triggerGameOver() {
   clearInputs();
   updateThumbPauseUi();
 
-  const { isNewBestTime } = commitRunProgress();
+  const { isNewBestTime, runCreditsTotal, currency } = commitRunProgress();
+  const newlyEarned = Math.max(0, runCreditsTotal - runReportedCredits);
+  runReportedCredits = runCreditsTotal;
+  lastModalCreditsGain = newlyEarned;
   audio.playGameOver();
 
   levelUpEl.classList.remove("visible");
   luWindowEl.classList.remove("gold");
   victoryModalEl.classList.remove("visible");
   goRecordTagEl.classList.toggle("visible", isNewBestTime);
+  goCreditsTagEl.textContent = formatGameOverCreditsBanner(newlyEarned, currency);
   goTimeEl.textContent = formatTime(elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
-  reviveBtn.textContent = `▸ [V] REVIVE (+${PLAYER_CONFIG.reviveHp} HP • TESTI)`;
+  goFeedbackEl.textContent = "";
+  updateGameOverReviveUi();
   gameOverEl.classList.add("visible");
   updateHud();
 }
@@ -941,7 +1175,35 @@ function revivePlayer() {
   if (gameState !== "gameover") return;
   audio.unlock();
 
-  player.hp = Math.min(player.maxHp, PLAYER_CONFIG.reviveHp);
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const info = meta.getReviveInfo(runRevivesUsed, player.maxHp);
+
+  if (info.remaining <= 0) {
+    audio.playUiError();
+    goFeedbackEl.textContent = `▲ Kierroksen kaikki ${info.maxPerRun} Revivea on jo käytetty.`;
+    updateGameOverReviveUi();
+    return;
+  }
+
+  if (!info.canAfford) {
+    const missing = Math.max(1, info.cost - info.currency);
+    audio.playUiError();
+    goFeedbackEl.textContent = `▲ Tarvitset ${missing} ${sym} lisää Reviveen (hinta ${info.cost} ${sym}, saldo ${info.currency} ${sym}).`;
+    updateGameOverReviveUi();
+    return;
+  }
+
+  const paid = meta.spendForRevive(runRevivesUsed);
+  if (!paid.ok) {
+    audio.playUiError();
+    goFeedbackEl.textContent = `▲ Revive-maksu epäonnistui (saldo ${paid.currency} ${sym}).`;
+    updateGameOverReviveUi();
+    return;
+  }
+
+  runRevivesUsed += 1;
+  runLastResumeReason = "revive";
+  player.hp = Math.min(player.maxHp, info.hpRestore);
   player.invulnTimer = PLAYER_CONFIG.reviveInvulnDuration;
   enemies.pushEnemiesAway(
     player.x,
@@ -952,10 +1214,18 @@ function revivePlayer() {
 
   audio.playHeal();
   particles.spawnPickupEffect(player.x, player.y, "heal");
+  showFieldNotice(
+    `+ REVIVE // +${player.hp} HP (-${paid.cost} ${sym})`,
+    PALETTE.healBright,
+    2.2,
+    "heal"
+  );
 
   clearInputs();
+  goFeedbackEl.textContent = "";
   gameOverEl.classList.remove("visible");
   gameState = "playing";
+  updateMenuStatsUi();
   updateThumbPauseUi();
   updateHud();
 }
@@ -988,10 +1258,45 @@ thumbPauseBtn.addEventListener("click", (e) => {
 });
 
 startBtn.addEventListener("click", startNewRun);
+menuMetaBtn.addEventListener("click", () => {
+  audio.unlock();
+  openMetaModal();
+  audio.playUiClick();
+});
 menuSettingsBtn.addEventListener("click", () => {
   audio.unlock();
   openSettingsModal("menu");
   audio.playUiClick();
+});
+
+metaRefundAskBtn.addEventListener("click", () => {
+  audio.unlock();
+  askMetaRefund();
+});
+metaRefundNoBtn.addEventListener("click", () => {
+  audio.unlock();
+  hideMetaRefundConfirmation();
+  audio.playUiClick();
+});
+metaRefundYesBtn.addEventListener("click", () => {
+  audio.unlock();
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const res = meta.refundAll();
+  hideMetaRefundConfirmation();
+  if (res.ok) {
+    audio.playMetaRefund();
+    applyMetaToCurrentRun();
+    setMetaFeedback(`✓ Kaikki metapäivitykset palautettu (+${res.refunded} ${sym}, 100% ilmainen).`, false);
+    updateMenuStatsUi();
+    renderMetaShop();
+  } else {
+    audio.playUiError();
+    setMetaFeedback("▲ Ei palautettavia metapäivityksiä.", true);
+  }
+});
+metaBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  closeMetaModal();
 });
 
 pauseResumeBtn.addEventListener("click", () => {
@@ -1031,12 +1336,21 @@ setResetNoBtn.addEventListener("click", () => {
 setResetYesBtn.addEventListener("click", () => {
   audio.unlock();
   storage.resetProgress();
+  applyMetaToCurrentRun();
   runSavedTime = elapsedTime;
   runSavedKills = weapons.kills;
   runSavedBosses = runBossesDefeated;
+  runAwardedCredits = meta.calculateRunCredits({
+    runTime: elapsedTime,
+    runKills: weapons.kills,
+    runBosses: runBossesDefeated,
+    victory: runVictoryEarned,
+  }).total;
+  runReportedCredits = runAwardedCredits;
+  lastModalCreditsGain = 0;
   updateMenuStatsUi();
   hideResetConfirmation();
-  setFeedbackEl.textContent = "✓ Tilastot ja tallennettu edistys nollattu.";
+  setFeedbackEl.textContent = "✓ Tilastot, krediitit ja metapäivitykset nollattu.";
   audio.playUiClick();
 });
 
@@ -1074,10 +1388,25 @@ window.addEventListener("keydown", (e) => {
     if (k === "enter" || k === " ") {
       e.preventDefault();
       startNewRun();
+    } else if (k === "u") {
+      e.preventDefault();
+      openMetaModal();
+      audio.playUiClick();
     } else if (k === "s") {
       e.preventDefault();
       openSettingsModal("menu");
       audio.playUiClick();
+    }
+    return;
+  }
+
+  if (gameState === "meta") {
+    if (k === "escape" || k === "q") {
+      e.preventDefault();
+      closeMetaModal();
+    } else if (k === "x") {
+      e.preventDefault();
+      askMetaRefund();
     }
     return;
   }
@@ -1279,8 +1608,88 @@ function checkEnemyContacts() {
   }
 }
 
+function refreshMetaUiEverywhere() {
+  applyMetaToCurrentRun();
+  updateMenuStatsUi();
+  if (gameState === "meta") {
+    renderMetaShop();
+  }
+  if (gameState === "gameover") {
+    goCreditsTagEl.textContent = formatGameOverCreditsBanner(
+      lastModalCreditsGain,
+      meta.getCurrency()
+    );
+    updateGameOverReviveUi();
+  }
+  updateHud();
+}
+
 // Kevyt selainkonsolin pikatestityökalu (ei vaikuta normaaliin pelaamiseen)
 window.survivorDebug = {
+  // --- Metaprogressio & valuutta ---
+  addCredits(amount = 200) {
+    const next = meta.addCurrency(amount);
+    refreshMetaUiEverywhere();
+    console.info(`Lisätty +${Math.max(0, Math.floor(amount))} ¢. Uusi saldo: ${next} ¢.`);
+    return next;
+  },
+  setCredits(amount = 500) {
+    const updated = storage.setMetaState({ currency: Math.max(0, Math.floor(amount)) });
+    refreshMetaUiEverywhere();
+    console.info(`Krediittisaldo asetettu: ${updated.currency} ¢.`);
+    return updated.currency;
+  },
+  metaInfo() {
+    const state = storage.getMeta();
+    const info = {
+      currency: state.currency,
+      invested: meta.getTotalInvested(),
+      levels: `${meta.getTotalUpgradeLevels()}/${meta.getMaxTotalLevels()}`,
+      upgrades: state.upgrades,
+      modifiers: meta.getModifiers(),
+      runAwardedCredits,
+      runReportedCredits,
+      runRevivesUsed,
+    };
+    console.info("Metaprogressio:", info);
+    return info;
+  },
+  setMeta(id = "might", level = 5) {
+    if (!META_CONFIG.upgrades[id]) {
+      console.warn("Tuntematon metapäivitys:", id, "Kelvolliset:", Object.keys(META_CONFIG.upgrades));
+      return null;
+    }
+    const updated = meta.setUpgradeLevel(id, level);
+    refreshMetaUiEverywhere();
+    console.info(`Metapäivitys "${id}" asetettu tasolle ${updated.upgrades[id] || 0}.`);
+    return updated;
+  },
+  maxMeta() {
+    const updated = meta.maxAll();
+    refreshMetaUiEverywhere();
+    console.info("Kaikki 8 metapäivitystä maksimitasolla (5/5).", meta.getModifiers());
+    return updated;
+  },
+  refundMeta() {
+    const res = meta.refundAll();
+    refreshMetaUiEverywhere();
+    console.info(`Palautettu +${res.refunded} ¢. Saldo nyt: ${res.currency} ¢.`);
+    return res;
+  },
+  resetMeta(keepCurrency = false) {
+    const updated = meta.resetAll(Boolean(keepCurrency));
+    refreshMetaUiEverywhere();
+    console.info(`Metat nollattu (saldo: ${updated.currency} ¢).`);
+    return updated;
+  },
+  killPlayer() {
+    if (gameState === "menu" || gameState === "meta") startNewRun();
+    player.hp = 0;
+    triggerGameOver();
+    console.info("Game Over laukaistu (testi).");
+  },
+
+  // --- Vaiheet, muodostelmat & Voitto ---
   listStages() {
     const rows = waves.getTimeline().map((s, idx) => ({
       index: idx,
@@ -1298,7 +1707,7 @@ window.survivorDebug = {
     return info;
   },
   jumpStage(index = 0) {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     if (gameState === "victory" || gameState === "gameover") {
       hideAllModals();
       gameState = "playing";
@@ -1311,7 +1720,7 @@ window.survivorDebug = {
     return info;
   },
   spawnFormation(id = "ring") {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     if (!WAVE_CONFIG.formations[id]) {
       console.warn("Tuntematon muodostelma:", id, "Kelvolliset:", Object.keys(WAVE_CONFIG.formations));
       return 0;
@@ -1337,24 +1746,27 @@ window.survivorDebug = {
     return count;
   },
   triggerVictory() {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     audio.unlock();
     waves.completedTimeline = true;
     triggerVictoryModal("YDINKOLOSSI");
     console.info("Voitto-ikkuna avattu (testi).");
   },
   startEndless() {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     audio.unlock();
     hideAllModals();
+    runLastResumeReason = "endless";
     waves.enterEndlessMode(audio);
     consumeWaveEvents(waves.drainEvents());
     gameState = "playing";
     updateHud();
     console.info("Loputon tila (∞) käynnistetty.");
   },
+
+  // --- Evoluutiot, viholliset & kenttäesineet ---
   prepEvolution(weaponId = "pulse") {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     const wpn = WEAPONS[weaponId];
     const evo = upgrades.getEvolutionForWeapon(weaponId);
     if (!wpn || !evo) {
@@ -1370,11 +1782,11 @@ window.survivorDebug = {
     console.info(`Valmis! ${wpn.name} Lv 5 + ${evo.passiveId} Lv 1. Kävele kultaisen ▣-arkun päälle.`);
   },
   spawnChest() {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     pickups.spawnChest(player.x + 3.2, player.y, "TESTIPOMO");
   },
   spawnEnemy(typeId = "charger", count = 1) {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     const base = ENEMY_TYPES[typeId];
     if (!base || base.isBoss) {
       const valid = Object.values(ENEMY_TYPES)
@@ -1392,7 +1804,7 @@ window.survivorDebug = {
     console.info(`Spawnattu ${n} × ${base.name} (${base.id}).`);
   },
   spawnBoss(bossId = "boss_warden") {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     const base = ENEMY_TYPES[bossId];
     if (!base || !base.isBoss) {
       const valid = Object.values(ENEMY_TYPES)
@@ -1414,7 +1826,7 @@ window.survivorDebug = {
     console.info("Kenttä tyhjennetty vihollisista, ammuksista ja vaararenkaista.");
   },
   evolveNow(evoId = "overload") {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     const evo = EVOLUTIONS[evoId];
     if (!evo) {
       console.warn("Tuntematon evoluutio:", evoId, "Kelvolliset:", Object.keys(EVOLUTIONS));
@@ -1429,7 +1841,7 @@ window.survivorDebug = {
     updateHud();
   },
   allEvolutions() {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     for (const evo of Object.values(EVOLUTIONS)) {
       upgrades.weaponLevels[evo.baseWeaponId] = WEAPONS[evo.baseWeaponId].maxLevel;
       upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
@@ -1441,7 +1853,7 @@ window.survivorDebug = {
     updateHud();
   },
   addXp(amount = 30) {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     upgrades.addXp(amount);
     if (upgrades.pendingLevelUps > 0 && gameState === "playing") {
       openUpgradeModal("levelup");
@@ -1449,7 +1861,7 @@ window.survivorDebug = {
     updateHud();
   },
   spawnFieldItem(itemId = "emp_bomb", dist = 4.0) {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     if (!FIELD_ITEMS[itemId]) {
       console.warn("Tuntematon kenttäesine:", itemId, "Kelvolliset:", Object.keys(FIELD_ITEMS));
       return;
@@ -1458,7 +1870,7 @@ window.survivorDebug = {
     console.info(`Spawnattu kenttäesine: ${FIELD_ITEMS[itemId].name} (${FIELD_ITEMS[itemId].icon})`);
   },
   spawnAllFieldItems() {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     const ids = Object.keys(FIELD_ITEMS);
     ids.forEach((id, idx) => {
       const a = (idx / ids.length) * Math.PI * 2;
@@ -1467,7 +1879,7 @@ window.survivorDebug = {
     console.info("Spawnattu kaikki 4 kenttäesinettä pelaajan ympärille:", ids);
   },
   triggerFieldItem(itemId = "overdrive") {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     if (!FIELD_ITEMS[itemId]) {
       console.warn("Tuntematon kenttäesine:", itemId, "Kelvolliset:", Object.keys(FIELD_ITEMS));
       return;
@@ -1477,7 +1889,7 @@ window.survivorDebug = {
     updateHud();
   },
   spawnXpBurst(count = 25) {
-    if (gameState === "menu") startNewRun();
+    if (gameState === "menu" || gameState === "meta") startNewRun();
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const d = 10 + Math.random() * 24;
@@ -1490,7 +1902,7 @@ window.survivorDebug = {
 // Alustus
 buildSettingsOptionButtons();
 applySettings(initialSettings);
-upgrades.syncPlayerAndWeapons(player, weapons);
+applyMetaToCurrentRun();
 updateMenuStatsUi();
 updateHud();
 
@@ -1612,6 +2024,7 @@ function loop(now) {
 
   const showingMenuBackdrop =
     gameState === "menu" ||
+    gameState === "meta" ||
     (gameState === "settings" && settingsReturnState === "menu");
 
   if (showingMenuBackdrop) {

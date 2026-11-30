@@ -4,12 +4,27 @@ const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
 
 export class UpgradeManager {
   constructor() {
+    this.metaModifiers = this.getDefaultMetaModifiers();
     this.reset();
+  }
+
+  getDefaultMetaModifiers() {
+    return {
+      maxHpBonus: 0,
+      damageBonus: 0,
+      fireRateBonus: 0,
+      speedBonus: 0,
+      pickupBonus: 0,
+      areaBonus: 0,
+      xpBonus: 0,
+      xpMult: 1,
+    };
   }
 
   reset() {
     this.level = 1;
     this.xp = 0;
+    this.xpRemainder = 0;
     this.xpToNext = this.calcXpToNext(1);
     this.pendingLevelUps = 0;
 
@@ -28,6 +43,26 @@ export class UpgradeManager {
     this.bonusDamageStacks = 0;
   }
 
+  setMetaModifiers(mods = null) {
+    const def = this.getDefaultMetaModifiers();
+    if (!mods || typeof mods !== "object") {
+      this.metaModifiers = def;
+      return;
+    }
+    const xpBonus = Math.max(0, Number(mods.xpBonus) || 0);
+    const xpMult = Math.max(0.1, Number(mods.xpMult) || 1 + xpBonus);
+    this.metaModifiers = {
+      maxHpBonus: Math.max(0, Math.floor(Number(mods.maxHpBonus) || 0)),
+      damageBonus: Math.max(0, Number(mods.damageBonus) || 0),
+      fireRateBonus: Math.max(0, Number(mods.fireRateBonus) || 0),
+      speedBonus: Math.max(0, Number(mods.speedBonus) || 0),
+      pickupBonus: Math.max(0, Number(mods.pickupBonus) || 0),
+      areaBonus: Math.max(0, Number(mods.areaBonus) || 0),
+      xpBonus,
+      xpMult,
+    };
+  }
+
   calcXpToNext(level) {
     return Math.floor(
       XP_CONFIG.baseXp +
@@ -35,9 +70,14 @@ export class UpgradeManager {
     );
   }
 
-  addXp(amount) {
+  addXp(amount, applyMultiplier = true) {
     if (amount <= 0) return false;
-    this.xp += amount;
+
+    const mult = applyMultiplier ? this.metaModifiers.xpMult || 1 : 1;
+    const scaled = amount * mult + this.xpRemainder;
+    const gained = Math.floor(scaled + 1e-9);
+    this.xpRemainder = Math.max(0, scaled - gained);
+    this.xp += gained;
 
     while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;
@@ -322,15 +362,32 @@ export class UpgradeManager {
   }
 
   syncPlayerAndWeapons(player, weaponManager) {
-    const speedMult = 1 + (this.passiveLevels.speed || 0) * PASSIVES.speed.stepValue;
-    const pickupMult = 1 + (this.passiveLevels.magnet || 0) * PASSIVES.magnet.stepValue;
-    const maxHpBonus = (this.passiveLevels.vitality || 0) * PASSIVES.vitality.stepValue;
+    const meta = this.metaModifiers || this.getDefaultMetaModifiers();
+
+    const speedMult =
+      1 +
+      (meta.speedBonus || 0) +
+      (this.passiveLevels.speed || 0) * PASSIVES.speed.stepValue;
+    const pickupMult =
+      1 +
+      (meta.pickupBonus || 0) +
+      (this.passiveLevels.magnet || 0) * PASSIVES.magnet.stepValue;
+    const maxHpBonus =
+      (meta.maxHpBonus || 0) +
+      (this.passiveLevels.vitality || 0) * PASSIVES.vitality.stepValue;
     const damageMult =
       1 +
+      (meta.damageBonus || 0) +
       (this.passiveLevels.might || 0) * PASSIVES.might.stepValue +
       this.bonusDamageStacks * 0.1;
-    const fireRateMult = 1 + (this.passiveLevels.haste || 0) * PASSIVES.haste.stepValue;
-    const areaMult = 1 + (this.passiveLevels.area || 0) * PASSIVES.area.stepValue;
+    const fireRateMult =
+      1 +
+      (meta.fireRateBonus || 0) +
+      (this.passiveLevels.haste || 0) * PASSIVES.haste.stepValue;
+    const areaMult =
+      1 +
+      (meta.areaBonus || 0) +
+      (this.passiveLevels.area || 0) * PASSIVES.area.stepValue;
 
     player.applyModifiers({
       speedMult,

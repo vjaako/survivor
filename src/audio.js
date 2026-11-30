@@ -178,6 +178,55 @@ export class AudioManager {
     });
   }
 
+  playUiError() {
+    if (!this.canPlay("ui:error", 80)) return;
+    this.tone({
+      type: "sawtooth",
+      startFreq: 190,
+      endFreq: 135,
+      duration: 0.075,
+      volume: 0.16,
+    });
+    this.tone({
+      type: "sawtooth",
+      startFreq: 155,
+      endFreq: 115,
+      duration: 0.08,
+      volume: 0.14,
+      delay: 0.06,
+    });
+  }
+
+  playMetaBuy() {
+    if (!this.canPlay("meta:buy", 70)) return;
+    const notes = [587.33, 880.0, 1174.66];
+    notes.forEach((n, idx) => {
+      this.tone({
+        type: idx === 2 ? "sine" : "triangle",
+        startFreq: n,
+        endFreq: n * 1.03,
+        duration: idx === 2 ? 0.14 : 0.07,
+        volume: idx === 2 ? 0.22 : 0.18,
+        delay: idx * 0.045,
+      });
+    });
+  }
+
+  playMetaRefund() {
+    if (!this.canPlay("meta:refund", 140)) return;
+    const notes = [880.0, 659.25, 523.25, 659.25];
+    notes.forEach((n, idx) => {
+      this.tone({
+        type: "triangle",
+        startFreq: n,
+        endFreq: n * 0.98,
+        duration: idx === 3 ? 0.14 : 0.07,
+        volume: 0.18,
+        delay: idx * 0.055,
+      });
+    });
+  }
+
   playStageAlert(kind = "stage") {
     if (!this.canPlay(`stage:${kind}`, 350)) return;
 
