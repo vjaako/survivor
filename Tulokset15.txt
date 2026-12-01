@@ -1,0 +1,34 @@
+PS C:\Users\Lenovo\Desktop\Peliprojektit\survivor> node scripts/regress.mjs --seeds 100
+=== SURVIVOR REGRESSIOTESTI // 100 siementä (1..100) | ruudukko 50x34 ===
+[1/8] 0-meta (0/38)      | human_optimal | adaptive        | läpäisy 75% (75/100)   | ka.vaihe 10.4/11 | 116 ¢  | kuolemat: V6:2 V7:7 V8(POMO):6 V10:4 V11(POMO):6 (114613 ms)
+[2/8] 0-meta (0/38)      | human_optimal | pulse_orbit     | läpäisy 56% (56/100)   | ka.vaihe 9.5/11  | 99 ¢   | kuolemat: V3:2 V4(POMO):3 V5:1 V6:4 V7:15 V8(POMO):6 V9:2 V10:2 V11(POMO):9 (105641 ms)
+[3/8] 0-meta (0/38)      | human_optimal | lightning_lance | läpäisy 58% (58/100)   | ka.vaihe 10.1/11 | 105 ¢  | kuolemat: V4(POMO):2 V6:1 V7:5 V8(POMO):5 V9:10 V10:12 V11(POMO):7 (85527 ms)
+[4/8] 0-meta (0/38)      | human_optimal | shockwave_acid  | läpäisy 65% (65/100)   | ka.vaihe 9.8/11  | 108 ¢  | kuolemat: V3:1 V4(POMO):2 V5:1 V6:5 V7:6 V8(POMO):11 V9:1 V10:3 V11(POMO):5 (106115 ms)
+[5/8] täysi-meta (38/38) | human_optimal | adaptive        | läpäisy 98% (98/100)   | ka.vaihe 11.0/11 | 183 ¢  | kuolemat: V10:1 V11(POMO):1 (116427 ms)
+[6/8] 0-meta (0/38)      | average       | adaptive        | läpäisy 60% (60/100)   | ka.vaihe 10.0/11 | 105 ¢  | kuolemat: V6:4 V7:7 V8(POMO):13 V9:1 V10:7 V11(POMO):8 (110825 ms)
+[7/8] keski-meta (16/38) | average       | adaptive        | läpäisy 85% (85/100)   | ka.vaihe 10.7/11 | 149 ¢  | kuolemat: V6:1 V7:2 V8(POMO):5 V9:2 V10:3 V11(POMO):2 (115892 ms)
+[8/8] täysi-meta (38/38) | average       | adaptive        | läpäisy 95% (95/100)   | ka.vaihe 10.9/11 | 182 ¢  | kuolemat: V8(POMO):1 V10:2 V11(POMO):2 (129761 ms)
+
+=== YHTEENVETO ===
+┌─────────┬──────────────────────┬─────────────────┬───────────────────┬──────────┬────────────────┬───────────┬─────────┬────────┬─────────┬─────────┬───────────┬─────────────┬──────────────┬─────────────────────────────────────────────────────────────────────┬─────────────┐
+│ (index) │ profiili             │ taito           │ build             │ siemenet │ läpäisy%       │ kaVaihe   │ kaAika  │ kaTaso │ kaTapot │ kaPomot │ kaVahinko │ kaKrediitit │ kaEvoluutiot │ kuolemat                                                            │ suoritusMs  │
+├─────────┼──────────────────────┼─────────────────┼───────────────────┼──────────┼────────────────┼───────────┼─────────┼────────┼─────────┼─────────┼───────────┼─────────────┼──────────────┼─────────────────────────────────────────────────────────────────────┼─────────────┤
+│ 0       │ '0-meta (0/38)'      │ 'human_optimal' │ 'adaptive'        │ 100      │ '75% (75/100)' │ '10.4/11' │ '06:38' │ 20.9   │ 1077    │ 2.6     │ 9.8       │ '116 ¢'     │ 0.84         │ 'V6:2 V7:7 V8(POMO):6 V10:4 V11(POMO):6'                            │ '114613 ms' │
+│ 1       │ '0-meta (0/38)'      │ 'human_optimal' │ 'pulse_orbit'     │ 100      │ '56% (56/100)' │ '9.5/11'  │ '06:08' │ 19.5   │ 934     │ 2.2     │ 14.9      │ '99 ¢'      │ 0.71         │ 'V3:2 V4(POMO):3 V5:1 V6:4 V7:15 V8(POMO):6 V9:2 V10:2 V11(POMO):9' │ '105641 ms' │
+│ 2       │ '0-meta (0/38)'      │ 'human_optimal' │ 'lightning_lance' │ 100      │ '58% (58/100)' │ '10.1/11' │ '06:23' │ 20.3   │ 981     │ 2.43    │ 8.7       │ '105 ¢'     │ 0.77         │ 'V4(POMO):2 V6:1 V7:5 V8(POMO):5 V9:10 V10:12 V11(POMO):7'          │ '85527 ms'  │
+│ 3       │ '0-meta (0/38)'      │ 'human_optimal' │ 'shockwave_acid'  │ 100      │ '65% (65/100)' │ '9.8/11'  │ '06:37' │ 19.9   │ 1003    │ 2.37    │ 13        │ '108 ¢'     │ 0.61         │ 'V3:1 V4(POMO):2 V5:1 V6:5 V7:6 V8(POMO):11 V9:1 V10:3 V11(POMO):5' │ '106115 ms' │
+│ 4       │ 'täysi-meta (38/38)' │ 'human_optimal' │ 'adaptive'        │ 100      │ '98% (98/100)' │ '11.0/11' │ '06:51' │ 22.7   │ 1166    │ 2.98    │ 8.9       │ '183 ¢'     │ 1.03         │ 'V10:1 V11(POMO):1'                                                 │ '116427 ms' │
+│ 5       │ '0-meta (0/38)'      │ 'average'       │ 'adaptive'        │ 100      │ '60% (60/100)' │ '10.0/11' │ '06:19' │ 20.3   │ 996     │ 2.37    │ 11.4      │ '105 ¢'     │ 0.84         │ 'V6:4 V7:7 V8(POMO):13 V9:1 V10:7 V11(POMO):8'                      │ '110825 ms' │
+│ 6       │ 'keski-meta (16/38)' │ 'average'       │ 'adaptive'        │ 100      │ '85% (85/100)' │ '10.7/11' │ '06:38' │ 21.7   │ 1113    │ 2.77    │ 10.3      │ '149 ¢'     │ 0.86         │ 'V6:1 V7:2 V8(POMO):5 V9:2 V10:3 V11(POMO):2'                       │ '115892 ms' │
+│ 7       │ 'täysi-meta (38/38)' │ 'average'       │ 'adaptive'        │ 100      │ '95% (95/100)' │ '10.9/11' │ '06:48' │ 22.6   │ 1178    │ 2.94    │ 10.3      │ '182 ¢'     │ 1.02         │ 'V8(POMO):1 V10:2 V11(POMO):2'                                      │ '129761 ms' │
+└─────────┴──────────────────────┴─────────────────┴───────────────────┴──────────┴────────────────┴───────────┴─────────┴────────┴─────────┴─────────┴───────────┴─────────────┴──────────────┴─────────────────────────────────────────────────────────────────────┴─────────────┘
+=== KRITEERITARKISTUS (VAIHE 6B) ===
+┌─────────┬──────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────┬────────┐
+│ (index) │ kriteeri                                                 │ mitattu                                                               │ tila   │
+├─────────┼──────────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────┼────────┤
+│ 0       │ '0-meta ihmismäinen botti (adaptive) 50–80%'             │ '75% (75/100)'                                                        │ 'PASS' │
+│ 1       │ '≥3 eri buildia läpäisee 0-metalla (≥50% / build)'       │ '3/3 ≥50% (pulse_orbit:56%, lightning_lance:58%, shockwave_acid:65%)' │ 'PASS' │
+│ 2       │ 'Täysi meta ei tee loppupelistä automaattista (average)' │ '95% läpäisy, ka. vahinko 10.3'                                       │ 'PASS' │
+│ 3       │ 'Normaalipelaajan grind-vauhti (3–10 kierrosta / seinä)' │ 'ka. 105 ¢/kierros → ~3.4 kier. / seinäpaketti'                       │ 'PASS' │
+└─────────┴──────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────┴────────┘
+Kokonaiskesto: 884.8 s (800 determinististä ajoa).

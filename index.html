@@ -111,6 +111,9 @@
     #hud-time.endless {
       color: #facc15;
     }
+    #hud-time.bot {
+      color: #99f6e4;
+    }
     #hud-right {
       display: flex;
       justify-content: flex-end;
@@ -427,6 +430,9 @@
     .meta-balance-lvl {
       color: #fde68a;
     }
+    .meta-balance-lvl.off {
+      color: #94a3b8;
+    }
 
     .stats-grid {
       display: grid;
@@ -463,14 +469,33 @@
     }
 
     /* Metakauppa (#meta-modal) */
+    .meta-optional-note {
+      margin-bottom: 8px;
+      padding: 6px 8px;
+      border: 1px solid #263142;
+      border-left: 3px solid #99f6e4;
+      background: #090d14;
+      font-size: 10px;
+      line-height: 1.38;
+      color: #cbd5e1;
+    }
+    .meta-toggle-wrap {
+      margin-bottom: 8px;
+    }
     #meta-list {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      max-height: min(49vh, 370px);
+      max-height: min(40vh, 310px);
       overflow-y: auto;
       padding-right: 2px;
       margin-bottom: 8px;
+    }
+    #meta-list.meta-disabled .meta-card {
+      opacity: 0.72;
+    }
+    #meta-list.meta-disabled .meta-effect {
+      color: #64748b;
     }
     .meta-card {
       width: 100%;
@@ -563,9 +588,10 @@
     }
     .meta-mid {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 6px;
+      gap: 2px 6px;
       font-size: 10px;
     }
     .meta-pips {
@@ -577,6 +603,10 @@
       color: #cbd5e1;
       font-weight: 700;
       white-space: nowrap;
+    }
+    .meta-delta {
+      color: #fde047;
+      font-weight: 700;
     }
     .meta-card.maxed .meta-effect {
       color: #4ade80;
@@ -992,6 +1022,16 @@
       background: #2d2409;
       border-color: #fef08a;
     }
+    .tui-btn.meta-toggle-on {
+      border-color: #22c55e;
+      color: #4ade80;
+      background: #091d12;
+    }
+    .tui-btn.meta-toggle-off {
+      border-color: #64748b;
+      color: #94a3b8;
+      background: #0b1018;
+    }
     .tui-btn.revive {
       border-color: #22c55e;
       color: #4ade80;
@@ -1059,7 +1099,7 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SURVIVOR // UNICODE GRID</span>
-        <span>[v0.6a]</span>
+        <span>[v0.6b]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
@@ -1069,7 +1109,7 @@
 
         <div class="meta-balance-bar" aria-label="Pysyvä valuutta ja metapäivitykset">
           <span class="meta-balance-val" id="menu-credits">¢ KRED. 0</span>
-          <span class="meta-balance-lvl" id="menu-meta-levels">META 0/40</span>
+          <span class="meta-balance-lvl" id="menu-meta-levels">META 0/38</span>
         </div>
 
         <div class="stats-grid" aria-label="Parhaat ja elinikäiset tilastot">
@@ -1116,7 +1156,15 @@
         <span id="meta-balance-tag">¢ 0</span>
       </div>
       <div class="tui-body">
-        <p class="tui-sub" id="meta-summary-line">▸ Sijoitettu: ¢ 0 • Tasot: 0/40 • Palautus on 100% ilmainen</p>
+        <div class="meta-optional-note">
+          ▸ VALINNAINEN APU: Peli on läpäistävissä täysin ilman metapäivityksiä (0-meta). Päivitykset helpottavat taitoseiniä laskevalla hyödyllä, eikä maksimimetakaan tee loppupelistä automaattista.
+        </div>
+
+        <div class="meta-toggle-wrap">
+          <button class="tui-btn meta-toggle-on" id="meta-toggle-btn" type="button">▸ [T] META-BONUKSET: PÄÄLLÄ</button>
+        </div>
+
+        <p class="tui-sub" id="meta-summary-line">▸ Sijoitettu: ¢ 0 • Tasot: 0/38 • Palautus 100% ilmainen</p>
 
         <div id="meta-list" aria-label="Pysyvät metapäivitykset"></div>
 
@@ -1240,7 +1288,7 @@
     <div class="tui-window gold">
       <div class="tui-header">
         <span id="vic-heading">★ VOITTO // AIKAJANA LÄPÄISTY</span>
-        <span>[v0.6a]</span>
+        <span>[v0.6b]</span>
       </div>
       <div class="tui-body">
         <p class="tui-sub" id="vic-subtitle">▸ Kaikki pomot kaadettu! Jatka Loputtomassa tilassa tai aloita uusi kierros.</p>

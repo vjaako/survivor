@@ -1,0 +1,536 @@
+import {
+  PLAYER_CONFIG,
+  CHEST_CONFIG,
+  FIELD_ITEMS,
+} from "./config.js";
+import { createRng, withRng } from "./rng.js";
+import { Player } from "./player.js";
+import { EnemyManager } from "./enemies.js";
+import { WaveManager } from "./waves.js";
+import { WeaponManager } from "./weapons.js";
+import { PickupManager } from "./pickups.js";
+import { UpgradeManager } from "./upgrades.js";
+
+export const FIXED_DT = 1 / 60;
+
+function normalizeAngleDiff(a, b) {
+  let diff = a - b;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+export class GameSimulation {
+  constructor({ particles = null, audio = null } = {}) {
+    this.particles = particles;
+    this.audio = audio;
+    this.rng = null;
+    this.seed = null;
+
+    this.player = new Player(0, 0);
+    this.enemies = new EnemyManager();
+    this.waves = new WaveManager();
+    this.weapons = new WeaponManager();
+    this.pickups = new PickupManager();
+    this.upgrades = new UpgradeManager();
+
+    this.reset(null);
+  }
+
+  setAudio(audio) {
+    this.audio = audio || null;
+  }
+
+  setParticles(particles) {
+    this.particles = particles || null;
+  }
+
+  withRng(fn) {
+    return withRng(this.rng, fn);
+  }
+
+  reset(metaModifiers = null, options = null) {
+    if (options && typeof options.rng === "function") {
+      this.rng = options.rng;
+      this.seed = options.seed ?? options.rng.seed ?? null;
+    } else if (options && options.seed !== undefined && options.seed !== null) {
+      this.seed = options.seed;
+      this.rng = createRng(options.seed);
+    } else {
+      this.seed = null;
+      this.rng = null;
+    }
+
+    this.withRng(() => {
+      this.elapsedTime = 0;
+      this.overdriveTimer = 0;
+      this.overdriveMaxDuration = FIELD_ITEMS.overdrive.duration;
+      this.overdriveSparkAccum = 0;
+
+      this.runBossesDefeated = 0;
+      this.runVictoryEarned = false;
+      this.damageTaken = 0;
+      this.hitsTaken = 0;
+      this.chestsOpened = 0;
+      this.fieldItemsCollected = {
+        heal: 0,
+        magnet_pulse: 0,
+        emp_bomb: 0,
+        overdrive: 0,
+      };
+
+      this.player.reset(0, 0);
+      this.enemies.reset();
+      this.waves.reset();
+      this.weapons.reset();
+      this.particles?.reset();
+      this.pickups.reset();
+      this.upgrades.reset();
+
+      this.upgrades.setMetaModifiers(metaModifiers);
+      this.upgrades.syncPlayerAndWeapons(this.player, this.weapons);
+      this.syncTempBuffs();
+    });
+  }
+
+  syncTempBuffs() {
+    if (this.overdriveTimer > 0) {
+      this.player.setTempSpeedMultiplier(FIELD_ITEMS.overdrive.speedMult);
+      this.weapons.setTempFireRateMultiplier(FIELD_ITEMS.overdrive.fireRateMult);
+    } else {
+      this.player.setTempSpeedMultiplier(1);
+      this.weapons.setTempFireRateMultiplier(1);
+    }
+  }
+
+  getUpgradeChoices(mode = "levelup", count = 3) {
+    return this.withRng(() =>
+      mode === "chest"
+        ? this.upgrades.getChestChoices(count)
+        : this.upgrades.getChoices(count)
+    );
+  }
+
+  applyUpgradeChoice(choiceId, consumeLevelUp = true) {
+    return this.withRng(() =>
+      this.upgrades.applyChoice(choiceId, this.player, this.weapons, consumeLevelUp)
+    );
+  }
+
+  handleEnemyDeath(dead) {
+    if (!dead) return { wasBoss: false, victory: false, bossName: null };
+    let wasBoss = false;
+    let victory = false;
+    let bossName = null;
+
+    if (dead.isBoss) {
+      this.runBossesDefeated += 1;
+      wasBoss = true;
+      const outcome = this.waves.onBossDefeated(dead);
+      if (outcome?.victory) {
+        this.runVictoryEarned = true;
+        victory = true;
+        bossName = outcome.bossName || dead.name || "POMO";
+      }
+    }
+
+    this.enemies.spawnSplitChildren(dead, this.particles, this.audio);
+    this.pickups.maybeDropFromEnemy(dead.x, dead.y, dead, this.player);
+    return { wasBoss, victory, bossName };
+  }
+
+  triggerEmpBomb(originX, originY, cols = 50, rows = 34) {
+    return this.withRng(() => {
+      const cfg = FIELD_ITEMS.emp_bomb;
+      const screenDiagHalf = Math.hypot(cols / 2, rows / 2);
+      const radius = Math.max(cfg.minRadius || 22, screenDiagHalf + (cfg.radiusPadding || 4));
+
+      let clearedProj = 0;
+      for (let i = this.enemies.projectiles.length - 1; i >= 0; i--) {
+        const p = this.enemies.projectiles[i];
+        if (Math.hypot(p.x - originX, p.y - originY) <= radius) {
+          this.particles?.spawnProjectileClear(p.x, p.y);
+          this.enemies.projectiles.splice(i, 1);
+          clearedProj += 1;
+        }
+      }
+      for (let i = this.enemies.hazardRings.length - 1; i >= 0; i--) {
+        const r = this.enemies.hazardRings[i];
+        if (Math.hypot(r.x - originX, r.y - originY) <= radius + r.radius) {
+          this.particles?.spawnProjectileClear(r.x, r.y);
+          this.enemies.hazardRings.splice(i, 1);
+          clearedProj += 1;
+        }
+      }
+
+      const empKilled = [];
+      let bossHit = false;
+
+      for (let i = this.enemies.list.length - 1; i >= 0; i--) {
+        const enemy = this.enemies.list[i];
+        const dx = enemy.x - originX;
+        const dy = enemy.y - originY;
+        const dist = Math.hypot(dx, dy);
+        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+
+        if (dist > radius + extraR) continue;
+
+        const len = Math.max(0.001, dist);
+        const kbX = (dx / len) * (cfg.knockback || 3.5);
+        const kbY = (dy / len) * (cfg.knockback || 3.5);
+        const hitX = enemy.x;
+        const hitY = enemy.y;
+        const material = enemy.material || "flesh";
+        const size = enemy.size || 1;
+
+        let dmg = cfg.normalDamage || 260;
+        if (enemy.isBoss) {
+          bossHit = true;
+          dmg = Math.min(
+            cfg.bossMaxDamage || 220,
+            Math.max(1, Math.round(enemy.maxHp * (cfg.bossDamagePct || 0.12)))
+          );
+        }
+
+        const killed = this.enemies.damageEnemy(i, dmg, kbX, kbY);
+        this.particles?.spawnMaterialHit(hitX, hitY, material);
+
+        if (killed) {
+          this.weapons.kills += 1;
+          this.particles?.spawnMaterialDeath(hitX, hitY, material, size);
+          empKilled.push(killed);
+        }
+      }
+
+      let bossKilled = false;
+      let victoryBossName = null;
+      for (const dead of empKilled) {
+        const res = this.handleEnemyDeath(dead);
+        if (res.wasBoss) bossKilled = true;
+        if (res.victory) victoryBossName = res.bossName;
+      }
+
+      this.particles?.spawnFieldItemEffect(originX, originY, "emp_bomb", { radius });
+
+      return {
+        killedCount: empKilled.length,
+        bossHit,
+        clearedProj,
+        bossKilled,
+        victoryBossName,
+      };
+    });
+  }
+
+  activateFieldItem(
+    itemId,
+    originX = this.player.x,
+    originY = this.player.y,
+    preHealedAmount = 0,
+    cols = 50,
+    rows = 34
+  ) {
+    return this.withRng(() => {
+      const cfg = FIELD_ITEMS[itemId];
+      if (!cfg) return { notice: null, bossKilled: false, victoryBossName: null };
+
+      if (itemId in this.fieldItemsCollected) {
+        this.fieldItemsCollected[itemId] += 1;
+      }
+
+      if (itemId === "magnet_pulse") {
+        const pulled = this.pickups.pullAllXp();
+        this.audio?.playFieldItem("magnet_pulse");
+        this.particles?.spawnFieldItemEffect(originX, originY, "magnet_pulse");
+        const detail = pulled > 0 ? `${pulled} XP KERRALLA` : "KENTTÄ SKANNATTU";
+        return {
+          notice: {
+            text: `${cfg.icon} MAGNEETTIPULSSI // ${detail}`,
+            color: cfg.brightColor,
+            duration: 2.2,
+            itemId,
+          },
+          bossKilled: false,
+          victoryBossName: null,
+        };
+      }
+
+      if (itemId === "emp_bomb") {
+        const { killedCount, bossHit, clearedProj, bossKilled, victoryBossName } =
+          this.triggerEmpBomb(originX, originY, cols, rows);
+        this.audio?.playFieldItem("emp_bomb");
+        const parts = [`${killedCount} TUHOTTU`];
+        if (clearedProj > 0) parts.push(`${clearedProj} AMM`);
+        if (bossHit) parts.push("POMO SHOKKI");
+        return {
+          notice: {
+            text: `${cfg.icon} EMP-POMMI // ${parts.join(" • ")}`,
+            color: cfg.color,
+            duration: 2.4,
+            itemId,
+          },
+          bossKilled,
+          victoryBossName,
+        };
+      }
+
+      if (itemId === "overdrive") {
+        const nextDuration = Math.min(
+          cfg.maxStackDuration || 14.0,
+          this.overdriveTimer + (cfg.duration || 8.0)
+        );
+        this.overdriveTimer = nextDuration;
+        this.overdriveMaxDuration = Math.max(cfg.duration || 8.0, nextDuration);
+        this.overdriveSparkAccum = 0;
+        this.syncTempBuffs();
+
+        this.audio?.playFieldItem("overdrive");
+        this.particles?.spawnFieldItemEffect(originX, originY, "overdrive");
+        return {
+          notice: {
+            text: `${cfg.icon} YLIKELLOTUS // +35% NOPEUS & TULI`,
+            color: cfg.brightColor,
+            duration: 1.8,
+            itemId,
+          },
+          bossKilled: false,
+          victoryBossName: null,
+        };
+      }
+
+      if (itemId === "heal") {
+        const amount =
+          preHealedAmount > 0 ? preHealedAmount : this.player.heal(cfg.healAmount || 2);
+        this.audio?.playFieldItem("heal");
+        this.particles?.spawnFieldItemEffect(originX, originY, "heal");
+        const detail = amount > 0 ? `+${amount} HP` : "HP TÄYSI";
+        return {
+          notice: {
+            text: `${cfg.icon} PARANNUS // ${detail}`,
+            color: cfg.brightColor,
+            duration: 1.8,
+            itemId,
+          },
+          bossKilled: false,
+          victoryBossName: null,
+        };
+      }
+
+      return { notice: null, bossKilled: false, victoryBossName: null };
+    });
+  }
+
+  checkEnemyContacts() {
+    let damagedAny = false;
+
+    const applyDamage = (amount) => {
+      const before = this.player.hp;
+      const damaged = this.player.takeDamage(amount);
+      if (damaged) {
+        damagedAny = true;
+        this.damageTaken += Math.max(0, before - this.player.hp);
+        this.hitsTaken += 1;
+        this.audio?.playPlayerHurt();
+        if (this.player.hp <= 0) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // 1. Viholliskosketus (tukee 1x1, 2x2 ja 3x3 kokoja)
+    for (const enemy of this.enemies.list) {
+      const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+      const dist = Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y);
+      if (dist <= PLAYER_CONFIG.contactRadius + extraR) {
+        if (applyDamage(enemy.damage || 1)) {
+          return { damaged: true, gameOver: true };
+        }
+      }
+    }
+
+    // 2. Vihollisammukset (Ampuja ja Pomot)
+    const projHitR = PLAYER_CONFIG.contactRadius * 0.85;
+    for (let i = this.enemies.projectiles.length - 1; i >= 0; i--) {
+      const p = this.enemies.projectiles[i];
+      if (Math.hypot(p.x - this.player.x, p.y - this.player.y) <= projHitR) {
+        this.enemies.projectiles.splice(i, 1);
+        if (applyDamage(p.damage || 1)) {
+          return { damaged: true, gameOver: true };
+        }
+      }
+    }
+
+    // 3. Pomojen laajenevat aukolliset vaararenkaat (Ydinkolossi)
+    for (const ring of this.enemies.hazardRings) {
+      const dx = this.player.x - ring.x;
+      const dy = this.player.y - ring.y;
+      const dist = Math.hypot(dx, dy);
+      if (Math.abs(dist - ring.radius) <= (ring.thickness || 1.0) * 0.85) {
+        const angle = Math.atan2(dy, dx);
+        if (Math.abs(normalizeAngleDiff(angle, ring.gapAngle)) > ring.gapHalfAngle) {
+          if (applyDamage(ring.damage || 1)) {
+            return { damaged: true, gameOver: true };
+          }
+        }
+      }
+    }
+
+    return { damaged: damagedAny, gameOver: this.player.hp <= 0 };
+  }
+
+  // Yksi deterministisen aikavälin (esim. FIXED_DT = 1/60 s) pelisimulaatioaskel
+  step(dt, moveX, moveY, cols = 50, rows = 34) {
+    return this.withRng(() => {
+      this.elapsedTime += dt;
+
+      let bossKilled = false;
+      let victoryBossName = null;
+      const fieldNotices = [];
+
+      if (this.overdriveTimer > 0) {
+        this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
+        this.overdriveSparkAccum += dt;
+        if (this.overdriveSparkAccum >= 0.09) {
+          this.overdriveSparkAccum = 0;
+          this.particles?.spawnOverdriveSpark(this.player.x, this.player.y);
+        }
+        if (this.overdriveTimer <= 0) {
+          this.syncTempBuffs();
+        }
+      }
+
+      this.player.update(dt, moveX, moveY);
+
+      const waveRes = this.waves.update(
+        dt,
+        this.elapsedTime,
+        this.enemies,
+        cols,
+        rows,
+        this.player.x,
+        this.player.y,
+        this.audio
+      );
+      const waveEvents = waveRes?.events || [];
+
+      const enemyEffects = this.enemies.update(
+        dt,
+        this.player.x,
+        this.player.y,
+        cols,
+        rows,
+        this.particles,
+        this.audio
+      );
+      if (enemyEffects && (enemyEffects.playerPullX || enemyEffects.playerPullY)) {
+        this.player.x += enemyEffects.playerPullX;
+        this.player.y += enemyEffects.playerPullY;
+      }
+
+      const killedEnemies = this.weapons.update(
+        dt,
+        this.player.x,
+        this.player.y,
+        this.enemies,
+        this.particles,
+        this.audio
+      );
+      for (const dead of killedEnemies) {
+        const res = this.handleEnemyDeath(dead);
+        if (res.wasBoss) bossKilled = true;
+        if (res.victory) victoryBossName = res.bossName;
+      }
+
+      if (victoryBossName) {
+        return {
+          waveEvents,
+          fieldNotices,
+          bossKilled,
+          victoryBossName,
+          xpGained: 0,
+          chestOpened: null,
+          levelUpReady: this.upgrades.pendingLevelUps > 0,
+          playerDamaged: false,
+          gameOver: false,
+        };
+      }
+
+      const { xpGained, chestOpened: rawChest, fieldItems } = this.pickups.update(
+        dt,
+        this.player,
+        cols,
+        rows
+      );
+
+      if (fieldItems.length > 0) {
+        for (const item of fieldItems) {
+          const act = this.activateFieldItem(
+            item.itemId,
+            item.x,
+            item.y,
+            item.amount,
+            cols,
+            rows
+          );
+          if (act.notice) fieldNotices.push(act.notice);
+          if (act.bossKilled) bossKilled = true;
+          if (act.victoryBossName) {
+            victoryBossName = act.victoryBossName;
+            break;
+          }
+        }
+      }
+
+      if (victoryBossName) {
+        return {
+          waveEvents,
+          fieldNotices,
+          bossKilled,
+          victoryBossName,
+          xpGained,
+          chestOpened: null,
+          levelUpReady: this.upgrades.pendingLevelUps > 0,
+          playerDamaged: false,
+          gameOver: false,
+        };
+      }
+
+      if (xpGained > 0) {
+        this.audio?.playXp();
+        this.upgrades.addXp(xpGained);
+      }
+
+      let chestOpened = null;
+      if (rawChest) {
+        const healed = this.player.heal(CHEST_CONFIG.healAmount);
+        this.chestsOpened += 1;
+        chestOpened = { ...rawChest, healed };
+      }
+
+      this.particles?.update(dt, this.player.x, this.player.y);
+
+      const levelUpReady = this.upgrades.pendingLevelUps > 0;
+      let playerDamaged = false;
+      let gameOver = false;
+
+      if (!chestOpened && !levelUpReady) {
+        const contact = this.checkEnemyContacts();
+        playerDamaged = contact.damaged;
+        gameOver = contact.gameOver;
+      }
+
+      return {
+        waveEvents,
+        fieldNotices,
+        bossKilled,
+        victoryBossName,
+        xpGained,
+        chestOpened,
+        levelUpReady,
+        playerDamaged,
+        gameOver,
+      };
+    });
+  }
+}

@@ -9,6 +9,19 @@ export class MetaManager {
     return this.storage.getMeta().currency;
   }
 
+  isEnabled() {
+    return Boolean(this.storage.getMeta().enabled);
+  }
+
+  setEnabled(flag) {
+    const updated = this.storage.setMetaEnabled(Boolean(flag));
+    return updated.enabled;
+  }
+
+  toggleEnabled() {
+    return this.setEnabled(!this.isEnabled());
+  }
+
   getUpgradeConfig(id) {
     return META_CONFIG.upgrades?.[id] || null;
   }
@@ -18,6 +31,30 @@ export class MetaManager {
     if (!cfg) return 0;
     const raw = this.storage.getMeta().upgrades[id] || 0;
     return Math.max(0, Math.min(cfg.maxLevel, Math.floor(raw)));
+  }
+
+  // Laskee kumulatiivisen hyödyn joko laskevan hyödyn steps-taulukosta tai stepValue-varaoletuksesta
+  getUpgradeTotalValue(cfg, level) {
+    const lv = Math.max(0, Math.min(cfg?.maxLevel || 0, Math.floor(level || 0)));
+    if (lv <= 0 || !cfg) return 0;
+    if (Array.isArray(cfg.steps) && cfg.steps.length > 0) {
+      let sum = 0;
+      for (let i = 0; i < lv; i++) {
+        const idx = Math.min(cfg.steps.length - 1, i);
+        sum += Number(cfg.steps[idx]) || 0;
+      }
+      return sum;
+    }
+    return lv * (Number(cfg.stepValue) || 0);
+  }
+
+  getUpgradeStepValue(cfg, levelIndex) {
+    if (!cfg) return 0;
+    if (Array.isArray(cfg.steps) && cfg.steps.length > 0) {
+      const idx = Math.max(0, Math.min(cfg.steps.length - 1, levelIndex));
+      return Number(cfg.steps[idx]) || 0;
+    }
+    return Number(cfg.stepValue) || 0;
   }
 
   getUpgradeCost(id, currentLevel = this.getUpgradeLevel(id)) {
@@ -132,9 +169,10 @@ export class MetaManager {
     };
   }
 
-  // Datavetoinen kerroinkooste: kytketään UpgradeManageriin ja krediittilaskentaan
-  getModifiers() {
+  // Datavetoinen kerroinkooste: kun meta.enabled === false, kaikki kertoimet ovat 0/1x (puhdas 0-meta-haaste)
+  getModifiers({ ignoreDisabled = false } = {}) {
     const meta = this.storage.getMeta();
+    const enabled = Boolean(meta.enabled);
     const totals = {
       maxHpBonus: 0,
       damageBonus: 0,
@@ -146,15 +184,18 @@ export class MetaManager {
       currencyBonus: 0,
     };
 
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
-      const lv = Math.max(0, Math.min(cfg.maxLevel, Math.floor(meta.upgrades[cfg.id] || 0)));
-      if (lv <= 0 || !cfg.effect) continue;
-      if (cfg.effect in totals) {
-        totals[cfg.effect] += lv * cfg.stepValue;
+    if (enabled || ignoreDisabled) {
+      for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+        const lv = Math.max(0, Math.min(cfg.maxLevel, Math.floor(meta.upgrades[cfg.id] || 0)));
+        if (lv <= 0 || !cfg.effect) continue;
+        if (cfg.effect in totals) {
+          totals[cfg.effect] += this.getUpgradeTotalValue(cfg, lv);
+        }
       }
     }
 
     return {
+      enabled,
       ...totals,
       damageMult: 1 + totals.damageBonus,
       fireRateMult: 1 + totals.fireRateBonus,
@@ -166,7 +207,7 @@ export class MetaManager {
     };
   }
 
-  // Deterministinen kokonaiskrediittilaskenta kierrokselta (delta-tallennuksen pohja)
+  // Deterministinen kokonaiskrediittilaskenta kierrokselta
   calculateRunCredits({
     runTime = 0,
     runKills = 0,
@@ -250,8 +291,7 @@ export class MetaManager {
     };
   }
 
-  formatEffectValue(cfg, level) {
-    const val = Math.max(0, level) * (cfg.stepValue || 0);
+  formatRawValue(cfg, val) {
     if (cfg.format === "flat") {
       return `+${Math.round(val)} ${cfg.unit || ""}`.trim();
     }
@@ -259,8 +299,14 @@ export class MetaManager {
     return `+${pct}% ${cfg.unit || ""}`.trim();
   }
 
+  formatEffectValue(cfg, level) {
+    const val = this.getUpgradeTotalValue(cfg, level);
+    return this.formatRawValue(cfg, val);
+  }
+
   getShopItems() {
     const currency = this.getCurrency();
+    const enabled = this.isEnabled();
     const items = [];
 
     for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
@@ -268,6 +314,7 @@ export class MetaManager {
       const isMax = level >= cfg.maxLevel;
       const cost = this.getUpgradeCost(cfg.id, level);
       const canAfford = !isMax && cost !== null && currency >= cost;
+      const nextStepVal = isMax ? 0 : this.getUpgradeStepValue(cfg, level);
 
       items.push({
         id: cfg.id,
@@ -279,8 +326,10 @@ export class MetaManager {
         isMax,
         cost,
         canAfford,
+        enabled,
         currentText: level > 0 ? this.formatEffectValue(cfg, level) : `0 ${cfg.unit || ""}`.trim(),
         nextText: isMax ? "MAX" : this.formatEffectValue(cfg, level + 1),
+        nextDeltaText: isMax ? "" : this.formatRawValue(cfg, nextStepVal),
         desc: cfg.desc,
       });
     }
@@ -288,7 +337,6 @@ export class MetaManager {
     return items;
   }
 
-  // Debug-apumetodit testaamiseen (window.survivorDebug käyttää Osassa 2/2)
   addCurrency(amount) {
     return this.storage.addCurrency(amount);
   }
@@ -326,6 +374,7 @@ export class MetaManager {
     const meta = this.storage.getMeta();
     return this.storage.setMetaState({
       currency: keepCurrency ? meta.currency : 0,
+      enabled: true,
       upgrades: {},
     });
   }

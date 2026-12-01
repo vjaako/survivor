@@ -65,6 +65,7 @@ export class StorageManager {
       },
       meta: {
         currency: 0,
+        enabled: true,
         upgrades: {},
       },
       // Valmis laajennuspohja Vaiheelle 7 (saavutuskokoelma)
@@ -118,6 +119,7 @@ export class StorageManager {
       },
       meta: {
         currency: Math.floor(clampNumber(rawMeta.currency, 0, 1e12, 0)),
+        enabled: typeof rawMeta.enabled === "boolean" ? rawMeta.enabled : true,
         upgrades: sanitizeMetaUpgrades(rawMeta.upgrades),
       },
       compendium: {
@@ -183,8 +185,15 @@ export class StorageManager {
   getMeta() {
     return {
       currency: this.data.meta.currency,
+      enabled: Boolean(this.data.meta.enabled),
       upgrades: { ...this.data.meta.upgrades },
     };
+  }
+
+  setMetaEnabled(enabled) {
+    this.data.meta.enabled = Boolean(enabled);
+    this.save();
+    return this.getMeta();
   }
 
   addCurrency(amount) {
@@ -210,11 +219,13 @@ export class StorageManager {
     return { ok: true, currency: this.data.meta.currency };
   }
 
-  setMetaState({ currency, upgrades } = {}) {
+  setMetaState({ currency, enabled, upgrades } = {}) {
     const nextCurrency =
       currency !== undefined
         ? Math.floor(clampNumber(currency, 0, 1e12, this.data.meta.currency))
         : this.data.meta.currency;
+    const nextEnabled =
+      enabled !== undefined ? Boolean(enabled) : Boolean(this.data.meta.enabled);
     const nextUpgrades =
       upgrades !== undefined
         ? sanitizeMetaUpgrades(upgrades)
@@ -222,6 +233,7 @@ export class StorageManager {
 
     this.data.meta = {
       currency: nextCurrency,
+      enabled: nextEnabled,
       upgrades: nextUpgrades,
     };
     this.save();
@@ -234,7 +246,6 @@ export class StorageManager {
     return this.getStats();
   }
 
-  // Kirjaa kierroksen edistyksen erotuksina (delta), jotta Revive ei tuplalaske
   recordRunProgress({
     deltaTime = 0,
     deltaKills = 0,
@@ -271,7 +282,6 @@ export class StorageManager {
     };
   }
 
-  // Nollaa tilastot, metaprogressiot ja saavutukset, mutta säilyttää käyttäjän asetukset
   resetProgress() {
     const def = this.getDefaultData();
     this.data.stats = def.stats;
