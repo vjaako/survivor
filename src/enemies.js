@@ -12,6 +12,7 @@ export class EnemyManager {
     this.list = [];
     this.projectiles = [];
     this.hazardRings = [];
+    this.hazardZones = [];
     this.nextId = 1;
     this.animTime = 0;
 
@@ -29,6 +30,7 @@ export class EnemyManager {
     this.list = [];
     this.projectiles = [];
     this.hazardRings = [];
+    this.hazardZones = [];
     this.nextId = 1;
     this.animTime = 0;
   }
@@ -59,42 +61,72 @@ export class EnemyManager {
     return true;
   }
 
-  createEnemy(base, x, y, hpScale = 1) {
-    const scaledHp = Math.round(base.hp * hpScale);
+  createEnemy(base, x, y, hpScale = 1, options = null) {
+    const isElite = Boolean(options?.isElite) && !base.isBoss;
+    const eliteCfg = ENEMY_CONFIG.elite || {};
+    const effCfg = isElite
+      ? {
+          ...base,
+          shootRange: base.shootRange
+            ? base.shootRange * (eliteCfg.shootRangeMult || 1.12)
+            : base.shootRange,
+          projectileDamage: base.projectileDamage
+            ? Math.max(base.projectileDamage, eliteCfg.projectileDamage || 2)
+            : base.projectileDamage,
+          chargeTriggerRange: base.chargeTriggerRange
+            ? base.chargeTriggerRange * (eliteCfg.chargeRangeMult || 1.15)
+            : base.chargeTriggerRange,
+          chargeDuration: base.chargeDuration
+            ? base.chargeDuration * (eliteCfg.chargeDurationMult || 1.24)
+            : base.chargeDuration,
+        }
+      : base;
+
+    const hpMult = isElite ? eliteCfg.hpMult || 3.4 : 1;
+    const speedMult = isElite ? eliteCfg.speedMult || 1.18 : 1;
+    const scaledHp = Math.round(base.hp * hpScale * hpMult);
     const enemy = {
       id: this.nextId++,
       type: base.id,
-      name: base.name,
+      name: isElite ? `ELIITTI-${base.name}` : base.name,
       isBoss: Boolean(base.isBoss),
+      isElite,
       bossArchetype: base.bossArchetype || (base.isBoss ? "warden" : null),
       x,
       y,
-      speed: base.speed + Math.random() * (base.speedVariance || 0),
+      speed: (base.speed + Math.random() * (base.speedVariance || 0)) * speedMult,
       hp: scaledHp,
       maxHp: scaledHp,
       hpScale,
-      damage: base.damage,
-      xpValue: base.xpValue,
-      ch: base.ch || null,
+      damage: isElite ? Math.max(base.damage, eliteCfg.minDamage || 2) : base.damage,
+      xpValue: Math.round(base.xpValue * (isElite ? eliteCfg.xpMult || 3 : 1)),
+      ch: isElite ? base.eliteCh || (base.ch ? base.ch.toUpperCase() : null) : base.ch || null,
       windupCh: base.windupCh || null,
       chargeCh: base.chargeCh || null,
       glyphs: base.glyphs || null,
       windupGlyphs: base.windupGlyphs || null,
-      color: base.color,
+      color: isElite ? PALETTE.dangerWarning : base.color,
       hpTiers: base.hpTiers || PALETTE.enemyHpTiers,
       material: base.material,
       size: base.size || 1,
       hitRadius: base.hitRadius || 0.55,
-      knockbackResist: base.knockbackResist || 0,
-      slowResist: base.slowResist || 0,
+      knockbackResist: isElite
+        ? Math.max(base.knockbackResist || 0, eliteCfg.minKnockbackResist || 0.86)
+        : base.knockbackResist || 0,
+      slowResist: isElite
+        ? Math.max(base.slowResist || 0, eliteCfg.minSlowResist || 0.45)
+        : base.slowResist || 0,
       slowTimer: 0,
       slowFactor: 0,
       hitFlashTimer: 0,
-      cfg: base,
+      hitsTaken: 0,
+      maxSingleHit: 0,
+      dpsBucket: 0,
+      cfg: effCfg,
     };
 
     if (base.id === "shooter") {
-      enemy.shootTimer = base.shootCooldown * (0.4 + Math.random() * 0.5);
+      enemy.shootTimer = effCfg.shootCooldown * (isElite ? 0.25 : 0.4 + Math.random() * 0.5);
       enemy.windupTimer = 0;
       enemy.strafeDir = Math.random() < 0.5 ? -1 : 1;
     }
@@ -102,7 +134,7 @@ export class EnemyManager {
     if (base.id === "charger") {
       enemy.aiState = "chase"; // "chase" | "charge_windup" | "charging" | "recover"
       enemy.stateTimer = 0;
-      enemy.chargeTimer = base.chargeCooldown * (0.35 + Math.random() * 0.45);
+      enemy.chargeTimer = effCfg.chargeCooldown * (isElite ? 0.22 : 0.35 + Math.random() * 0.45);
       enemy.chargeDirX = 0;
       enemy.chargeDirY = 0;
       enemy.trailAccum = 0;
@@ -111,9 +143,11 @@ export class EnemyManager {
     if (base.isBoss) {
       enemy.aiState = "chase";
       enemy.stateTimer = 0;
-      enemy.attackTimer = 2.2;
+      enemy.attackTimer = 1.0;
       enemy.attackIndex = 0;
       enemy.radialSpin = 0;
+      enemy.radialWavesLeft = 0;
+      enemy.radialWaveTimer = 0;
       enemy.chargeDirX = 0;
       enemy.chargeDirY = 0;
       enemy.trailAccum = 0;
@@ -210,7 +244,7 @@ export class EnemyManager {
 
   spawnBoss(cols, rows, playerX, playerY, typeId = "boss_warden", hpScale = 1) {
     const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.boss_warden;
-    const pos = this.pickEdgeSpawnPos(cols, rows, playerX, playerY, 2.0);
+    const pos = this.pickEdgeSpawnPos(cols, rows, playerX, playerY, 0.5);
     const boss = this.createEnemy(base, pos.x, pos.y, hpScale);
     this.list.push(boss);
     return boss;
@@ -283,11 +317,65 @@ export class EnemyManager {
     });
   }
 
+  spawnHazardZone(
+    x,
+    y,
+    {
+      radius = 2.15,
+      windupDuration = 1.25,
+      activeDuration = 0.24,
+      damagePct = 0.35,
+      minDamage = 2,
+      isBossStrike = false,
+    } = {}
+  ) {
+    if (this.hazardZones.length >= 8) {
+      this.hazardZones.shift();
+    }
+    this.hazardZones.push({
+      x,
+      y,
+      radius,
+      state: "windup", // "windup" | "active"
+      timer: windupDuration,
+      windupDuration,
+      activeDuration,
+      damagePct,
+      minDamage,
+      isBossStrike,
+      hitPlayer: false,
+    });
+  }
+
   damageEnemy(index, amount, knockbackX = 0, knockbackY = 0) {
     const enemy = this.list[index];
     if (!enemy) return null;
 
-    enemy.hp -= amount;
+    let applied = amount;
+    if (enemy.isBoss && applied > 0) {
+      const maxHp = Math.max(1, enemy.maxHp || 1);
+      const maxHitPct = ENEMY_CONFIG.bossMaxHitPct || 0;
+      if (maxHitPct > 0) {
+        applied = Math.min(applied, maxHp * maxHitPct);
+      }
+
+      const softRate = maxHp * (ENEMY_CONFIG.bossDpsSoftCapRate || 0);
+      if (softRate > 0) {
+        const bucketMax = maxHp * (ENEMY_CONFIG.bossDpsBucketMax || 0.04);
+        const excessMult = ENEMY_CONFIG.bossDpsExcessMult ?? 0.14;
+        const freeSpace = Math.max(0, bucketMax - (enemy.dpsBucket || 0));
+        const fullPart = Math.min(applied, freeSpace);
+        const excessPart = Math.max(0, applied - fullPart);
+        applied = Math.max(1, fullPart + excessPart * excessMult);
+        enemy.dpsBucket = Math.min(bucketMax, (enemy.dpsBucket || 0) + applied);
+      }
+    }
+
+    enemy.hp -= applied;
+    enemy.hitsTaken = (enemy.hitsTaken || 0) + 1;
+    if (applied > (enemy.maxSingleHit || 0)) {
+      enemy.maxSingleHit = applied;
+    }
     enemy.hitFlashTimer = ENEMY_CONFIG.hitFlashDuration;
 
     const kbFactor = 1 - Math.max(0, Math.min(1, enemy.knockbackResist || 0));
@@ -323,6 +411,7 @@ export class EnemyManager {
     }
 
     this.hazardRings = [];
+    this.hazardZones = [];
   }
 
   // Pitää tavalliset viholliset kaikkien aktiivisten pomojen suojavyöhykkeen ulkopuolella
@@ -366,6 +455,12 @@ export class EnemyManager {
 
     if (this.isWindupState(enemy)) {
       return Math.floor(this.animTime * 14) % 2 === 0
+        ? PALETTE.dangerWarning
+        : PALETTE.dangerOrange;
+    }
+
+    if (enemy.isElite) {
+      return Math.floor(this.animTime * 8) % 2 === 0
         ? PALETTE.dangerWarning
         : PALETTE.dangerOrange;
     }
@@ -593,13 +688,13 @@ export class EnemyManager {
     const moveSpd = enemy.speed * speedMult;
 
     if (enemy.aiState === "chase") {
-      const catchup = dist > 26 ? 1.45 : 1.0;
+      const catchup = dist > 12 ? 1.85 : 1.0;
       enemy.x += nx * moveSpd * catchup * dt;
       enemy.y += ny * moveSpd * catchup * dt;
 
       enemy.attackTimer -= dt;
       if (enemy.attackTimer <= 0 && dist <= 23) {
-        const useRadial = enemy.attackIndex % 2 === 0;
+        const useRadial = enemy.attackIndex % 2 === 0 || dist > 16;
         enemy.attackIndex += 1;
 
         if (useRadial) {
@@ -622,9 +717,23 @@ export class EnemyManager {
       enemy.stateTimer -= dt;
 
       if (enemy.stateTimer <= 0) {
-        const count = cfg.radialCount || 8;
+        enemy.aiState = "radial_fire";
+        enemy.radialWavesLeft = cfg.radialWaves || 2;
+        enemy.radialWaveTimer = 0;
+      }
+      return;
+    }
+
+    if (enemy.aiState === "radial_fire") {
+      enemy.x += nx * moveSpd * 0.2 * dt;
+      enemy.y += ny * moveSpd * 0.2 * dt;
+      enemy.radialWaveTimer -= dt;
+
+      if (enemy.radialWaveTimer <= 0 && enemy.radialWavesLeft > 0) {
+        const count = cfg.radialCount || 10;
+        const aimAngle = Math.atan2(dy, dx);
         for (let k = 0; k < count; k++) {
-          const angle = enemy.radialSpin + (k / count) * Math.PI * 2;
+          const angle = aimAngle + (k / count) * Math.PI * 2;
           this.spawnProjectile(
             enemy.x,
             enemy.y,
@@ -635,8 +744,12 @@ export class EnemyManager {
             cfg.radialDamage || 1
           );
         }
-        enemy.radialSpin += Math.PI / count;
+        enemy.radialWavesLeft -= 1;
+        enemy.radialWaveTimer = cfg.radialWaveInterval || 0.66;
         audio?.playBossAttack("radial");
+      }
+
+      if (enemy.radialWavesLeft <= 0) {
         enemy.aiState = "recover";
         enemy.stateTimer = cfg.recoverDuration;
       }
@@ -693,7 +806,7 @@ export class EnemyManager {
     let pullY = 0;
 
     if (enemy.aiState === "chase") {
-      const catchup = dist > 26 ? 1.45 : 1.0;
+      const catchup = dist > 14 ? 1.75 : 1.0;
       enemy.x += nx * moveSpd * catchup * dt;
       enemy.y += ny * moveSpd * catchup * dt;
 
@@ -709,7 +822,7 @@ export class EnemyManager {
         } else {
           enemy.aiState = "pulse_windup";
           enemy.stateTimer = cfg.pulseWindup;
-          enemy.crossAngle = (enemy.attackIndex % 4 < 2) ? 0 : Math.PI / 4;
+          enemy.crossAngle = Math.atan2(dy, dx);
           enemy.pullTriggered = false;
           particles?.spawnBossTelegraph(enemy.x, enemy.y, "vortex");
         }
@@ -723,6 +836,7 @@ export class EnemyManager {
       enemy.stateTimer -= dt;
       if (enemy.stateTimer <= 0) {
         enemy.aiState = "spiral_fire";
+        enemy.radialSpin = Math.atan2(dy, dx);
         enemy.spiralWavesLeft = cfg.spiralWaves || 3;
         enemy.spiralWaveTimer = 0;
       }
@@ -822,7 +936,7 @@ export class EnemyManager {
     const moveSpd = enemy.speed * speedMult;
 
     if (enemy.aiState === "chase") {
-      const catchup = dist > 26 ? 1.45 : 1.0;
+      const catchup = dist > 14 ? 1.75 : 1.0;
       enemy.x += nx * moveSpd * catchup * dt;
       enemy.y += ny * moveSpd * catchup * dt;
 
@@ -999,6 +1113,26 @@ export class EnemyManager {
     }
   }
 
+  updateHazardZones(dt, playerX, playerY) {
+    for (let i = this.hazardZones.length - 1; i >= 0; i--) {
+      const z = this.hazardZones[i];
+      z.timer -= dt;
+      if (z.state === "windup") {
+        if (z.timer <= 0) {
+          z.state = "active";
+          z.timer = z.activeDuration;
+        }
+      } else if (z.timer <= 0) {
+        this.hazardZones.splice(i, 1);
+        continue;
+      }
+
+      if (Math.hypot(z.x - playerX, z.y - playerY) > this.activeRadius) {
+        this.hazardZones.splice(i, 1);
+      }
+    }
+  }
+
   update(dt, playerX, playerY, cols, rows, particles = null, audio = null) {
     this.animTime += dt;
     let playerPullX = 0;
@@ -1007,6 +1141,10 @@ export class EnemyManager {
     for (const enemy of this.list) {
       if (enemy.hitFlashTimer > 0) {
         enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - dt);
+      }
+      if (enemy.isBoss && enemy.dpsBucket > 0) {
+        const softRate = Math.max(1, enemy.maxHp || 1) * (ENEMY_CONFIG.bossDpsSoftCapRate || 0.068);
+        enemy.dpsBucket = Math.max(0, enemy.dpsBucket - softRate * dt);
       }
       if (enemy.slowTimer > 0) {
         enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
@@ -1045,6 +1183,7 @@ export class EnemyManager {
     this.keepBossClearance();
     this.updateProjectiles(dt, playerX, playerY);
     this.updateHazardRings(dt, playerX, playerY);
+    this.updateHazardZones(dt, playerX, playerY);
     this.pruneDistantEnemies(playerX, playerY);
 
     return { playerPullX, playerPullY };
@@ -1094,6 +1233,39 @@ export class EnemyManager {
       Math.floor(this.animTime * 16) % 2 === 0
         ? PALETTE.dangerWarning
         : PALETTE.dangerOrange;
+
+    // 0. Sektorilukitukset (telegrafoidut kohdistusiskut)
+    for (const z of this.hazardZones) {
+      const zx = centerX + (z.x - camX);
+      const zy = centerY + (z.y - camY);
+      const r = z.radius;
+
+      if (z.state === "windup") {
+        const progress = 1 - Math.max(0, z.timer / Math.max(0.05, z.windupDuration));
+        const pulseFast = progress > 0.65;
+        const zColor =
+          Math.floor(this.animTime * (pulseFast ? 20 : 10)) % 2 === 0
+            ? PALETTE.dangerWarning
+            : PALETTE.dangerOrange;
+        const steps = 16;
+        for (let s = 0; s < steps; s++) {
+          const a = (s / steps) * Math.PI * 2;
+          const ch = pulseFast ? (s % 2 === 0 ? "!" : "·") : s % 4 === 0 ? "+" : "·";
+          grid.setCell(zx + Math.cos(a) * r, zy + Math.sin(a) * r, ch, zColor, 5);
+        }
+        grid.setCell(zx, zy, pulseFast ? "×" : "!", zColor, 5);
+      } else {
+        const rCeil = Math.ceil(r);
+        for (let oy = -rCeil; oy <= rCeil; oy++) {
+          for (let ox = -rCeil; ox <= rCeil; ox++) {
+            const d = Math.hypot(ox, oy);
+            if (d > r) continue;
+            const ch = d < 0.9 ? "▓" : d < r - 0.6 ? "▒" : "░";
+            grid.setCell(zx + ox, zy + oy, ch, warnColor, 7);
+          }
+        }
+      }
+    }
 
     // 1. Laajenevat aukolliset vaararenkaat (Ydinkolossi)
     for (const r of this.hazardRings) {

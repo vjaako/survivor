@@ -9,6 +9,12 @@ import {
 import { GameSimulation, FIXED_DT } from "./sim.js";
 import { createRng } from "./rng.js";
 
+const BOSS_TYPE_ORDER = ["boss_warden", "boss_vortex", "boss_colossus"];
+const AFK_LIMIT_SEC = 20.0;
+const BOSS_TTK_MIN_SEC = 7.0;
+const BOSS_TTK_MEDIAN_MIN_SEC = 10.0;
+const BOSS_TTK_MEDIAN_MAX_SEC = 50.0;
+
 function nowMs() {
   return globalThis.performance?.now ? globalThis.performance.now() : Date.now();
 }
@@ -25,6 +31,20 @@ function formatTime(seconds) {
   const mins = String(Math.floor(total / 60)).padStart(2, "0");
   const secs = String(total % 60).padStart(2, "0");
   return `${mins}:${secs}`;
+}
+
+function calcMedian(arr) {
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+  const sorted = [...arr].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function calcAvg(arr) {
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+  return arr.reduce((sum, v) => sum + v, 0) / arr.length;
 }
 
 function pointToSegmentDist(px, py, ax, ay, bx, by) {
@@ -48,6 +68,7 @@ function isOnScreen(x, y, px, py, cols, rows) {
 function normalizeSkill(skill) {
   const k = String(skill || "human_optimal").toLowerCase().trim();
   if (k === "average") return "average";
+  if (k === "afk") return "afk";
   return "human_optimal";
 }
 
@@ -68,8 +89,8 @@ export const BUILD_PROFILES = {
     coreWeapons: ["pulse", "orbit"],
     supportWeapons: ["lance", "lightning"],
     corePassives: ["haste", "speed", "might", "vitality"],
-    idealMin: 4.8,
-    idealMax: 9.0,
+    idealMin: 5.8,
+    idealMax: 10.6,
   },
   lightning_lance: {
     id: "lightning_lance",
@@ -280,6 +301,7 @@ export class SurvivorBot {
     this.telegraphSeenAt = new Map();
     this.projSeenAt = new WeakMap();
     this.ringSeenAt = new WeakMap();
+    this.zoneSeenAt = new WeakMap();
   }
 
   rand() {
@@ -318,7 +340,6 @@ export class SurvivorBot {
       const onScreen = isOnScreen(e.x, e.y, px, py, cols, rows);
 
       if (!onScreen) {
-        // Ruudun ulkopuolella oleva Pomo: vain reunasuuntamerkki (▲/▼/◄/►), ei tarkkaa etäisyyttä/telegrafointia
         if (e.isBoss) {
           const len = Math.max(0.001, Math.hypot(dx, dy));
           bossEdgeDir = { x: dx / len, y: dy / len };
@@ -348,7 +369,6 @@ export class SurvivorBot {
       }
       nearEnemies.push({ e, dist });
 
-      // Telegrafoinnit havaitaan vasta kun ne ovat näkyneet ruudulla >= perceptionDelay
       const isTelegraphState =
         ((e.type === "charger" || e.isBoss) &&
           (e.aiState === "charge_windup" || e.aiState === "charging")) ||
@@ -415,7 +435,6 @@ export class SurvivorBot {
       }
     }
 
-    // Siivotaan ruudulta poistuneet viholliset & vanhat telegrafoinnit havaintomuistista
     for (const id of this.enemySeenAt.keys()) {
       if (!activeEnemyIds.has(id)) this.enemySeenAt.delete(id);
     }
@@ -423,7 +442,6 @@ export class SurvivorBot {
       if (!activeTelegraphKeys.has(key)) this.telegraphSeenAt.delete(key);
     }
 
-    // Vihollisammukset: vain ruudulla näkyvät ja perceptionDelay:n jälkeen havaitut
     const nearProjs = [];
     let visibleProjectileCount = 0;
     for (const p of sim.enemies.projectiles) {
@@ -440,7 +458,6 @@ export class SurvivorBot {
       }
     }
 
-    // Vaararenkaat (Ydinkolossi): näkyvissä, kun rengas leikkaa ruudun + havaintoviive
     const rings = [];
     for (const r of sim.enemies.hazardRings) {
       const intersectsScreen =
@@ -458,7 +475,23 @@ export class SurvivorBot {
       }
     }
 
-    // Poimittavat kohteet: ruudulta kaikki, ruudun ulkopuolelta VAIN reunasuuntamerkit
+    const zones = [];
+    for (const z of sim.enemies.hazardZones || []) {
+      const intersectsScreen =
+        Math.abs(z.x - px) <= halfW + z.radius + 1 &&
+        Math.abs(z.y - py) <= halfH + z.radius + 1;
+      if (!intersectsScreen) continue;
+
+      let zSeen = this.zoneSeenAt.get(z);
+      if (zSeen === undefined) {
+        zSeen = now;
+        this.zoneSeenAt.set(z, zSeen);
+      }
+      if (now - zSeen >= delay) {
+        zones.push(z);
+      }
+    }
+
     let visibleChest = null;
     let chestEdgeDir = null;
     const visibleFieldItems = [];
@@ -516,6 +549,7 @@ export class SurvivorBot {
       nearestEnemyDist,
       nearProjs,
       rings,
+      zones,
       telegraphs,
       visibleBoss,
       bossEdgeDir,
@@ -533,7 +567,6 @@ export class SurvivorBot {
     const isAverage = this.skill === "average";
     const dodgeScale = isAverage ? 0.44 : 1.0;
 
-    // 220 ms päätösvälillä pelaaja sitoutuu suuntaan koko väliksi -> tarkistetaan keski-, loppu- ja ennakkopiste
     const tHalf = 0.11;
     const tShort = 0.22;
     const tMid = 0.45;
@@ -547,7 +580,6 @@ export class SurvivorBot {
 
     let score = 0;
 
-    // 1. Näkyvien vihollisten väistö (ennakoidaan liike, ettei kävellä läheisen vihollisen läpi 220 ms välillä)
     let crowdAhead = 0;
     const hardMult = isAverage ? 0.68 : 1.0;
 
@@ -587,7 +619,6 @@ export class SurvivorBot {
 
     score -= crowdAhead * (isAverage ? 7 : 12);
 
-    // 2. Havaittujen vihollisammusten väistö (0..0.68 s ennakointi)
     const vxP = dirX * ctx.speed;
     const vyP = dirY * ctx.speed;
     const projMargin = isAverage ? 1.6 : 2.15;
@@ -614,7 +645,6 @@ export class SurvivorBot {
       }
     }
 
-    // 3. Ydinkolossin aukollinen vaararengas (käyttää normaaleja 16 suuntaa, ei tarkkaa kulma-oikopolkua)
     for (let i = 0; i < ctx.rings.length; i++) {
       const r = ctx.rings[i];
       const dNow = Math.hypot(ctx.px - r.x, ctx.py - r.y);
@@ -652,7 +682,27 @@ export class SurvivorBot {
       }
     }
 
-    // 4. Havaitut rynnijän ja pomojen telegrafoinnit
+    for (let i = 0; i < (ctx.zones || []).length; i++) {
+      const z = ctx.zones[i];
+      const safeR = (z.radius || 1.9) + 0.95;
+      const dNow = Math.hypot(ctx.px - z.x, ctx.py - z.y);
+      const d0 = Math.hypot(p0x - z.x, p0y - z.y);
+      const d1 = Math.hypot(p1x - z.x, p1y - z.y);
+      const d2 = Math.hypot(p2x - z.x, p2y - z.y);
+      const urgent = z.state === "active" ? 2.8 : z.timer <= 0.95 ? 2.2 : 1.4;
+
+      const dMin = Math.min(d0, d1);
+      if (dMin < safeR) {
+        score -= (safeR - dMin) * 260 * urgent * dodgeScale;
+      }
+      if (d2 < safeR) {
+        score -= (safeR - d2) * 160 * urgent * dodgeScale;
+      }
+      if (dNow < safeR + 0.4 && d2 > dNow) {
+        score += (d2 - dNow) * 145 * urgent * dodgeScale;
+      }
+    }
+
     for (let i = 0; i < ctx.telegraphs.length; i++) {
       const t = ctx.telegraphs[i];
       if (t.kind === "line") {
@@ -690,7 +740,6 @@ export class SurvivorBot {
       }
     }
 
-    // 5. Build-kohtainen taisteluetäisyys näkyvään pomoon tai lähimpään viholliseen + ruudun ulkopuolisen pomon suuntamerkki
     if (ctx.visibleBoss) {
       const b = ctx.visibleBoss;
       const curD = Math.hypot(ctx.px - b.x, ctx.py - b.y);
@@ -710,7 +759,6 @@ export class SurvivorBot {
       score += (ctx.nearestEnemyDist - nextD) * 7.5;
     }
 
-    // 6. Kultainen Pomoarkku (▣) — joko ruudulla tai reunan suuntamerkkinä
     if (ctx.visibleChest) {
       const curD = Math.hypot(ctx.px - ctx.visibleChest.x, ctx.py - ctx.visibleChest.y);
       const nextD = Math.hypot(p2x - ctx.visibleChest.x, p2y - ctx.visibleChest.y);
@@ -719,7 +767,6 @@ export class SurvivorBot {
       score += (dirX * ctx.chestEdgeDir.x + dirY * ctx.chestEdgeDir.y) * 32;
     }
 
-    // 7. Taktiset kenttäesineet (ruudulla olevat + ruudun ulkopuoliset reunasuuntamerkit ◉/Ø/»)
     for (let i = 0; i < ctx.visibleFieldItems.length; i++) {
       const { p, dist } = ctx.visibleFieldItems[i];
       const nextD = Math.hypot(p2x - p.x, p2y - p.y);
@@ -768,7 +815,6 @@ export class SurvivorBot {
       }
     }
 
-    // 8. Ruudulla näkyvien XP-kristallien aktiivinen keruu
     if (ctx.nearXp.length > 0) {
       let xpPull = 0;
       const limit = Math.min(36, ctx.nearXp.length);
@@ -782,7 +828,6 @@ export class SurvivorBot {
       score += Math.min(50, xpPull * xpGainMult);
     }
 
-    // 9. Liikkeen jatkuvuus (ihmismäinen pehmeä kääntyminen)
     if (dirX !== 0 || dirY !== 0) {
       score += (dirX * this.lastDirX + dirY * this.lastDirY) * 3.5 + 1.2;
     } else {
@@ -793,8 +838,10 @@ export class SurvivorBot {
   }
 
   getMoveVector(sim, dt = FIXED_DT, cols = 50, rows = 34) {
-    // Päivitetään havaintomuisti jatkuvasti ruudulla näkyvien kohteiden osalta,
-    // mutta ohjauspäätös muuttuu VAIN reaktioajan (200–250 ms) välein — ei 1-framen oikopolkua!
+    if (this.skill === "afk") {
+      return { x: 0, y: 0 };
+    }
+
     this.decisionTimer -= dt;
     const ctx = this.buildSpatialContext(sim, cols, rows);
 
@@ -848,6 +895,8 @@ export class SurvivorBot {
     const hasForcedCore = coreWeapons.size > 0;
 
     let ownedWeaponCount = 0;
+    let ownedCoreCount = 0;
+    let allCoreMaxed = hasForcedCore;
     let highestNonEvoLv = 0;
     let focusWeaponId = null;
 
@@ -856,6 +905,12 @@ export class SurvivorBot {
       const isEvo = Boolean(upgrades.evolutions[wId]);
       if (lv > 0 || isEvo) {
         ownedWeaponCount += 1;
+        if (coreWeapons.has(wId)) {
+          ownedCoreCount += 1;
+        }
+      }
+      if (coreWeapons.has(wId) && !isEvo && lv < WEAPONS[wId].maxLevel) {
+        allCoreMaxed = false;
       }
       const isFocusEligible = !hasForcedCore || coreWeapons.has(wId);
       if (
@@ -870,6 +925,8 @@ export class SurvivorBot {
       }
     }
 
+    const missingCoreCount = Math.max(0, coreWeapons.size - ownedCoreCount);
+    const projectedWeaponCount = ownedWeaponCount + missingCoreCount;
     const hpRatio = player.hp / Math.max(1, player.maxHp);
     let bestIdx = 0;
     let bestScore = -Infinity;
@@ -902,7 +959,12 @@ export class SurvivorBot {
             if (lv === maxLv - 1) score += 60;
             if (hasPairPassive) score += 35;
           } else if (supportWeapons.has(key)) {
-            score = lv > 0 ? 52 + lv * 10 : ownedWeaponCount < 3 ? 42 : 12;
+            if (lv > 0) {
+              score = allCoreMaxed ? 150 + lv * 20 : 88 + lv * 14;
+              if (hasPairPassive) score += 20;
+            } else {
+              score = projectedWeaponCount < 3 ? 112 : 12;
+            }
           } else {
             score = lv > 0 ? 30 + lv * 6 : 6;
           }
@@ -1012,7 +1074,7 @@ export function buildDeathsByStage(results = []) {
   for (const r of results) {
     if (r.victory) {
       wins += 1;
-    } else if (r.outcome === "timeout") {
+    } else if (r.outcome === "timeout" || r.outcome === "afk_survived") {
       timeouts += 1;
     } else {
       const s = Math.max(1, Math.min(totalStages, r.stageReached || 1));
@@ -1050,6 +1112,166 @@ export function formatDeathsByStage(deathsByStage) {
     .join(" ");
 }
 
+function aggregateStageMetrics(results = []) {
+  const timeline = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
+  const totalStages = Math.max(1, timeline.length);
+  const stages = [];
+
+  for (let i = 0; i < totalStages; i++) {
+    const st = timeline[i];
+    let reached = 0;
+    let sumAvgEnemies = 0;
+    let sumAvgVisible = 0;
+    let sumPeakEnemies = 0;
+    let maxPeakEnemies = 0;
+    let sumPeakVisible = 0;
+    let sumHits = 0;
+    let sumDamage = 0;
+
+    for (const r of results) {
+      const m = r.stageMetrics?.[i];
+      if (!m || !m.reached) continue;
+      reached += 1;
+      sumAvgEnemies += m.avgEnemies || 0;
+      sumAvgVisible += m.avgVisible || 0;
+      sumPeakEnemies += m.peakEnemies || 0;
+      if ((m.peakEnemies || 0) > maxPeakEnemies) {
+        maxPeakEnemies = m.peakEnemies || 0;
+      }
+      sumPeakVisible += m.peakVisible || 0;
+      sumHits += m.hits || 0;
+      sumDamage += m.damage || 0;
+    }
+
+    const denom = Math.max(1, reached);
+    stages.push({
+      stage: i + 1,
+      id: st?.id || `stage_${i + 1}`,
+      type: st?.type || "normal",
+      reached,
+      avgEnemies: reached > 0 ? sumAvgEnemies / denom : 0,
+      avgVisible: reached > 0 ? sumAvgVisible / denom : 0,
+      avgPeakEnemies: reached > 0 ? sumPeakEnemies / denom : 0,
+      maxPeakEnemies,
+      avgPeakVisible: reached > 0 ? sumPeakVisible / denom : 0,
+      avgHits: reached > 0 ? sumHits / denom : 0,
+      avgDamage: reached > 0 ? sumDamage / denom : 0,
+    });
+  }
+
+  return stages;
+}
+
+function aggregateBossMetrics(results = []) {
+  const byType = {};
+  for (const bType of BOSS_TYPE_ORDER) {
+    byType[bType] = {
+      type: bType,
+      kills: 0,
+      ttks: [],
+      hits: [],
+      maxHitPcts: [],
+    };
+  }
+
+  for (const r of results) {
+    const kills = Array.isArray(r.bossKills) ? r.bossKills : [];
+    for (const k of kills) {
+      if (!k || !k.type) continue;
+      if (!byType[k.type]) {
+        byType[k.type] = { type: k.type, kills: 0, ttks: [], hits: [], maxHitPcts: [] };
+      }
+      const bucket = byType[k.type];
+      bucket.kills += 1;
+      if (Number.isFinite(k.ttk)) bucket.ttks.push(k.ttk);
+      if (Number.isFinite(k.hitsTaken)) bucket.hits.push(k.hitsTaken);
+      if (Number.isFinite(k.maxSingleHitPct)) bucket.maxHitPcts.push(k.maxSingleHitPct);
+    }
+  }
+
+  const summary = {};
+  for (const [bType, b] of Object.entries(byType)) {
+    const minTtk = b.ttks.length > 0 ? Math.min(...b.ttks) : null;
+    const maxTtk = b.ttks.length > 0 ? Math.max(...b.ttks) : null;
+    const medianTtk = calcMedian(b.ttks);
+    const avgTtk = calcAvg(b.ttks);
+    const minHits = b.hits.length > 0 ? Math.min(...b.hits) : null;
+    const medianHits = calcMedian(b.hits);
+    const avgHits = calcAvg(b.hits);
+    const avgMaxHitPct = calcAvg(b.maxHitPcts);
+    const peakMaxHitPct = b.maxHitPcts.length > 0 ? Math.max(...b.maxHitPcts) : null;
+
+    summary[bType] = {
+      type: bType,
+      kills: b.kills,
+      minTtk,
+      medianTtk,
+      avgTtk,
+      maxTtk,
+      minHits,
+      medianHits,
+      avgHits,
+      avgMaxHitPct,
+      peakMaxHitPct,
+    };
+  }
+
+  return summary;
+}
+
+export function formatStageMetricsTable(stageMetrics = []) {
+  return stageMetrics.map((s) => ({
+    vaihe: s.type === "boss" ? `V${s.stage}(POMO)` : `V${s.stage}`,
+    id: s.id,
+    saavutettu: s.reached,
+    kaVih: Number(s.avgEnemies.toFixed(1)),
+    kaRuudulla: Number(s.avgVisible.toFixed(1)),
+    kaHuippu: Number(s.avgPeakEnemies.toFixed(1)),
+    maxHuippu: s.maxPeakEnemies,
+    kaOsumat: Number(s.avgHits.toFixed(2)),
+    kaVahinko: Number(s.avgDamage.toFixed(2)),
+  }));
+}
+
+export function formatBossMetricsTable(scenarios = []) {
+  const rows = [];
+  for (const sc of scenarios) {
+    if (!sc || !sc.bossMetrics) continue;
+    for (const bType of BOSS_TYPE_ORDER) {
+      const m = sc.bossMetrics[bType];
+      if (!m || m.kills === 0) continue;
+      rows.push({
+        skenaario: sc.id || `${sc.summary?.profiili}/${sc.summary?.build}`,
+        pomo: bType.replace("boss_", ""),
+        kaadot: m.kills,
+        minTtk: `${m.minTtk.toFixed(1)} s`,
+        medTtk: `${m.medianTtk.toFixed(1)} s`,
+        kaTtk: `${m.avgTtk.toFixed(1)} s`,
+        maxTtk: `${m.maxTtk.toFixed(1)} s`,
+        minOsumat: m.minHits,
+        medOsumat: Math.round(m.medianHits),
+        maxOsumaPct: m.peakMaxHitPct !== null ? `${(m.peakMaxHitPct * 100).toFixed(1)}%` : "-",
+      });
+    }
+  }
+  return rows;
+}
+
+export function formatAfkProbeTable(afkProbe) {
+  if (!afkProbe || !Array.isArray(afkProbe.rows)) return [];
+  return afkProbe.rows.map((r) => ({
+    meta: r.metaLabel,
+    vaihe: r.stageType === "boss" ? `V${r.stage}(POMO)` : `V${r.stage}`,
+    id: r.stageId,
+    saavutettu: `${r.reached}/${r.tested}`,
+    minS: r.minSec !== null ? `${r.minSec.toFixed(1)} s` : "-",
+    medS: r.medianSec !== null ? `${r.medianSec.toFixed(1)} s` : "-",
+    maxS: r.maxSec !== null ? `${r.maxSec.toFixed(1)} s` : "-",
+    "yli20s": `${r.survived20s}/${r.reached}`,
+    tila: r.pass ? "PASS" : "FAIL",
+  }));
+}
+
 export function runHeadlessRun({
   seed = null,
   meta = "none",
@@ -1059,6 +1281,10 @@ export function runHeadlessRun({
   cols = 50,
   rows = 34,
   stopOnVictory = true,
+  afkAtStage = null,
+  afkStageOffset = 0,
+  afkMaxWatch = 45,
+  collectStageMetrics = true,
   verbose = true,
 } = {}) {
   const t0 = nowMs();
@@ -1074,16 +1300,141 @@ export function runHeadlessRun({
 
   sim.reset(metaMods, simRng ? { seed, rng: simRng } : null);
 
+  const timeline = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
+  const totalStagesInit = Math.max(1, timeline.length);
+  const stageBuckets = Array.from({ length: totalStagesInit }, () => ({
+    reached: false,
+    samples: 0,
+    sumEnemies: 0,
+    peakEnemies: 0,
+    sumVisible: 0,
+    peakVisible: 0,
+    hits: 0,
+    damage: 0,
+    timeSec: 0,
+  }));
+
+  const activeBossTracks = new Map();
+  const bossKills = [];
+
+  const targetAfkStage =
+    afkAtStage !== null && afkAtStage !== undefined ? Math.max(1, Math.floor(afkAtStage)) : null;
+  let afkActive = normSkill === "afk";
+  let afkElapsed = 0;
+  let afkBossActiveElapsed = 0;
+  let afkResult = null;
+
   let outcome = "timeout";
   let ticks = 0;
   const maxTicks = Math.ceil(Math.max(10, maxTime) / FIXED_DT);
 
   while (ticks < maxTicks) {
-    const move = bot.getMoveVector(sim, FIXED_DT, cols, rows);
+    // Tarkista vaihekohtaisen AFK-luotaimen laukaisu ennen liikepäätöstä
+    if (!afkActive && targetAfkStage !== null) {
+      const stIdxNow = sim.waves.stageIndex || 0;
+      const stNumNow = stIdxNow + 1;
+      if (stNumNow === targetAfkStage) {
+        const stObj = sim.waves.getCurrentStage();
+        if (stObj?.type === "boss") {
+          if (sim.waves.bossState === "active") {
+            if (afkBossActiveElapsed >= afkStageOffset) {
+              afkActive = true;
+            }
+            afkBossActiveElapsed += FIXED_DT;
+          }
+        } else if (sim.waves.stageTimer >= afkStageOffset) {
+          afkActive = true;
+        }
+      }
+    }
+
+    const move = afkActive
+      ? { x: 0, y: 0 }
+      : bot.getMoveVector(sim, FIXED_DT, cols, rows);
+
+    const dmgBefore = sim.damageTaken;
+    const stageIdxBefore = Math.min(totalStagesInit - 1, Math.max(0, sim.waves.stageIndex || 0));
     const tick = sim.step(FIXED_DT, move.x, move.y, cols, rows);
     ticks += 1;
 
+    // Vaihekohtaisen vihollistiheyden ja paineen keruu (15 tickin / 0.25 s näytteistys)
+    if (collectStageMetrics && !sim.waves.endlessMode) {
+      const bucket = stageBuckets[stageIdxBefore];
+      if (bucket) {
+        bucket.reached = true;
+        bucket.timeSec += FIXED_DT;
+        if (tick.playerDamaged) {
+          bucket.hits += 1;
+          bucket.damage += Math.max(0, sim.damageTaken - dmgBefore);
+        }
+        if (ticks % 15 === 1) {
+          const totalE = sim.enemies.list.length;
+          let visE = 0;
+          const px = sim.player.x;
+          const py = sim.player.y;
+          for (let i = 0; i < totalE; i++) {
+            const e = sim.enemies.list[i];
+            if (isOnScreen(e.x, e.y, px, py, cols, rows)) {
+              visE += 1;
+            }
+          }
+          bucket.samples += 1;
+          bucket.sumEnemies += totalE;
+          if (totalE > bucket.peakEnemies) bucket.peakEnemies = totalE;
+          bucket.sumVisible += visE;
+          if (visE > bucket.peakVisible) bucket.peakVisible = visE;
+        }
+      }
+    }
+
+    // Pomojen TTK- ja osumaseuranta
+    if (tick.bossSpawned && tick.bossSpawned.id) {
+      activeBossTracks.set(tick.bossSpawned.id, {
+        type: tick.bossSpawned.type || "",
+        name: tick.bossSpawned.name || "",
+        spawnedAt: sim.elapsedTime,
+      });
+    }
+    if (Array.isArray(tick.killedEnemies) && tick.killedEnemies.length > 0) {
+      for (const dead of tick.killedEnemies) {
+        if (!dead.isBoss) continue;
+        const track = activeBossTracks.get(dead.id);
+        const ttk = track ? Math.max(0, sim.elapsedTime - track.spawnedAt) : null;
+        const maxHp = Math.max(1, dead.maxHp || 1);
+        bossKills.push({
+          id: dead.id,
+          type: dead.type || track?.type || "",
+          name: dead.name || track?.name || "",
+          ttk,
+          hitsTaken: dead.hitsTaken || 0,
+          maxSingleHit: dead.maxSingleHit || 0,
+          maxSingleHitPct: (dead.maxSingleHit || 0) / maxHp,
+          maxHp,
+          spawnedAt: track ? track.spawnedAt : null,
+          killedAt: sim.elapsedTime,
+        });
+        activeBossTracks.delete(dead.id);
+      }
+    }
+
+    if (afkActive) {
+      afkElapsed += FIXED_DT;
+    }
+
     if (tick.victoryBossName) {
+      if (afkActive && targetAfkStage !== null) {
+        afkResult = {
+          stage: targetAfkStage,
+          offset: afkStageOffset,
+          reached: true,
+          died: false,
+          wonWhileAfk: true,
+          survivalSec: afkElapsed,
+          survived20s: true,
+        };
+        outcome = "victory";
+        break;
+      }
       if (stopOnVictory) {
         outcome = "victory";
         break;
@@ -1108,8 +1459,45 @@ export function runHeadlessRun({
 
     if (tick.gameOver) {
       outcome = "gameover";
+      if (afkActive) {
+        afkResult = {
+          stage: targetAfkStage || 1,
+          offset: afkStageOffset,
+          reached: true,
+          died: true,
+          wonWhileAfk: false,
+          survivalSec: afkElapsed,
+          survived20s: afkElapsed > AFK_LIMIT_SEC,
+        };
+      }
       break;
     }
+
+    if (afkActive && (targetAfkStage !== null || normSkill === "afk") && afkElapsed >= afkMaxWatch) {
+      outcome = "afk_survived";
+      afkResult = {
+        stage: targetAfkStage || 1,
+        offset: afkStageOffset,
+        reached: true,
+        died: false,
+        wonWhileAfk: false,
+        survivalSec: afkElapsed,
+        survived20s: true,
+      };
+      break;
+    }
+  }
+
+  if (targetAfkStage !== null && !afkResult) {
+    afkResult = {
+      stage: targetAfkStage,
+      offset: afkStageOffset,
+      reached: false,
+      died: false,
+      wonWhileAfk: false,
+      survivalSec: null,
+      survived20s: false,
+    };
   }
 
   const stageInfo = sim.waves.getStageSummary();
@@ -1126,6 +1514,18 @@ export function runHeadlessRun({
     metaMods
   );
   const runtimeMs = Math.round(nowMs() - t0);
+
+  const stageMetrics = stageBuckets.map((b, i) => ({
+    stage: i + 1,
+    reached: b.reached,
+    avgEnemies: b.samples > 0 ? b.sumEnemies / b.samples : 0,
+    peakEnemies: b.peakEnemies,
+    avgVisible: b.samples > 0 ? b.sumVisible / b.samples : 0,
+    peakVisible: b.peakVisible,
+    hits: b.hits,
+    damage: b.damage,
+    timeSec: b.timeSec,
+  }));
 
   const report = {
     seed: seed ?? null,
@@ -1154,6 +1554,9 @@ export function runHeadlessRun({
     evolutions: wpnSummary.evolutionsText,
     weapons: wpnSummary.weaponsText,
     fieldItems: { ...sim.fieldItemsCollected },
+    stageMetrics,
+    bossKills,
+    afkResult,
     runtimeMs,
   };
 
@@ -1164,7 +1567,7 @@ export function runHeadlessRun({
         profiili: report.metaLabel,
         taito: report.skill,
         build: report.build,
-        tulos: report.victory ? "VOITTO" : report.outcome === "gameover" ? "GAME OVER" : "AIKARAJA",
+        tulos: report.victory ? "VOITTO" : report.outcome === "gameover" ? "GAME OVER" : report.outcome.toUpperCase(),
         vaihe: report.stageLabel,
         aika: report.timeFormatted,
         taso: `LV ${report.level}`,
@@ -1189,6 +1592,8 @@ function summarizeBatchResults({ results, meta, skill, build, totalMs }) {
   const avg = (fn) => results.reduce((acc, r) => acc + fn(r), 0) / count;
   const deathsByStage = buildDeathsByStage(results);
   const deathsText = formatDeathsByStage(deathsByStage);
+  const stageMetrics = aggregateStageMetrics(results);
+  const bossMetrics = aggregateBossMetrics(results);
 
   const avgTime = avg((r) => r.elapsedTime);
   const avgStage = avg((r) => r.stageReached);
@@ -1217,6 +1622,8 @@ function summarizeBatchResults({ results, meta, skill, build, totalMs }) {
     summary,
     deathsByStage,
     deathsText,
+    stageMetrics,
+    bossMetrics,
     winRate,
     wins,
     count,
@@ -1277,7 +1684,7 @@ export function runHeadlessBatch({
       console.table(
         results.map((r) => ({
           siemen: r.seed,
-          tulos: r.victory ? "VOITTO" : r.outcome === "gameover" ? "GAME OVER" : "AIKARAJA",
+          tulos: r.victory ? "VOITTO" : r.outcome === "gameover" ? "GAME OVER" : r.outcome.toUpperCase(),
           vaihe: r.stageLabel,
           aika: r.timeFormatted,
           taso: `LV ${r.level}`,
@@ -1294,6 +1701,140 @@ export function runHeadlessBatch({
   }
 
   return report;
+}
+
+// Vaihekohtainen 20 s AFK-luotain (V1–V11, 0-meta & täysi-meta)
+export function runAfkProbeSuite({
+  seeds = 20,
+  seedStart = 1,
+  metas = ["none", "max"],
+  stages = null,
+  build = "adaptive",
+  afkMaxWatch = 45,
+  cols = 50,
+  rows = 34,
+  onCellComplete = null,
+} = {}) {
+  const t0 = nowMs();
+  const timeline = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
+  const stageNumbers = Array.isArray(stages) && stages.length > 0
+    ? stages
+    : timeline.map((_, i) => i + 1);
+  const seedCount = Math.max(1, Math.min(200, Math.floor(seeds || 20)));
+  const rowsOut = [];
+
+  for (const meta of metas) {
+    const metaLabel = describeMetaPreset(meta);
+    for (const stageNum of stageNumbers) {
+      const stObj = timeline[stageNum - 1];
+      const stageId = stObj?.id || `stage_${stageNum}`;
+      const stageType = stObj?.type || "normal";
+
+      let reached = 0;
+      let died = 0;
+      let survived20s = 0;
+      const survivalSecs = [];
+
+      for (let i = 0; i < seedCount; i++) {
+        const seed = seedStart + i;
+        const secondHalf = i % 2 === 1;
+        let offset = 2.0;
+        let skillForRun = "human_optimal";
+        let afkAt = stageNum;
+
+        if (stageType === "boss") {
+          offset = secondHalf ? 2.5 : 0.0;
+        } else if (stageNum === 1) {
+          if (!secondHalf) {
+            skillForRun = "afk";
+            afkAt = null;
+            offset = 0.0;
+          } else {
+            offset = 18.0;
+          }
+        } else {
+          offset = secondHalf ? 20.0 : 2.0;
+        }
+
+        const r = runHeadlessRun({
+          seed,
+          meta,
+          skill: skillForRun,
+          build,
+          maxTime: 900,
+          cols,
+          rows,
+          stopOnVictory: true,
+          afkAtStage: afkAt,
+          afkStageOffset: offset,
+          afkMaxWatch,
+          collectStageMetrics: false,
+          verbose: false,
+        });
+
+        const af = r.afkResult;
+        if (af && af.reached) {
+          reached += 1;
+          if (af.died) died += 1;
+          const sec = Number.isFinite(af.survivalSec) ? af.survivalSec : afkMaxWatch;
+          survivalSecs.push(sec);
+          if (!af.died || sec > AFK_LIMIT_SEC) {
+            survived20s += 1;
+          }
+        }
+      }
+
+      const minSec = survivalSecs.length > 0 ? Math.min(...survivalSecs) : null;
+      const maxSec = survivalSecs.length > 0 ? Math.max(...survivalSecs) : null;
+      const medianSec = calcMedian(survivalSecs);
+      const avgSec = calcAvg(survivalSecs);
+      const pass = reached > 0 && survived20s === 0 && maxSec !== null && maxSec <= AFK_LIMIT_SEC;
+
+      const cell = {
+        meta,
+        metaLabel,
+        stage: stageNum,
+        stageId,
+        stageType,
+        tested: seedCount,
+        reached,
+        died,
+        survived20s,
+        survived20sPct: reached > 0 ? Math.round((survived20s / reached) * 100) : 0,
+        minSec,
+        medianSec,
+        avgSec,
+        maxSec,
+        pass,
+      };
+      rowsOut.push(cell);
+      if (typeof onCellComplete === "function") {
+        onCellComplete(cell, rowsOut.length, metas.length * stageNumbers.length);
+      }
+    }
+  }
+
+  const passedCells = rowsOut.filter((c) => c.pass).length;
+  const totalCells = rowsOut.length;
+  let worstCell = null;
+  for (const c of rowsOut) {
+    if (!worstCell || (c.maxSec ?? -1) > (worstCell.maxSec ?? -1)) {
+      worstCell = c;
+    }
+  }
+
+  return {
+    seeds: seedCount,
+    seedStart,
+    metas,
+    build,
+    rows: rowsOut,
+    passedCells,
+    totalCells,
+    allPass: totalCells > 0 && passedCells === totalCells,
+    worstCell,
+    totalMs: Math.round(nowMs() - t0),
+  };
 }
 
 export function runMetaBenchmark(
@@ -1372,7 +1913,7 @@ export function getRegressionScenarios(mode = "core") {
   return core;
 }
 
-export function evaluateRegressionCriteria(scenarioResults = []) {
+export function evaluateRegressionCriteria(scenarioResults = [], { afkProbe = null } = {}) {
   const byId = new Map(scenarioResults.map((s) => [s.id, s]));
   const checks = [];
 
@@ -1380,7 +1921,7 @@ export function evaluateRegressionCriteria(scenarioResults = []) {
   if (optAdaptive) {
     const pct = Math.round(optAdaptive.winRate * 100);
     checks.push({
-      kriteeri: "0-meta ihmismäinen botti (adaptive) 50–80%",
+      kriteeri: "1. 0-meta ihmismäinen botti (adaptive) 50–80%",
       mitattu: `${pct}% (${optAdaptive.wins}/${optAdaptive.count})`,
       tila: optAdaptive.winRate >= 0.5 && optAdaptive.winRate <= 0.8 ? "PASS" : "FAIL",
     });
@@ -1399,7 +1940,7 @@ export function evaluateRegressionCriteria(scenarioResults = []) {
       .map((b) => `${b.summary.build}:${Math.round(b.winRate * 100)}%`)
       .join(", ");
     checks.push({
-      kriteeri: "≥3 eri buildia läpäisee 0-metalla (≥50% / build)",
+      kriteeri: "2. ≥3 eri buildia läpäisee 0-metalla (≥50% / build)",
       mitattu: `${passing50}/3 ≥50% (${detail})`,
       tila: passing50 >= 3 && inBand >= 2 ? "PASS" : "FAIL",
     });
@@ -1408,10 +1949,9 @@ export function evaluateRegressionCriteria(scenarioResults = []) {
   const avgMax = byId.get("avg_max_adaptive");
   if (avgMax) {
     const pct = Math.round(avgMax.winRate * 100);
-    // Maksimimeta ei saa tehdä loppupelistä automaattista normaalille/virheitä tekevälle pelaajalle
     const notAutomatic = avgMax.winRate <= 0.85 || avgMax.avgDamage >= 8;
     checks.push({
-      kriteeri: "Täysi meta ei tee loppupelistä automaattista (average)",
+      kriteeri: "3. Täysi meta ei tee loppupelistä automaattista (average)",
       mitattu: `${pct}% läpäisy, ka. vahinko ${avgMax.avgDamage.toFixed(1)}`,
       tila: notAutomatic ? "PASS" : "FAIL",
     });
@@ -1421,13 +1961,55 @@ export function evaluateRegressionCriteria(scenarioResults = []) {
   if (avg0) {
     const lv1Costs = Object.values(META_CONFIG.upgrades || {}).map((u) => (u.costs?.[0] || 35));
     const avgLv1Cost = lv1Costs.reduce((a, b) => a + b, 0) / Math.max(1, lv1Costs.length);
-    // 3 hyödyllistä Lv1–Lv2 päivitystä (seinän ylityspaketti) ≈ 3 * ~100 ¢ = ~300 ¢
     const wallReliefCost = avgLv1Cost * 6;
     const runsNeeded = avg0.avgCredits > 0 ? wallReliefCost / avg0.avgCredits : Infinity;
     checks.push({
-      kriteeri: "Normaalipelaajan grind-vauhti (3–10 kierrosta / seinä)",
+      kriteeri: "4. Normaalipelaajan grind-vauhti (3–10 kierrosta / seinä)",
       mitattu: `ka. ${Math.round(avg0.avgCredits)} ¢/kierros → ~${runsNeeded.toFixed(1)} kier. / seinäpaketti`,
       tila: runsNeeded >= 2.5 && runsNeeded <= 10.5 ? "PASS" : "FAIL",
+    });
+  }
+
+  if (afkProbe && afkProbe.totalCells > 0) {
+    const w = afkProbe.worstCell;
+    const worstText = w
+      ? `pahin ${w.metaLabel} V${w.stage}: max ${w.maxSec !== null ? w.maxSec.toFixed(1) : "?"}s (${w.survived20s}/${w.reached} >20s)`
+      : "-";
+    checks.push({
+      kriteeri: "5. 20 s AFK-sääntö missä tahansa vaiheessa (V1–V11, 0-meta & max)",
+      mitattu: `${afkProbe.passedCells}/${afkProbe.totalCells} solua PASS (${worstText})`,
+      tila: afkProbe.allPass ? "PASS" : "FAIL",
+    });
+  }
+
+  const optMax = byId.get("opt_max_adaptive");
+  const bossScenarios = [optAdaptive, optMax].filter((s) => s && s.bossMetrics);
+  if (bossScenarios.length > 0) {
+    let allBossPass = true;
+    const parts = [];
+    for (const sc of bossScenarios) {
+      const tag = sc.id === "opt_max_adaptive" ? "max" : "0m";
+      for (const bType of BOSS_TYPE_ORDER) {
+        const m = sc.bossMetrics[bType];
+        if (!m || m.kills === 0) {
+          allBossPass = false;
+          parts.push(`${tag}/${bType.replace("boss_", "")}:0kaat`);
+          continue;
+        }
+        const ok =
+          m.minTtk >= BOSS_TTK_MIN_SEC &&
+          m.medianTtk >= BOSS_TTK_MEDIAN_MIN_SEC &&
+          m.medianTtk <= BOSS_TTK_MEDIAN_MAX_SEC;
+        if (!ok) allBossPass = false;
+        parts.push(
+          `${tag}/${bType.replace("boss_", "").slice(0, 3)}:${m.minTtk.toFixed(1)}/${m.medianTtk.toFixed(1)}s`
+        );
+      }
+    }
+    checks.push({
+      kriteeri: `6. Pomojen kestävyys (min ≥${BOSS_TTK_MIN_SEC}s, med ${BOSS_TTK_MEDIAN_MIN_SEC}–${BOSS_TTK_MEDIAN_MAX_SEC}s; 0-meta & max)`,
+      mitattu: parts.join(" "),
+      tila: allBossPass ? "PASS" : "FAIL",
     });
   }
 
@@ -1440,10 +2022,13 @@ export function runRegressionSuite({
   seedStart = 1,
   mode = "core",
   scenarios = null,
+  runAfkProbe = false,
+  afkSeeds = 20,
   maxTime = 900,
   cols = 50,
   rows = 34,
   onScenarioComplete = null,
+  onAfkCellComplete = null,
 } = {}) {
   const t0 = nowMs();
   const list = Array.isArray(scenarios) && scenarios.length > 0
@@ -1470,14 +2055,28 @@ export function runRegressionSuite({
     }
   }
 
+  let afkProbe = null;
+  if (runAfkProbe) {
+    afkProbe = runAfkProbeSuite({
+      seeds: afkSeeds,
+      seedStart,
+      metas: ["none", "max"],
+      build: "adaptive",
+      cols,
+      rows,
+      onCellComplete: onAfkCellComplete,
+    });
+  }
+
   const totalMs = Math.round(nowMs() - t0);
-  const checks = evaluateRegressionCriteria(completed);
+  const checks = evaluateRegressionCriteria(completed, { afkProbe });
   return {
     seeds,
     seedStart,
     mode,
     scenarios: completed,
     summaries: completed.map((s) => s.summary),
+    afkProbe,
     checks,
     totalMs,
   };

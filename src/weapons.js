@@ -396,6 +396,21 @@ export class WeaponManager {
         trail.pop();
       }
 
+      // Plasmakehän satelliitit höyrystävät kehäänsä osuvat vihollisammukset
+      if (stats.clearProjectiles && enemyManager.projectiles.length > 0) {
+        const blockR =
+          stats.projectileClearRadius != null
+            ? stats.projectileClearRadius
+            : Math.min(hitArea, 1.35);
+        for (let pIdx = enemyManager.projectiles.length - 1; pIdx >= 0; pIdx--) {
+          const p = enemyManager.projectiles[pIdx];
+          if (Math.hypot(p.x - ox, p.y - oy) <= blockR) {
+            particles?.spawnProjectileClear(p.x, p.y);
+            enemyManager.projectiles.splice(pIdx, 1);
+          }
+        }
+      }
+
       for (let j = enemies.length - 1; j >= 0; j--) {
         const enemy = enemies[j];
         if (this.orbitHitCooldowns.has(enemy.id)) continue;

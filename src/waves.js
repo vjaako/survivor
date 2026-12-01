@@ -10,6 +10,7 @@ export class WaveManager {
     this.activeStage = null;
     this.stageTimer = 0;
     this.spawnTimer = 0.5;
+    this.strikeTimer = WAVE_CONFIG.strike?.normalFirstDelay ?? 2.2;
     this.bossCount = 0;
     this.warningTimer = 0;
     this.bossState = "none"; // "none" | "warning" | "active" | "cooldown"
@@ -191,6 +192,11 @@ export class WaveManager {
     this.activeStage = stage;
     this.stageTimer = 0;
     this.spawnTimer = 0.35;
+    const strikeCfg = WAVE_CONFIG.strike;
+    this.strikeTimer =
+      stage.type === "boss"
+        ? strikeCfg?.bossFirstDelay ?? 1.0
+        : strikeCfg?.normalFirstDelay ?? 2.2;
     this.firedFormations.clear();
     this.stageAnnounced = true;
 
@@ -295,22 +301,24 @@ export class WaveManager {
     return true;
   }
 
-  addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY) {
-    // Sallitaan pieni +6 jousto katon yli, jotta muodostelman muoto säilyy tunnistettavana
-    if (enemyManager.list.length >= enemyManager.maxEnemies + 6) return false;
+  addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, isElite = false) {
+    // Sallitaan pieni +12 jousto katon yli, jotta muodostelman muoto säilyy tunnistettavana
+    if (enemyManager.list.length >= enemyManager.maxEnemies + 12) return false;
     if (!this.canPlaceFormationUnit(enemyManager, x, y, playerX, playerY)) return false;
 
     const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.swarmer;
-    enemyManager.list.push(enemyManager.createEnemy(base, x, y, hpScale));
+    enemyManager.list.push(enemyManager.createEnemy(base, x, y, hpScale, { isElite }));
     return true;
   }
 
-  // Muodostelma 1: Piiritysrengas pelaajan ympärille
+  // Muodostelma 1: Piiritysrengas pelaajan ympärille (+ mahdolliset eliittikärjet)
   spawnRingFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
     const count = Math.max(8, Math.min(24, comp.count || 14));
     const mainType = comp.main || "swarmer";
     const accentType = comp.accent || null;
-    const radius = Math.max(11.5, Math.min(19.5, Math.min(cols, rows) * 0.44 + 2.5));
+    const eliteCount = Math.max(0, Math.min(6, comp.eliteCount || 0));
+    const eliteType = comp.eliteType || accentType || mainType;
+    const radius = Math.max(13.0, Math.min(16.0, Math.min(cols, rows) * 0.46));
     const offset = Math.random() * Math.PI * 2;
     let spawned = 0;
 
@@ -319,7 +327,17 @@ export class WaveManager {
       const typeId = accentType && i % 4 === 0 ? accentType : mainType;
       const x = playerX + Math.cos(a) * radius;
       const y = playerY + Math.sin(a) * radius;
-      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY)) {
+      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, false)) {
+        spawned += 1;
+      }
+    }
+
+    for (let e = 0; e < eliteCount; e++) {
+      const a = offset + ((e + 0.5) / eliteCount) * Math.PI * 2;
+      const r = Math.max(10.5, radius - 1.0);
+      const x = playerX + Math.cos(a) * r;
+      const y = playerY + Math.sin(a) * r;
+      if (this.addFormationUnit(enemyManager, eliteType, x, y, hpScale, playerX, playerY, true)) {
         spawned += 1;
       }
     }
@@ -331,9 +349,11 @@ export class WaveManager {
     const count = Math.max(5, Math.min(16, comp.count || 8));
     const mainType = comp.main || "runner";
     const supportType = comp.support || mainType;
+    const eliteCount = Math.max(0, Math.min(6, comp.eliteCount || 0));
+    const eliteType = comp.eliteType || mainType;
 
     const sideAngle = Math.floor(Math.random() * 4) * (Math.PI / 2) + (Math.random() - 0.5) * 0.4;
-    const dist = Math.max(13.5, Math.min(22.0, Math.max(cols, rows) * 0.46));
+    const dist = Math.max(12.0, Math.min(15.8, Math.min(cols, rows) * 0.46));
     const fx = Math.cos(sideAngle);
     const fy = Math.sin(sideAngle);
     const px = -fy;
@@ -346,12 +366,13 @@ export class WaveManager {
     for (let i = 0; i < count; i++) {
       const rank = Math.floor((i + 1) / 2);
       const side = i === 0 ? 0 : i % 2 === 1 ? -1 : 1;
-      const backShift = rank * 1.45;
-      const lateralShift = side * rank * 1.65;
+      const backShift = rank * 1.35;
+      const lateralShift = side * rank * 1.55;
       const x = anchorX + fx * backShift + px * lateralShift;
       const y = anchorY + fy * backShift + py * lateralShift;
-      const typeId = i < Math.ceil(count * 0.65) ? mainType : supportType;
-      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY)) {
+      const isElite = i < eliteCount;
+      const typeId = isElite ? eliteType : i < Math.ceil(count * 0.65) ? mainType : supportType;
+      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, isElite)) {
         spawned += 1;
       }
     }
@@ -364,9 +385,11 @@ export class WaveManager {
     const backType = comp.back || "shooter";
     const frontCount = Math.max(2, Math.min(5, comp.frontCount || 3));
     const backCount = Math.max(3, Math.min(8, comp.backCount || 5));
+    const eliteCount = Math.max(0, Math.min(6, comp.eliteCount || 0));
+    const eliteType = comp.eliteType || backType;
 
     const sideAngle = Math.floor(Math.random() * 4) * (Math.PI / 2);
-    const dist = Math.max(14.0, Math.min(22.0, Math.max(cols, rows) * 0.46));
+    const dist = Math.max(12.5, Math.min(16.0, Math.min(cols, rows) * 0.47));
     const fx = Math.cos(sideAngle);
     const fy = Math.sin(sideAngle);
     const px = -fy;
@@ -376,26 +399,29 @@ export class WaveManager {
     const frontCenterY = playerY + fy * dist;
     let spawned = 0;
 
-    // Eturivi: 2x2-yksiköt rinnakkain
-    const frontSpacing = 3.4;
+    const frontSpacing = 3.2;
     for (let i = 0; i < frontCount; i++) {
       const lateral = (i - (frontCount - 1) / 2) * frontSpacing;
       const x = frontCenterX + px * lateral;
       const y = frontCenterY + py * lateral;
-      if (this.addFormationUnit(enemyManager, frontType, x, y, hpScale, playerX, playerY)) {
+      const isFrontElite = eliteType === frontType && i < eliteCount;
+      if (this.addFormationUnit(enemyManager, frontType, x, y, hpScale, playerX, playerY, isFrontElite)) {
         spawned += 1;
       }
     }
 
-    // Takarivi: ampujat / saattue suojassa eturintaman takana
-    const backCenterX = frontCenterX + fx * 3.4;
-    const backCenterY = frontCenterY + fy * 3.4;
-    const backSpacing = 2.2;
+    const backCenterX = frontCenterX + fx * 3.0;
+    const backCenterY = frontCenterY + fy * 3.0;
+    const backSpacing = 2.1;
+    let backElitesPlaced = 0;
     for (let i = 0; i < backCount; i++) {
       const lateral = (i - (backCount - 1) / 2) * backSpacing;
       const x = backCenterX + px * lateral;
       const y = backCenterY + py * lateral;
-      if (this.addFormationUnit(enemyManager, backType, x, y, hpScale, playerX, playerY)) {
+      const makeElite = eliteType !== frontType && backElitesPlaced < eliteCount;
+      if (makeElite) backElitesPlaced += 1;
+      const typeId = makeElite ? eliteType : backType;
+      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, makeElite)) {
         spawned += 1;
       }
     }
@@ -409,6 +435,8 @@ export class WaveManager {
     const escortType = comp.escort || "swarmer";
     const perSide = Math.max(2, Math.min(5, comp.perSide || 3));
     const fourWay = Boolean(comp.fourWay);
+    const eliteCount = Math.max(0, Math.min(8, comp.eliteCount || 0));
+    const eliteType = comp.eliteType || shooterType;
 
     const horizontal = Math.random() < 0.5;
     const angles = fourWay
@@ -418,6 +446,7 @@ export class WaveManager {
         : [Math.PI / 2, -Math.PI / 2];
 
     let spawned = 0;
+    let elitesLeft = eliteCount;
 
     for (const a of angles) {
       const fx = Math.cos(a);
@@ -427,18 +456,36 @@ export class WaveManager {
 
       const isHoriz = Math.abs(fx) > 0.5;
       const halfSpan = isHoriz ? cols / 2 : rows / 2;
-      const dist = Math.max(12.5, Math.min(21.0, halfSpan + 2.5));
+      const dist = Math.max(12.5, Math.min(17.5, halfSpan * 0.85));
       const baseX = playerX + fx * dist;
       const baseY = playerY + fy * dist;
 
       for (let i = 0; i < perSide; i++) {
-        const lateral = (i - (perSide - 1) / 2) * 2.8;
+        const lateral = (i - (perSide - 1) / 2) * 2.6;
         const sx = baseX + px * lateral;
         const sy = baseY + py * lateral;
-        const typeId = i === Math.floor(perSide / 2) || perSide <= 2 ? shooterType : i % 2 === 0 ? shooterType : escortType;
-        if (this.addFormationUnit(enemyManager, typeId, sx, sy, hpScale, playerX, playerY)) {
+        const isCenter = i === Math.floor(perSide / 2);
+        const makeElite = isCenter && elitesLeft > 0;
+        if (makeElite) elitesLeft -= 1;
+        const typeId = makeElite
+          ? eliteType
+          : isCenter || perSide <= 2
+            ? shooterType
+            : i % 2 === 0
+              ? shooterType
+              : escortType;
+        if (this.addFormationUnit(enemyManager, typeId, sx, sy, hpScale, playerX, playerY, makeElite)) {
           spawned += 1;
         }
+      }
+    }
+
+    for (let k = 0; k < elitesLeft; k++) {
+      const a = angles[k % angles.length] + 0.28;
+      const sx = playerX + Math.cos(a) * 14.5;
+      const sy = playerY + Math.sin(a) * 14.5;
+      if (this.addFormationUnit(enemyManager, eliteType, sx, sy, hpScale, playerX, playerY, true)) {
+        spawned += 1;
       }
     }
 
@@ -491,20 +538,35 @@ export class WaveManager {
     return count;
   }
 
-  spawnBossWithEscorts(enemyManager, cols, rows, playerX, playerY, bossType, hpScale, escortTypes = []) {
+  spawnBossWithEscorts(
+    enemyManager,
+    cols,
+    rows,
+    playerX,
+    playerY,
+    bossType,
+    hpScale,
+    escortTypes = [],
+    eliteEscortTypes = []
+  ) {
     const boss = enemyManager.spawnBoss(cols, rows, playerX, playerY, bossType, hpScale);
     const escorts = Array.isArray(escortTypes) ? escortTypes : [];
+    const eliteEscorts = Array.isArray(eliteEscortTypes) ? eliteEscortTypes : [];
+    const total = escorts.length + eliteEscorts.length;
 
-    for (let k = 0; k < escorts.length; k++) {
-      const angle = (k / Math.max(1, escorts.length)) * Math.PI * 2 + 0.4;
+    for (let k = 0; k < total; k++) {
+      const isElite = k >= escorts.length;
+      const typeId = isElite ? eliteEscorts[k - escorts.length] : escorts[k];
+      const angle = (k / Math.max(1, total)) * Math.PI * 2 + 0.4;
       const dist = (boss.hitRadius || 1.65) + (boss.cfg?.escortClearRadius || 3.4) + 1.6;
       const ex = boss.x + Math.cos(angle) * dist;
       const ey = boss.y + Math.sin(angle) * dist;
-      const typeId = escorts[k] || "swarmer";
-      const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.swarmer;
+      const base = ENEMY_TYPES[typeId || "swarmer"] || ENEMY_TYPES.swarmer;
 
-      if (enemyManager.list.length < enemyManager.maxEnemies) {
-        enemyManager.list.push(enemyManager.createEnemy(base, ex, ey, Math.max(1, hpScale * 0.95)));
+      if (enemyManager.list.length < enemyManager.maxEnemies + 6) {
+        enemyManager.list.push(
+          enemyManager.createEnemy(base, ex, ey, Math.max(1, hpScale * 0.95), { isElite })
+        );
       }
     }
 
@@ -606,7 +668,8 @@ export class WaveManager {
             playerY,
             bossType,
             hpScale,
-            stage.escorts
+            stage.escorts,
+            stage.eliteEscorts
           );
           this.bossCount += 1;
           this.stageBossId = boss ? boss.id : null;
@@ -664,6 +727,33 @@ export class WaveManager {
       if (this.stageTimer >= (stage.duration || WAVE_CONFIG.normalStageDuration)) {
         this.advanceAfterStage(audio);
         return { events: this.drainEvents() };
+      }
+    }
+
+    // --- 2B. SEKTORILUKITUS (rytmikäs telegrafoitu vaaravyöhyke) ---
+    const strikeCfg = WAVE_CONFIG.strike;
+    const strikeAllowed =
+      strikeCfg?.enabled &&
+      (stage.type !== "boss" || this.bossState === "active");
+    if (strikeAllowed) {
+      this.strikeTimer -= dt;
+      if (this.strikeTimer <= 0) {
+        const isBossStrike = stage.type === "boss";
+        this.strikeTimer = isBossStrike
+          ? strikeCfg.bossInterval || 2.4
+          : strikeCfg.normalInterval || 3.7;
+        enemyManager.spawnHazardZone(playerX, playerY, {
+          radius: isBossStrike ? strikeCfg.bossRadius || 1.95 : strikeCfg.radius || 1.85,
+          windupDuration: isBossStrike
+            ? strikeCfg.bossWindupDuration || strikeCfg.windupDuration || 1.4
+            : strikeCfg.windupDuration || 1.5,
+          activeDuration: strikeCfg.activeDuration || 0.24,
+          damagePct: isBossStrike
+            ? strikeCfg.bossDamagePct || strikeCfg.damagePct || 0.5
+            : strikeCfg.damagePct || 0.35,
+          minDamage: strikeCfg.minDamage || 2,
+          isBossStrike,
+        });
       }
     }
 

@@ -26,6 +26,9 @@ function summarizeDeadEnemy(dead) {
     type: dead.type,
     isBoss: Boolean(dead.isBoss),
     name: dead.name || "",
+    hitsTaken: dead.hitsTaken || 0,
+    maxSingleHit: dead.maxSingleHit || 0,
+    maxHp: dead.maxHp || 0,
   };
 }
 
@@ -424,6 +427,27 @@ export class GameSimulation {
           if (applyDamage(ring.damage || 1)) {
             return { damaged: true, gameOver: true };
           }
+        }
+      }
+    }
+
+    // 4. Sektorilukitukset (telegrafoidut kohdistusiskut)
+    const zones = this.enemies.hazardZones || [];
+    for (const z of zones) {
+      if (z.state !== "active" || z.hitPlayer) continue;
+      const dist = Math.hypot(this.player.x - z.x, this.player.y - z.y);
+      if (dist <= (z.radius || 2.15) + 0.35) {
+        const dmg = Math.max(
+          z.minDamage || 2,
+          Math.ceil((this.player.maxHp || 5) * (z.damagePct || 0.35))
+        );
+        const hitsBefore = this.hitsTaken;
+        const dead = applyDamage(dmg);
+        if (this.hitsTaken > hitsBefore) {
+          z.hitPlayer = true;
+        }
+        if (dead) {
+          return { damaged: true, gameOver: true };
         }
       }
     }
