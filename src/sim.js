@@ -20,6 +20,15 @@ function normalizeAngleDiff(a, b) {
   return diff;
 }
 
+function summarizeDeadEnemy(dead) {
+  return {
+    id: dead.id,
+    type: dead.type,
+    isBoss: Boolean(dead.isBoss),
+    name: dead.name || "",
+  };
+}
+
 export class GameSimulation {
   constructor({ particles = null, audio = null } = {}) {
     this.particles = particles;
@@ -214,6 +223,7 @@ export class GameSimulation {
 
       return {
         killedCount: empKilled.length,
+        killedEnemies: empKilled.map(summarizeDeadEnemy),
         bossHit,
         clearedProj,
         bossKilled,
@@ -232,7 +242,17 @@ export class GameSimulation {
   ) {
     return this.withRng(() => {
       const cfg = FIELD_ITEMS[itemId];
-      if (!cfg) return { notice: null, bossKilled: false, victoryBossName: null };
+      if (!cfg) {
+        return {
+          notice: null,
+          bossKilled: false,
+          victoryBossName: null,
+          empEvent: null,
+          killedEnemies: [],
+          pulledCount: 0,
+          overdriveStacked: false,
+        };
+      }
 
       if (itemId in this.fieldItemsCollected) {
         this.fieldItemsCollected[itemId] += 1;
@@ -252,12 +272,22 @@ export class GameSimulation {
           },
           bossKilled: false,
           victoryBossName: null,
+          empEvent: null,
+          killedEnemies: [],
+          pulledCount: pulled,
+          overdriveStacked: false,
         };
       }
 
       if (itemId === "emp_bomb") {
-        const { killedCount, bossHit, clearedProj, bossKilled, victoryBossName } =
-          this.triggerEmpBomb(originX, originY, cols, rows);
+        const {
+          killedCount,
+          killedEnemies,
+          bossHit,
+          clearedProj,
+          bossKilled,
+          victoryBossName,
+        } = this.triggerEmpBomb(originX, originY, cols, rows);
         this.audio?.playFieldItem("emp_bomb");
         const parts = [`${killedCount} TUHOTTU`];
         if (clearedProj > 0) parts.push(`${clearedProj} AMM`);
@@ -271,14 +301,20 @@ export class GameSimulation {
           },
           bossKilled,
           victoryBossName,
+          empEvent: { killedCount, clearedProj, bossHit },
+          killedEnemies,
+          pulledCount: 0,
+          overdriveStacked: false,
         };
       }
 
       if (itemId === "overdrive") {
+        const wasActive = this.overdriveTimer > 0;
         const nextDuration = Math.min(
           cfg.maxStackDuration || 14.0,
           this.overdriveTimer + (cfg.duration || 8.0)
         );
+        const overdriveStacked = wasActive && nextDuration > 10.0;
         this.overdriveTimer = nextDuration;
         this.overdriveMaxDuration = Math.max(cfg.duration || 8.0, nextDuration);
         this.overdriveSparkAccum = 0;
@@ -295,6 +331,10 @@ export class GameSimulation {
           },
           bossKilled: false,
           victoryBossName: null,
+          empEvent: null,
+          killedEnemies: [],
+          pulledCount: 0,
+          overdriveStacked,
         };
       }
 
@@ -313,10 +353,22 @@ export class GameSimulation {
           },
           bossKilled: false,
           victoryBossName: null,
+          empEvent: null,
+          killedEnemies: [],
+          pulledCount: 0,
+          overdriveStacked: false,
         };
       }
 
-      return { notice: null, bossKilled: false, victoryBossName: null };
+      return {
+        notice: null,
+        bossKilled: false,
+        victoryBossName: null,
+        empEvent: null,
+        killedEnemies: [],
+        pulledCount: 0,
+        overdriveStacked: false,
+      };
     });
   }
 
@@ -387,6 +439,11 @@ export class GameSimulation {
       let bossKilled = false;
       let victoryBossName = null;
       const fieldNotices = [];
+      const killedSummaries = [];
+      const empEvents = [];
+      const magnetPulls = [];
+      const fieldItemsActivated = [];
+      let overdriveStacked = false;
 
       if (this.overdriveTimer > 0) {
         this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
@@ -402,6 +459,7 @@ export class GameSimulation {
 
       this.player.update(dt, moveX, moveY);
 
+      const prevBossId = this.enemies.getActiveBoss()?.id ?? null;
       const waveRes = this.waves.update(
         dt,
         this.elapsedTime,
@@ -413,6 +471,11 @@ export class GameSimulation {
         this.audio
       );
       const waveEvents = waveRes?.events || [];
+      const currentBoss = this.enemies.getActiveBoss();
+      const bossSpawned =
+        currentBoss && currentBoss.id !== prevBossId
+          ? { id: currentBoss.id, type: currentBoss.type, name: currentBoss.name || "" }
+          : null;
 
       const enemyEffects = this.enemies.update(
         dt,
@@ -437,6 +500,7 @@ export class GameSimulation {
         this.audio
       );
       for (const dead of killedEnemies) {
+        killedSummaries.push(summarizeDeadEnemy(dead));
         const res = this.handleEnemyDeath(dead);
         if (res.wasBoss) bossKilled = true;
         if (res.victory) victoryBossName = res.bossName;
@@ -453,6 +517,12 @@ export class GameSimulation {
           levelUpReady: this.upgrades.pendingLevelUps > 0,
           playerDamaged: false,
           gameOver: false,
+          killedEnemies: killedSummaries,
+          empEvents,
+          magnetPulls,
+          fieldItemsActivated,
+          overdriveStacked,
+          bossSpawned,
         };
       }
 
@@ -465,6 +535,7 @@ export class GameSimulation {
 
       if (fieldItems.length > 0) {
         for (const item of fieldItems) {
+          fieldItemsActivated.push(item.itemId);
           const act = this.activateFieldItem(
             item.itemId,
             item.x,
@@ -474,6 +545,12 @@ export class GameSimulation {
             rows
           );
           if (act.notice) fieldNotices.push(act.notice);
+          if (act.empEvent) empEvents.push(act.empEvent);
+          if (act.pulledCount > 0) magnetPulls.push({ pulledCount: act.pulledCount });
+          if (act.overdriveStacked) overdriveStacked = true;
+          if (Array.isArray(act.killedEnemies) && act.killedEnemies.length > 0) {
+            for (const k of act.killedEnemies) killedSummaries.push(k);
+          }
           if (act.bossKilled) bossKilled = true;
           if (act.victoryBossName) {
             victoryBossName = act.victoryBossName;
@@ -493,6 +570,12 @@ export class GameSimulation {
           levelUpReady: this.upgrades.pendingLevelUps > 0,
           playerDamaged: false,
           gameOver: false,
+          killedEnemies: killedSummaries,
+          empEvents,
+          magnetPulls,
+          fieldItemsActivated,
+          overdriveStacked,
+          bossSpawned,
         };
       }
 
@@ -530,6 +613,12 @@ export class GameSimulation {
         levelUpReady,
         playerDamaged,
         gameOver,
+        killedEnemies: killedSummaries,
+        empEvents,
+        magnetPulls,
+        fieldItemsActivated,
+        overdriveStacked,
+        bossSpawned,
       };
     });
   }

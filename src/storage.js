@@ -38,6 +38,65 @@ function sanitizeMetaUpgrades(rawUpgrades) {
   return clean;
 }
 
+function sanitizeCompendium(rawComp) {
+  const unlocked = {};
+  const counters = {};
+  const sets = {};
+
+  if (rawComp && typeof rawComp === "object") {
+    if (rawComp.unlocked && typeof rawComp.unlocked === "object") {
+      for (const [id, val] of Object.entries(rawComp.unlocked)) {
+        if (!id) continue;
+        if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+          unlocked[id] = Math.floor(val);
+        } else if (val === true) {
+          unlocked[id] = 1;
+        }
+      }
+    }
+
+    if (rawComp.counters && typeof rawComp.counters === "object") {
+      for (const [key, val] of Object.entries(rawComp.counters)) {
+        if (!key) continue;
+        const num = Number(val);
+        if (Number.isFinite(num) && num >= 0) {
+          counters[key] = Math.min(1e12, num);
+        }
+      }
+    }
+
+    if (rawComp.sets && typeof rawComp.sets === "object") {
+      for (const [key, arr] of Object.entries(rawComp.sets)) {
+        if (!key || !Array.isArray(arr)) continue;
+        const uniq = [];
+        const seen = new Set();
+        for (const item of arr) {
+          const str = String(item || "").trim();
+          if (str && !seen.has(str)) {
+            seen.add(str);
+            uniq.push(str);
+          }
+        }
+        if (uniq.length > 0) {
+          sets[key] = uniq;
+        }
+      }
+    }
+  }
+
+  const equippedCosmetic =
+    rawComp && typeof rawComp.equippedCosmetic === "string" && rawComp.equippedCosmetic.trim()
+      ? rawComp.equippedCosmetic.trim()
+      : "default";
+
+  return {
+    unlocked,
+    counters,
+    sets,
+    equippedCosmetic,
+  };
+}
+
 export class StorageManager {
   constructor() {
     this.storageKey = STORAGE_CONFIG.key;
@@ -68,10 +127,11 @@ export class StorageManager {
         enabled: true,
         upgrades: {},
       },
-      // Valmis laajennuspohja Vaiheelle 7 (saavutuskokoelma)
       compendium: {
         unlocked: {},
         counters: {},
+        sets: {},
+        equippedCosmetic: "default",
       },
     };
   }
@@ -83,7 +143,6 @@ export class StorageManager {
     const rawSettings = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
     const rawStats = raw.stats && typeof raw.stats === "object" ? raw.stats : {};
     const rawMeta = raw.meta && typeof raw.meta === "object" ? raw.meta : {};
-    const rawComp = raw.compendium && typeof raw.compendium === "object" ? raw.compendium : {};
 
     return {
       schemaVersion: STORAGE_CONFIG.schemaVersion,
@@ -122,18 +181,7 @@ export class StorageManager {
         enabled: typeof rawMeta.enabled === "boolean" ? rawMeta.enabled : true,
         upgrades: sanitizeMetaUpgrades(rawMeta.upgrades),
       },
-      compendium: {
-        ...def.compendium,
-        ...rawComp,
-        unlocked:
-          rawComp.unlocked && typeof rawComp.unlocked === "object"
-            ? { ...rawComp.unlocked }
-            : {},
-        counters:
-          rawComp.counters && typeof rawComp.counters === "object"
-            ? { ...rawComp.counters }
-            : {},
-      },
+      compendium: sanitizeCompendium(raw.compendium),
     };
   }
 
@@ -238,6 +286,89 @@ export class StorageManager {
     };
     this.save();
     return this.getMeta();
+  }
+
+  // --- Vaihe 7: Achievement Collection Compendium ---
+  getCompendium() {
+    const comp = this.data.compendium || this.getDefaultData().compendium;
+    const setsCopy = {};
+    for (const [k, arr] of Object.entries(comp.sets || {})) {
+      setsCopy[k] = [...arr];
+    }
+    return {
+      unlocked: { ...(comp.unlocked || {}) },
+      counters: { ...(comp.counters || {}) },
+      sets: setsCopy,
+      equippedCosmetic: comp.equippedCosmetic || "default",
+    };
+  }
+
+  unlockCompendiumEntry(id, timestamp = Date.now()) {
+    if (!id) return false;
+    const comp = this.data.compendium;
+    if (comp.unlocked[id]) return false;
+    comp.unlocked[id] = Math.max(1, Math.floor(Number(timestamp) || Date.now()));
+    this.save();
+    return true;
+  }
+
+  setCompendiumCounter(key, value) {
+    if (!key) return 0;
+    const next = clampNumber(value, 0, 1e12, 0);
+    if (this.data.compendium.counters[key] === next) return next;
+    this.data.compendium.counters[key] = next;
+    this.save();
+    return next;
+  }
+
+  incrementCompendiumCounter(key, delta = 1) {
+    if (!key) return 0;
+    const inc = Number(delta);
+    if (!Number.isFinite(inc) || inc <= 0) {
+      return this.data.compendium.counters[key] || 0;
+    }
+    const prev = this.data.compendium.counters[key] || 0;
+    const next = clampNumber(prev + inc, 0, 1e12, prev);
+    this.data.compendium.counters[key] = next;
+    this.save();
+    return next;
+  }
+
+  setCompendiumMax(key, value) {
+    if (!key) return 0;
+    const candidate = clampNumber(value, 0, 1e12, 0);
+    const prev = this.data.compendium.counters[key] || 0;
+    if (candidate <= prev) return prev;
+    this.data.compendium.counters[key] = candidate;
+    this.save();
+    return candidate;
+  }
+
+  addCompendiumSetItem(key, item) {
+    if (!key) return false;
+    const str = String(item || "").trim();
+    if (!str) return false;
+    const sets = this.data.compendium.sets;
+    if (!Array.isArray(sets[key])) {
+      sets[key] = [];
+    }
+    if (sets[key].includes(str)) return false;
+    sets[key].push(str);
+    this.save();
+    return true;
+  }
+
+  setEquippedCosmetic(cosmeticId) {
+    const next = String(cosmeticId || "default").trim() || "default";
+    this.data.compendium.equippedCosmetic = next;
+    this.save();
+    return next;
+  }
+
+  resetCompendium() {
+    this.data.compendium = this.getDefaultData().compendium;
+    this.save();
+    return this.getCompendium();
   }
 
   recordRunStart() {

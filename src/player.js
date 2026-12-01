@@ -8,6 +8,10 @@ export class Player {
     this.invulnDuration = PLAYER_CONFIG.invulnDuration;
     this.invulnTimer = 0;
 
+    // Pelaajan merkki ja väri (oletus @; Compendiumista voi varustaa avatun kosmeettisen merkin)
+    this.glyph = "@";
+    this.baseColor = PALETTE.player;
+
     // Maailmakoordinaatit soluina (ei kiinteää maailman reunaa)
     this.x = x;
     this.y = y;
@@ -27,6 +31,16 @@ export class Player {
 
     this.trail = [];
     this.trailDist = 0;
+  }
+
+  setCosmetic(cosmetic = null) {
+    if (cosmetic && typeof cosmetic.glyph === "string" && cosmetic.glyph.length > 0) {
+      this.glyph = cosmetic.glyph[0];
+      this.baseColor = cosmetic.color || PALETTE.player;
+    } else {
+      this.glyph = "@";
+      this.baseColor = PALETTE.player;
+    }
   }
 
   reset(x, y) {
@@ -164,14 +178,14 @@ export class Player {
       grid.setCell(sx, sy, ch, color, 2);
     }
 
-    let playerColor = PALETTE.player;
+    let playerColor = this.baseColor || PALETTE.player;
     if (this.invulnTimer > 0) {
       playerColor =
         Math.floor(this.invulnTimer * 18) % 2 === 0
           ? PALETTE.hitFlash
           : PALETTE.playerHurtFlash;
     }
-    // Pelaaja (@) piirretään aina ruudun keskipisteeseen
-    grid.setCell(centerX, centerY, "@", playerColor, 10);
+    // Pelaaja (@ tai varustettu kosmeettinen merkki) piirretään aina ruudun keskipisteeseen
+    grid.setCell(centerX, centerY, this.glyph || "@", playerColor, 10);
   }
 }

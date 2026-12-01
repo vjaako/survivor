@@ -867,4 +867,28 @@ export class AudioManager {
       });
     });
   }
+
+  playAchievement() {
+    if (!this.canPlay("achievement", 220)) return;
+    const notes = [659.25, 880.0, 1046.5, 1318.51, 1567.98];
+    notes.forEach((n, idx) => {
+      const isLast = idx === notes.length - 1;
+      this.tone({
+        type: isLast ? "sine" : "triangle",
+        startFreq: n,
+        endFreq: n * 1.02,
+        duration: isLast ? 0.28 : 0.09,
+        volume: isLast ? 0.24 : 0.17,
+        delay: idx * 0.052,
+      });
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 329.63,
+      endFreq: 659.25,
+      duration: 0.34,
+      volume: 0.14,
+      delay: 0.04,
+    });
+  }
 }

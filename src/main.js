@@ -14,6 +14,7 @@ import {
 } from "./config.js";
 import { StorageManager } from "./storage.js";
 import { MetaManager } from "./meta.js";
+import { CompendiumManager } from "./compendium.js";
 import { GridBuffer } from "./grid.js";
 import { ParticleManager } from "./particles.js";
 import { AudioManager } from "./audio.js";
@@ -49,12 +50,17 @@ const stageBarWrapEl = document.getElementById("stage-bar-wrap");
 const stageBarFillEl = document.getElementById("stage-bar-fill");
 const stageBarLabelEl = document.getElementById("stage-bar-label");
 
+const achBarWrapEl = document.getElementById("ach-bar-wrap");
+const achBarFillEl = document.getElementById("ach-bar-fill");
+const achBarLabelEl = document.getElementById("ach-bar-label");
+
 const bossBarWrapEl = document.getElementById("boss-bar-wrap");
 const bossBarFillEl = document.getElementById("boss-bar-fill");
 const bossBarLabelEl = document.getElementById("boss-bar-label");
 
 // Aloitusvalikko
 const startMenuEl = document.getElementById("start-menu");
+const menuLogoGlyphEl = document.getElementById("menu-logo-glyph");
 const menuCreditsEl = document.getElementById("menu-credits");
 const menuMetaLevelsEl = document.getElementById("menu-meta-levels");
 const menuBestTimeEl = document.getElementById("menu-best-time");
@@ -64,8 +70,22 @@ const menuTotalKillsEl = document.getElementById("menu-total-kills");
 const menuTotalRunsEl = document.getElementById("menu-total-runs");
 const menuBossesEl = document.getElementById("menu-bosses");
 const startBtn = document.getElementById("start-btn");
+const menuCompendiumBtn = document.getElementById("menu-compendium-btn");
 const menuMetaBtn = document.getElementById("menu-meta-btn");
 const menuSettingsBtn = document.getElementById("menu-settings-btn");
+
+// TUI-Saavutuskokoelma (#compendium-modal)
+const compendiumModalEl = document.getElementById("compendium-modal");
+const compHeaderTagEl = document.getElementById("comp-header-tag");
+const compSummaryCountEl = document.getElementById("comp-summary-count");
+const compSummaryCreditsEl = document.getElementById("comp-summary-credits");
+const compSummaryFillEl = document.getElementById("comp-summary-fill");
+const compCosmeticActiveEl = document.getElementById("comp-cosmetic-active");
+const compCosmeticRowEl = document.getElementById("comp-cosmetic-row");
+const compTabsEl = document.getElementById("comp-tabs");
+const compListEl = document.getElementById("comp-list");
+const compFeedbackEl = document.getElementById("comp-feedback");
+const compBackBtn = document.getElementById("comp-back-btn");
 
 // TUI-Metakauppa
 const metaModalEl = document.getElementById("meta-modal");
@@ -122,6 +142,8 @@ const vicTimeEl = document.getElementById("vic-time");
 const vicLevelEl = document.getElementById("vic-level");
 const vicKillsEl = document.getElementById("vic-kills");
 const vicBossesEl = document.getElementById("vic-bosses");
+const vicNearWrapEl = document.getElementById("vic-near-wrap");
+const vicNearListEl = document.getElementById("vic-near-list");
 const vicEndlessBtn = document.getElementById("vic-endless-btn");
 const vicRestartBtn = document.getElementById("vic-restart-btn");
 const vicMenuBtn = document.getElementById("vic-menu-btn");
@@ -133,6 +155,8 @@ const goCreditsTagEl = document.getElementById("go-credits-tag");
 const goTimeEl = document.getElementById("go-time");
 const goKillsEl = document.getElementById("go-kills");
 const goLevelEl = document.getElementById("go-level");
+const goNearWrapEl = document.getElementById("go-near-wrap");
+const goNearListEl = document.getElementById("go-near-list");
 const goFeedbackEl = document.getElementById("go-feedback");
 const reviveBtn = document.getElementById("revive-btn");
 const restartBtn = document.getElementById("restart-btn");
@@ -140,6 +164,7 @@ const goMenuBtn = document.getElementById("go-menu-btn");
 
 const storage = new StorageManager();
 const meta = new MetaManager(storage);
+const compendium = new CompendiumManager(storage);
 const initialSettings = storage.getSettings();
 
 const grid = new GridBuffer(canvas, initialSettings.zoomCols, GRID_CONFIG.aspectRatio);
@@ -155,10 +180,11 @@ let pointerCurrent = null;
 let activeJoystickRadiusPx = INPUT_CONFIG.joystickRadiusPx;
 let activeJoystickDeadzonePx = INPUT_CONFIG.joystickDeadzonePx;
 
-// Pelitila: "menu" | "meta" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
+// Pelitila: "menu" | "compendium" | "meta" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
 let gameState = "menu";
 let settingsReturnState = "menu";
 let upgradeModalMode = "levelup"; // "levelup" | "chest"
+let selectedCompCategory = "all";
 
 let currentChoices = [];
 let levelUpOpenedAt = 0;
@@ -175,11 +201,13 @@ let liveBotMetaLabel = null;
 let liveBot = new SurvivorBot({ skill: "human_optimal", build: "adaptive" });
 let activeRegressionPromise = null;
 
-// Kenttäesineiden ja vaiheilmoitusten aktiiviset HUD-tilat
+// Kenttäesineiden, vaiheilmoitusten ja saavutusten aktiiviset HUD-tilat
 let fieldNotice = null; // { text, color, timer, maxTimer, itemId }
 let stageNotice = null; // { text, color, timer, maxTimer }
+let achNotice = null;   // { text, timer, maxTimer }
+const achNoticeQueue = [];
 
-// Aloitusvalikon ja metakaupan taustaruudukon rauhallinen kameran liuku
+// Aloitusvalikon, kokoelman ja metakaupan taustaruudukon rauhallinen kameran liuku
 let menuCamX = 0;
 let menuCamY = 0;
 
@@ -223,6 +251,15 @@ function resolveJoystickOption(radiusPx) {
       deadzonePx: INPUT_CONFIG.joystickDeadzonePx,
     }
   );
+}
+
+function applyPlayerCosmetic() {
+  const equipped = compendium.getEquippedCosmetic();
+  player.setCosmetic(equipped);
+  if (menuLogoGlyphEl) {
+    menuLogoGlyphEl.textContent = equipped.glyph || "@";
+    menuLogoGlyphEl.style.color = equipped.color || PALETTE.weaponIce;
+  }
 }
 
 function applySettings(settings) {
@@ -309,6 +346,88 @@ function logLiveBotSummary(outcome) {
   ]);
 }
 
+function enqueueAchievementToast(ach) {
+  if (!ach) return;
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const rewardPart = ach.rewardCredits > 0 ? ` (+${ach.rewardCredits} ${sym})` : "";
+  const cosmPart = ach.cosmetic ? ` • MERKKI ${ach.cosmetic.glyph}` : "";
+  achNoticeQueue.push({
+    text: `★ SAAVUTUS // ${ach.name}${rewardPart}${cosmPart}`,
+    duration: 3.3,
+  });
+  pumpAchievementQueue();
+}
+
+function pumpAchievementQueue() {
+  if (achNotice || achNoticeQueue.length === 0) return;
+  const next = achNoticeQueue.shift();
+  achNotice = {
+    text: next.text,
+    timer: next.duration,
+    maxTimer: next.duration,
+  };
+  if (!liveBotActive || timeScale < 4) {
+    audio.playAchievement();
+  }
+  updateAchHud();
+}
+
+function handleCompendiumUnlocks(unlockedList, { playInModal = false } = {}) {
+  if (sandboxRun || !Array.isArray(unlockedList) || unlockedList.length === 0) {
+    return [];
+  }
+
+  for (const ach of unlockedList) {
+    enqueueAchievementToast(ach);
+  }
+  if (playInModal && (!liveBotActive || timeScale < 4)) {
+    audio.playAchievement();
+  }
+
+  updateMenuStatsUi();
+  if (gameState === "compendium") {
+    renderCompendiumModal();
+  }
+  if (gameState === "meta") {
+    renderMetaShop();
+  }
+  return unlockedList;
+}
+
+function renderNearCompletion(wrapEl, listEl) {
+  if (!wrapEl || !listEl) return;
+  if (sandboxRun) {
+    wrapEl.classList.remove("visible");
+    listEl.innerHTML = "";
+    return;
+  }
+
+  const near = compendium.getNearCompletion(3);
+  if (near.length === 0) {
+    wrapEl.classList.remove("visible");
+    listEl.innerHTML = "";
+    return;
+  }
+
+  listEl.innerHTML = "";
+  for (const item of near) {
+    const row = document.createElement("div");
+    row.className = "near-ach-row";
+    const widthPct = Math.max(4, Math.min(100, Math.round(item.ratio * 100)));
+    row.innerHTML = `
+      <div class="near-ach-head">
+        <span class="near-ach-name">${item.displayIcon} ${item.displayName}</span>
+        <span class="near-ach-val">${item.progressText} (${item.pct}%)</span>
+      </div>
+      <div class="near-ach-track">
+        <div class="near-ach-fill" style="width:${widthPct}%"></div>
+      </div>
+    `;
+    listEl.appendChild(row);
+  }
+  wrapEl.classList.add("visible");
+}
+
 function updateMuteUi() {
   const muted = audio.isMuted();
   hudMuteBtn.textContent = muted ? "[×]" : "[♪]";
@@ -327,12 +446,15 @@ function updateMenuStatsUi() {
   const levels = meta.getTotalUpgradeLevels();
   const maxLevels = meta.getMaxTotalLevels();
   const enabled = meta.isEnabled();
+  const compSum = compendium.getSummary();
 
   menuCreditsEl.textContent = `${sym} ${META_CONFIG.currencyShort || "KRED."} ${currency}`;
   menuMetaLevelsEl.textContent = enabled
     ? `META ${levels}/${maxLevels}`
     : `META POIS (${levels}/${maxLevels})`;
   menuMetaLevelsEl.classList.toggle("off", !enabled);
+
+  menuCompendiumBtn.textContent = `▸ [C] KOKOELMA (${compSum.unlockedCount}/${compSum.totalCount} • ${compSum.pct}%)`;
   menuMetaBtn.textContent = enabled
     ? `▸ [U] METAKAUPPA (${sym} ${currency})`
     : `▸ [U] METAKAUPPA (${sym} ${currency} • POIS)`;
@@ -343,6 +465,7 @@ function updateMenuStatsUi() {
   menuTotalKillsEl.textContent = String(stats.totalKills);
   menuTotalRunsEl.textContent = String(stats.totalRuns);
   menuBossesEl.textContent = String(stats.bossesDefeated);
+  applyPlayerCosmetic();
 }
 
 function renderVolumeBar(volume, muted) {
@@ -434,6 +557,137 @@ function toggleMetaEnabledUi() {
   );
 }
 
+// --- KOKOELMA-IKKUNA (#compendium-modal) ---
+function renderCompendiumModal() {
+  const sym = META_CONFIG.currencySymbol || "¢";
+  const summary = compendium.getSummary();
+  const catStats = compendium.getCategoryStats();
+  const equipped = compendium.getEquippedCosmetic();
+
+  compHeaderTagEl.textContent = `${summary.unlockedCount}/${summary.totalCount} (${summary.pct}%)`;
+  compSummaryCountEl.textContent = `AVATTU: ${summary.unlockedCount}/${summary.totalCount} • ${summary.pct}%`;
+  compSummaryCreditsEl.textContent = `${sym} ${summary.totalCreditsEarned} / ${summary.totalCreditsPossible}`;
+  compSummaryFillEl.style.width = `${summary.pct}%`;
+
+  // Kosmeettiset pelaajamerkit
+  compCosmeticActiveEl.textContent = `${equipped.glyph} ${equipped.name}`;
+  compCosmeticActiveEl.style.color = equipped.color || PALETTE.player;
+  compCosmeticRowEl.innerHTML = "";
+  for (const item of compendium.getCosmeticCatalog()) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isActive = item.id === equipped.id;
+    btn.className = `cosmetic-chip${isActive ? " active" : ""}${item.unlocked ? "" : " locked"}`;
+    btn.style.setProperty("--accent", item.color || PALETTE.player);
+    btn.title = item.unlocked
+      ? `${item.name} — klikkaa varustaaksesi`
+      : `Lukittu: avaa saavutus "${item.achievementName}"`;
+    btn.textContent = item.unlocked ? `${item.glyph}` : "·";
+
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      if (!item.unlocked) {
+        audio.playUiError();
+        compFeedbackEl.textContent = `▲ Lukittu merkki — avaa saavutus: ${item.achievementName}`;
+        return;
+      }
+      const res = compendium.equipCosmetic(item.id);
+      if (res.ok) {
+        applyPlayerCosmetic();
+        audio.playUiClick();
+        compFeedbackEl.textContent = `✓ Pelaajamerkki vaihdettu: ${item.glyph} ${item.name}`;
+        renderCompendiumModal();
+      }
+    });
+    compCosmeticRowEl.appendChild(btn);
+  }
+
+  // Kategoria-suodattimet täyttöprosentteineen
+  compTabsEl.innerHTML = "";
+  const tabs = [
+    { id: "all", shortName: "KAIKKI", pct: summary.pct },
+    ...catStats.map((c) => ({ id: c.id, shortName: c.shortName, pct: c.pct })),
+  ];
+  for (const t of tabs) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "tab";
+    btn.className = `comp-tab${selectedCompCategory === t.id ? " active" : ""}`;
+    btn.innerHTML = `<span>${t.shortName}</span><span class="comp-tab-pct">${t.pct}%</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      selectedCompCategory = t.id;
+      audio.playUiClick();
+      renderCompendiumModal();
+    });
+    compTabsEl.appendChild(btn);
+  }
+
+  // Saavutuskortit
+  const horizonLabels = { short: "LYHYT", medium: "KESKI", long: "MESTARUUS" };
+  const items = compendium.getAchievements(selectedCompCategory);
+  compListEl.innerHTML = "";
+
+  for (const ach of items) {
+    const card = document.createElement("div");
+    const cls = ach.unlocked ? "unlocked" : ach.hiddenSecret ? "secret" : "";
+    card.className = `ach-card ${cls}`.trim();
+
+    const rewardBadge = ach.unlocked
+      ? `✓ +${ach.rewardCredits} ${sym}`
+      : `+${ach.rewardCredits} ${sym}`;
+    const barPct = Math.round(ach.ratio * 100);
+    const cosmTag = ach.cosmetic
+      ? `<span class="ach-cosmetic-tag">MERKKI: ${ach.unlocked ? `${ach.cosmetic.glyph} ${ach.cosmetic.name}` : "?"}</span>`
+      : "";
+    const metaTag = `${horizonLabels[ach.horizon] || "TAVOITE"} • KETJU: ${(ach.chain || "-").toUpperCase()}`;
+
+    card.innerHTML = `
+      <span class="ach-icon" aria-hidden="true">${ach.displayIcon}</span>
+      <div class="ach-body">
+        <div class="ach-top">
+          <span class="ach-name">${ach.displayName}</span>
+          <span class="ach-reward">${rewardBadge}</span>
+        </div>
+        <div class="ach-desc">${ach.displayDesc}</div>
+        <div class="ach-prog-row">
+          <div class="ach-prog-track">
+            <div class="ach-prog-fill" style="width:${barPct}%"></div>
+          </div>
+          <span>${ach.unlocked ? "VALMIS" : ach.progressText}</span>
+        </div>
+        <div class="ach-tags">
+          <span>${metaTag}</span>
+          ${cosmTag}
+        </div>
+      </div>
+    `;
+    compListEl.appendChild(card);
+  }
+}
+
+function openCompendiumModal() {
+  clearInputs();
+  hideAllModals();
+  compFeedbackEl.textContent = "";
+  renderCompendiumModal();
+  compendiumModalEl.classList.add("visible");
+  gameState = "compendium";
+  updateThumbPauseUi();
+}
+
+function closeCompendiumModal() {
+  if (gameState !== "compendium") return;
+  compendiumModalEl.classList.remove("visible");
+  compFeedbackEl.textContent = "";
+  updateMenuStatsUi();
+  startMenuEl.classList.add("visible");
+  gameState = "menu";
+  updateThumbPauseUi();
+  audio.playUiClick();
+}
+
+// --- METAKAUPPA ---
 function renderMetaShop() {
   const sym = META_CONFIG.currencySymbol || "¢";
   const currency = meta.getCurrency();
@@ -494,8 +748,16 @@ function renderMetaShop() {
       const res = meta.buyUpgrade(item.id);
       if (res.ok) {
         audio.playMetaBuy();
-        const offNote = meta.isEnabled() ? "" : " (meta nyt POIS — paina [T] ottaaksesi käyttöön)";
-        setMetaFeedback(`✓ ${res.name} → Lv ${res.level} (-${res.cost} ${sym})${offNote}`, false);
+        const unlocked = handleCompendiumUnlocks(
+          compendium.onMetaChanged({ meta, refunded: false }),
+          { playInModal: true }
+        );
+        const achNote =
+          unlocked.length > 0
+            ? ` • ★ ${unlocked.map((a) => `${a.name} (+${a.rewardCredits} ${sym})`).join(", ")}`
+            : "";
+        const offNote = meta.isEnabled() ? "" : " (meta nyt POIS — paina [T])";
+        setMetaFeedback(`✓ ${res.name} → Lv ${res.level} (-${res.cost} ${sym})${offNote}${achNote}`, false);
         updateMenuStatsUi();
         renderMetaShop();
       } else if (res.reason === "maxed") {
@@ -649,6 +911,18 @@ function updateStageHud() {
   stageBarLabelEl.textContent = stageNotice.text;
 }
 
+function updateAchHud() {
+  if (!achNotice || achNotice.timer <= 0) {
+    achBarWrapEl.classList.remove("visible");
+    return;
+  }
+
+  achBarWrapEl.classList.add("visible");
+  const ratio = Math.max(0, Math.min(1, achNotice.timer / Math.max(0.1, achNotice.maxTimer)));
+  achBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+  achBarLabelEl.textContent = achNotice.text;
+}
+
 function updateBossHud() {
   const banner = waves.getBannerState(enemies);
   if (!banner) {
@@ -696,6 +970,7 @@ function updateHud() {
   updateWeaponHud();
   updateStatusHud();
   updateStageHud();
+  updateAchHud();
   updateBossHud();
   updateThumbPauseUi();
 }
@@ -736,6 +1011,7 @@ function clearInputs() {
 
 function hideAllModals() {
   startMenuEl.classList.remove("visible");
+  compendiumModalEl.classList.remove("visible");
   metaModalEl.classList.remove("visible");
   pauseMenuEl.classList.remove("visible");
   settingsModalEl.classList.remove("visible");
@@ -810,6 +1086,8 @@ function resetWorldState(metaModsOverride = null) {
   lastWeaponHudKey = "";
   fieldNotice = null;
   stageNotice = null;
+  achNotice = null;
+  achNoticeQueue.length = 0;
   simAccumulator = 0;
 
   runAwardedCredits = 0;
@@ -823,6 +1101,7 @@ function resetWorldState(metaModsOverride = null) {
 
   const activeMods = metaModsOverride || meta.getModifiers();
   sim.reset(activeMods);
+  applyPlayerCosmetic();
 }
 
 function startNewRun(opts = null) {
@@ -844,6 +1123,11 @@ function startNewRun(opts = null) {
   sandboxRun = isSandbox;
   clearInputs();
   resetWorldState(options.metaModifiers || liveBotMetaOverride || null);
+
+  const isZeroMeta = liveBotMetaOverride
+    ? (liveBotMetaOverride._totalLevels || 0) === 0
+    : !meta.isEnabled() || meta.getTotalUpgradeLevels() === 0;
+  compendium.onRunStart({ isZeroMeta, sandbox: sandboxRun });
 
   runActive = true;
   if (!sandboxRun) {
@@ -867,6 +1151,7 @@ function openMainMenu() {
   }
   runActive = false;
   sandboxRun = false;
+  compendium.setSandbox(false);
   stopLiveBot({ resetSpeed: true, restoreMeta: true });
 
   clearInputs();
@@ -875,6 +1160,7 @@ function openMainMenu() {
   hudWrapEl.classList.add("hidden");
   statusBarWrapEl.classList.remove("visible");
   stageBarWrapEl.classList.remove("visible");
+  achBarWrapEl.classList.remove("visible");
   bossBarWrapEl.classList.remove("visible", "warning");
 
   updateMenuStatsUi();
@@ -1056,6 +1342,10 @@ function selectUpgrade(index) {
   const consumeLevelUp = upgradeModalMode === "levelup";
   upgrades.applyChoice(choice.id, player, weapons, consumeLevelUp);
 
+  handleCompendiumUnlocks(
+    compendium.onUpgradeApplied({ choiceId: choice.id, upgrades, weapons })
+  );
+
   if (choice.id.startsWith("evolution:")) {
     audio.playEvolution();
     particles.spawnPickupEffect(player.x, player.y, "evolution");
@@ -1089,7 +1379,11 @@ function triggerVictoryModal(bossName = "YDINKOLOSSI") {
   hideAllModals();
   updateThumbPauseUi();
 
-  const { isNewBestTime, runCreditsTotal, currency } = commitRunProgress();
+  const vicUnlocked = handleCompendiumUnlocks(
+    compendium.onVictory({ sim, runRevivesUsed })
+  );
+  const { isNewBestTime, runCreditsTotal } = commitRunProgress();
+  const currency = meta.getCurrency();
   const newlyEarned = Math.max(0, runCreditsTotal - runReportedCredits);
   runReportedCredits = runCreditsTotal;
   lastModalCreditsGain = newlyEarned;
@@ -1097,7 +1391,11 @@ function triggerVictoryModal(bossName = "YDINKOLOSSI") {
   audio.playVictory();
   particles.spawnPickupEffect(player.x, player.y, "evolution");
 
-  vicSubtitleEl.textContent = `▸ ${bossName} kaadettu ja aikajana läpäisty! Voit jatkaa Loputtomassa tilassa.`;
+  const achPart =
+    vicUnlocked.length > 0
+      ? ` • ★ AVATTU: ${vicUnlocked.map((a) => a.name).join(", ")}`
+      : "";
+  vicSubtitleEl.textContent = `▸ ${bossName} kaadettu ja aikajana läpäisty!${achPart}`;
   vicRecordTagEl.classList.toggle("visible", isNewBestTime);
   vicCreditsTagEl.textContent = sandboxRun
     ? `TESTIAJO (SANDBOX) // +${newlyEarned} ${sym} (EI TALLENNETTU)`
@@ -1106,6 +1404,7 @@ function triggerVictoryModal(bossName = "YDINKOLOSSI") {
   vicLevelEl.textContent = `LV ${upgrades.level}`;
   vicKillsEl.textContent = String(weapons.kills);
   vicBossesEl.textContent = String(sim.runBossesDefeated);
+  renderNearCompletion(vicNearWrapEl, vicNearListEl);
 
   victoryModalEl.classList.add("visible");
   updateHud();
@@ -1152,6 +1451,7 @@ function triggerGameOver() {
   goTimeEl.textContent = formatTime(sim.elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
+  renderNearCompletion(goNearWrapEl, goNearListEl);
   goFeedbackEl.textContent = "";
   updateGameOverReviveUi();
   gameOverEl.classList.add("visible");
@@ -1251,6 +1551,15 @@ thumbPauseBtn.addEventListener("click", (e) => {
 });
 
 startBtn.addEventListener("click", () => startNewRun());
+menuCompendiumBtn.addEventListener("click", () => {
+  audio.unlock();
+  openCompendiumModal();
+  audio.playUiClick();
+});
+compBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  closeCompendiumModal();
+});
 menuMetaBtn.addEventListener("click", () => {
   audio.unlock();
   openMetaModal();
@@ -1281,7 +1590,15 @@ metaRefundYesBtn.addEventListener("click", () => {
   if (res.ok) {
     audio.playMetaRefund();
     applyMetaToCurrentRun();
-    setMetaFeedback(`✓ Kaikki metapäivitykset palautettu (+${res.refunded} ${sym}, 100% ilmainen).`, false);
+    const unlocked = handleCompendiumUnlocks(
+      compendium.onMetaChanged({ meta, refunded: true }),
+      { playInModal: true }
+    );
+    const achNote =
+      unlocked.length > 0
+        ? ` • ★ ${unlocked.map((a) => `${a.name} (+${a.rewardCredits} ${sym})`).join(", ")}`
+        : "";
+    setMetaFeedback(`✓ Kaikki metapäivitykset palautettu (+${res.refunded} ${sym}, 100% ilmainen).${achNote}`, false);
     updateMenuStatsUi();
     renderMetaShop();
   } else {
@@ -1332,6 +1649,7 @@ setResetYesBtn.addEventListener("click", () => {
   audio.unlock();
   storage.resetProgress();
   applyMetaToCurrentRun();
+  applyPlayerCosmetic();
   runSavedTime = sim.elapsedTime;
   runSavedKills = weapons.kills;
   runSavedBosses = sim.runBossesDefeated;
@@ -1345,7 +1663,7 @@ setResetYesBtn.addEventListener("click", () => {
   lastModalCreditsGain = 0;
   updateMenuStatsUi();
   hideResetConfirmation();
-  setFeedbackEl.textContent = "✓ Tilastot, krediitit ja metapäivitykset nollattu.";
+  setFeedbackEl.textContent = "✓ Tilastot, krediitit, metapäivitykset ja kokoelma nollattu.";
   audio.playUiClick();
 });
 
@@ -1383,6 +1701,10 @@ window.addEventListener("keydown", (e) => {
     if (k === "enter" || k === " ") {
       e.preventDefault();
       startNewRun();
+    } else if (k === "c") {
+      e.preventDefault();
+      openCompendiumModal();
+      audio.playUiClick();
     } else if (k === "u") {
       e.preventDefault();
       openMetaModal();
@@ -1391,6 +1713,14 @@ window.addEventListener("keydown", (e) => {
       e.preventDefault();
       openSettingsModal("menu");
       audio.playUiClick();
+    }
+    return;
+  }
+
+  if (gameState === "compendium") {
+    if (k === "escape" || k === "q" || k === "c") {
+      e.preventDefault();
+      closeCompendiumModal();
     }
     return;
   }
@@ -1556,6 +1886,9 @@ function refreshMetaUiEverywhere() {
   if (gameState === "meta") {
     renderMetaShop();
   }
+  if (gameState === "compendium") {
+    renderCompendiumModal();
+  }
   if (gameState === "gameover") {
     goCreditsTagEl.textContent = formatGameOverCreditsBanner(
       lastModalCreditsGain,
@@ -1574,8 +1907,8 @@ window.survivorBot = {
     const buildList = Object.keys(BUILD_PROFILES).join(" | ");
     console.info(
       [
-        "=== SURVIVOR BOT // TASAPAINOTUS- & REGRESSIOTYÖKALU (v0.6b) ===",
-        "Kaikki bottiajot ovat eristettyjä eivätkä koskaan sotke localStorage-tallennusta.",
+        "=== SURVIVOR BOT // TASAPAINOTUS- & REGRESSIOTYÖKALU (v0.7) ===",
+        "Kaikki bottiajot ovat sandbox-eristettyjä eivätkä koskaan sotke localStoragea tai Compendiumia.",
         `Taidot: "human_optimal" (200–250 ms ihmismäinen) | "average"`,
         `Buildit: ${buildList}`,
         "",
@@ -1726,6 +2059,7 @@ window.survivorBot = {
       liveBotActive,
       regressionRunning: Boolean(activeRegressionPromise),
       sandboxRun,
+      compendiumSandbox: compendium.isSandbox(),
       timeScale,
       skill: liveBot.skill,
       build: liveBot.build,
@@ -1741,6 +2075,72 @@ window.survivorBot = {
 
 // Kevyt selainkonsolin pikatestityökalu (ei vaikuta normaaliin pelaamiseen)
 window.survivorDebug = {
+  // --- Compendium (Vaihe 7) ---
+  compendiumInfo() {
+    const info = {
+      summary: compendium.getSummary(),
+      categories: compendium.getCategoryStats().map((c) => ({
+        id: c.id,
+        name: c.name,
+        progress: `${c.unlocked}/${c.total} (${c.pct}%)`,
+      })),
+      equippedCosmetic: compendium.getEquippedCosmetic(),
+      nearCompletion: compendium.getNearCompletion(3).map((n) => ({
+        id: n.id,
+        name: n.displayName,
+        progress: `${n.progressText} (${n.pct}%)`,
+      })),
+      counters: storage.getCompendium().counters,
+      sandbox: compendium.isSandbox(),
+    };
+    console.info("Compendium:", info);
+    return info;
+  },
+  unlockAchievement(id = "surv_brink") {
+    audio.unlock();
+    const res = compendium.forceUnlock(id);
+    if (!res.ok) {
+      console.warn(
+        `Saavutuksen avaus epäonnistui (${res.reason}):`,
+        id,
+        "Esimerkkejä:",
+        compendium.achievements.slice(0, 6).map((a) => a.id)
+      );
+      return res;
+    }
+    enqueueAchievementToast(res.achievement);
+    refreshMetaUiEverywhere();
+    console.info(`Saavutus avattu: ${res.achievement.name} (+${res.achievement.rewardCredits} ¢).`);
+    return res;
+  },
+  unlockAllAchievements() {
+    audio.unlock();
+    let count = 0;
+    for (const ach of compendium.achievements) {
+      const res = compendium.forceUnlock(ach.id);
+      if (res.ok) count += 1;
+    }
+    if (count > 0) audio.playAchievement();
+    refreshMetaUiEverywhere();
+    console.info(`Avattu ${count} uutta saavutusta (yhteensä ${compendium.getSummary().unlockedCount}/${compendium.getSummary().totalCount}).`);
+    return compendium.getSummary();
+  },
+  resetCompendium() {
+    storage.resetCompendium();
+    applyPlayerCosmetic();
+    refreshMetaUiEverywhere();
+    console.info("Saavutuskokoelma ja kosmeettiset merkit nollattu.");
+  },
+  testAchToast() {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") {
+      startNewRun();
+    }
+    audio.unlock();
+    enqueueAchievementToast(compendium.achievements[1]);
+    updateHud();
+    console.info("Live-saavutusilmoitus + ääni testattu HUDissa.");
+  },
+
   // --- Botti & aikakerroin ---
   setTimeScale(scale = 1) {
     return window.survivorBot.setTimeScale(scale);
@@ -1806,12 +2206,14 @@ window.survivorDebug = {
       return null;
     }
     const updated = meta.setUpgradeLevel(id, level);
+    handleCompendiumUnlocks(compendium.onMetaChanged({ meta, refunded: false }));
     refreshMetaUiEverywhere();
     console.info(`Metapäivitys "${id}" asetettu tasolle ${updated.upgrades[id] || 0}.`);
     return updated;
   },
   maxMeta() {
     const updated = meta.maxAll();
+    handleCompendiumUnlocks(compendium.onMetaChanged({ meta, refunded: false }));
     refreshMetaUiEverywhere();
     console.info(
       `Kaikki 8 metapäivitystä maksimitasolla (${meta.getTotalUpgradeLevels()}/${meta.getMaxTotalLevels()}).`,
@@ -1821,6 +2223,9 @@ window.survivorDebug = {
   },
   refundMeta() {
     const res = meta.refundAll();
+    if (res.ok) {
+      handleCompendiumUnlocks(compendium.onMetaChanged({ meta, refunded: true }));
+    }
     refreshMetaUiEverywhere();
     console.info(`Palautettu +${res.refunded} ¢. Saldo nyt: ${res.currency} ¢.`);
     return res;
@@ -1832,7 +2237,7 @@ window.survivorDebug = {
     return updated;
   },
   killPlayer() {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     player.hp = 0;
     triggerGameOver();
     console.info("Game Over laukaistu (testi).");
@@ -1856,7 +2261,7 @@ window.survivorDebug = {
     return info;
   },
   jumpStage(index = 0) {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     if (gameState === "victory" || gameState === "gameover") {
       hideAllModals();
       gameState = "playing";
@@ -1869,7 +2274,7 @@ window.survivorDebug = {
     return info;
   },
   spawnFormation(id = "ring") {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     if (!WAVE_CONFIG.formations[id]) {
       console.warn("Tuntematon muodostelma:", id, "Kelvolliset:", Object.keys(WAVE_CONFIG.formations));
       return 0;
@@ -1895,14 +2300,14 @@ window.survivorDebug = {
     return count;
   },
   triggerVictory() {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     audio.unlock();
     waves.completedTimeline = true;
     triggerVictoryModal("YDINKOLOSSI");
     console.info("Voitto-ikkuna avattu (testi).");
   },
   startEndless() {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     audio.unlock();
     hideAllModals();
     runLastResumeReason = "endless";
@@ -1915,7 +2320,7 @@ window.survivorDebug = {
 
   // --- Evoluutiot, viholliset & kenttäesineet ---
   prepEvolution(weaponId = "pulse") {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     const wpn = WEAPONS[weaponId];
     const evo = upgrades.getEvolutionForWeapon(weaponId);
     if (!wpn || !evo) {
@@ -1931,11 +2336,11 @@ window.survivorDebug = {
     console.info(`Valmis! ${wpn.name} Lv 5 + ${evo.passiveId} Lv 1. Kävele kultaisen ▣-arkun päälle.`);
   },
   spawnChest() {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     pickups.spawnChest(player.x + 3.2, player.y, "TESTIPOMO");
   },
   spawnEnemy(typeId = "charger", count = 1) {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     const base = ENEMY_TYPES[typeId];
     if (!base || base.isBoss) {
       const valid = Object.values(ENEMY_TYPES)
@@ -1953,7 +2358,7 @@ window.survivorDebug = {
     console.info(`Spawnattu ${n} × ${base.name} (${base.id}).`);
   },
   spawnBoss(bossId = "boss_warden") {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     const base = ENEMY_TYPES[bossId];
     if (!base || !base.isBoss) {
       const valid = Object.values(ENEMY_TYPES)
@@ -1975,7 +2380,7 @@ window.survivorDebug = {
     console.info("Kenttä tyhjennetty vihollisista, ammuksista ja vaararenkaista.");
   },
   evolveNow(evoId = "overload") {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     const evo = EVOLUTIONS[evoId];
     if (!evo) {
       console.warn("Tuntematon evoluutio:", evoId, "Kelvolliset:", Object.keys(EVOLUTIONS));
@@ -1985,16 +2390,22 @@ window.survivorDebug = {
     upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
     upgrades.evolutions[evo.baseWeaponId] = evo.id;
     upgrades.syncPlayerAndWeapons(player, weapons);
+    handleCompendiumUnlocks(
+      compendium.onUpgradeApplied({ choiceId: `evolution:${evo.id}`, upgrades, weapons })
+    );
     audio.playEvolution();
     particles.spawnPickupEffect(player.x, player.y, "evolution");
     updateHud();
   },
   allEvolutions() {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     for (const evo of Object.values(EVOLUTIONS)) {
       upgrades.weaponLevels[evo.baseWeaponId] = WEAPONS[evo.baseWeaponId].maxLevel;
       upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
       upgrades.evolutions[evo.baseWeaponId] = evo.id;
+      handleCompendiumUnlocks(
+        compendium.onUpgradeApplied({ choiceId: `evolution:${evo.id}`, upgrades, weapons })
+      );
     }
     upgrades.syncPlayerAndWeapons(player, weapons);
     audio.playEvolution();
@@ -2002,7 +2413,7 @@ window.survivorDebug = {
     updateHud();
   },
   addXp(amount = 30) {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     upgrades.addXp(amount);
     if (upgrades.pendingLevelUps > 0 && gameState === "playing") {
       openUpgradeModal("levelup");
@@ -2010,7 +2421,7 @@ window.survivorDebug = {
     updateHud();
   },
   spawnFieldItem(itemId = "emp_bomb", dist = 4.0) {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     if (!FIELD_ITEMS[itemId]) {
       console.warn("Tuntematon kenttäesine:", itemId, "Kelvolliset:", Object.keys(FIELD_ITEMS));
       return;
@@ -2019,7 +2430,7 @@ window.survivorDebug = {
     console.info(`Spawnattu kenttäesine: ${FIELD_ITEMS[itemId].name} (${FIELD_ITEMS[itemId].icon})`);
   },
   spawnAllFieldItems() {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     const ids = Object.keys(FIELD_ITEMS);
     ids.forEach((id, idx) => {
       const a = (idx / ids.length) * Math.PI * 2;
@@ -2028,7 +2439,7 @@ window.survivorDebug = {
     console.info("Spawnattu kaikki 4 kenttäesinettä pelaajan ympärille:", ids);
   },
   triggerFieldItem(itemId = "overdrive") {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     if (!FIELD_ITEMS[itemId]) {
       console.warn("Tuntematon kenttäesine:", itemId, "Kelvolliset:", Object.keys(FIELD_ITEMS));
       return;
@@ -2038,12 +2449,28 @@ window.survivorDebug = {
     if (act.notice) {
       showFieldNotice(act.notice.text, act.notice.color, act.notice.duration, act.notice.itemId);
     }
+    handleCompendiumUnlocks(
+      compendium.onTick({
+        dt: 0,
+        sim,
+        tick: {
+          playerDamaged: false,
+          waveEvents: [],
+          killedEnemies: act.killedEnemies || [],
+          empEvents: act.empEvent ? [act.empEvent] : [],
+          magnetPulls: act.pulledCount > 0 ? [{ pulledCount: act.pulledCount }] : [],
+          fieldItemsActivated: [itemId],
+          overdriveStacked: Boolean(act.overdriveStacked),
+          bossSpawned: null,
+        },
+      })
+    );
     if (act.bossKilled) commitRunProgress();
     if (act.victoryBossName) triggerVictoryModal(act.victoryBossName);
     updateHud();
   },
   spawnXpBurst(count = 25) {
-    if (gameState === "menu" || gameState === "meta") startNewRun();
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const d = 10 + Math.random() * 24;
@@ -2057,6 +2484,7 @@ window.survivorDebug = {
 buildSettingsOptionButtons();
 applySettings(initialSettings);
 applyMetaToCurrentRun();
+applyPlayerCosmetic();
 updateMenuStatsUi();
 updateHud();
 
@@ -2096,6 +2524,13 @@ function loop(now) {
       stageNotice.timer -= frameDt;
       if (stageNotice.timer <= 0) stageNotice = null;
     }
+    if (achNotice) {
+      achNotice.timer -= frameDt;
+      if (achNotice.timer <= 0) {
+        achNotice = null;
+        pumpAchievementQueue();
+      }
+    }
 
     const maxSubsteps = Math.max(4, Math.ceil(timeScale * 4));
     simAccumulator = Math.min(
@@ -2117,6 +2552,12 @@ function loop(now) {
         : getMoveVector();
 
       const tick = sim.step(FIXED_DT, move.x, move.y, grid.cols, grid.rows);
+
+      if (!sandboxRun) {
+        handleCompendiumUnlocks(
+          compendium.onTick({ dt: FIXED_DT, sim, tick })
+        );
+      }
 
       if (tick.waveEvents.length > 0) {
         consumeWaveEvents(tick.waveEvents);
@@ -2158,6 +2599,7 @@ function loop(now) {
 
   const showingMenuBackdrop =
     gameState === "menu" ||
+    gameState === "compendium" ||
     gameState === "meta" ||
     (gameState === "settings" && settingsReturnState === "menu");
 
