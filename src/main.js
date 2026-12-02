@@ -2074,7 +2074,7 @@ window.survivorBot = {
     const buildList = Object.keys(BUILD_PROFILES).join(" | ");
     console.info(
       [
-        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v0.9) ===",
+        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.0) ===",
         "All bot runs are sandbox-isolated and never modify localStorage or Compendium.",
         `Skills: "human_optimal" (200–250 ms human-like) | "superhuman" | "average" | "afk"`,
         `Builds: ${buildList}`,
@@ -2287,7 +2287,7 @@ window.survivorDebug = {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     const info = {
-      version: "v0.9",
+      version: "v1.0",
       standalone,
       swSupported: supported,
       swActive: Boolean(reg?.active),
