@@ -44,7 +44,6 @@ export class WeaponManager {
     const prev = this.levels[weaponId] || 0;
     this.levels[weaponId] = clamped;
 
-    // Uusi ase laukeaa nopeasti avaamisen jälkeen
     if (prev === 0 && clamped > 0 && weaponId in this.timers) {
       this.timers[weaponId] = 999;
     }
@@ -63,7 +62,6 @@ export class WeaponManager {
       if (evo && evo.baseWeaponId === baseWeaponId) {
         next[baseWeaponId] = evoId;
         if (!this.evolutions[baseWeaponId] && baseWeaponId in this.timers) {
-          // Juuri evoluoitu ase laukeaa heti näytettäväksi
           this.timers[baseWeaponId] = 999;
         }
       }
@@ -168,19 +166,26 @@ export class WeaponManager {
   findNearestEnemy(fromX, fromY, enemies, maxDist = Infinity, excludeIds = null) {
     let nearest = null;
     let bestDist = maxDist;
+    let bestSafeSq =
+      bestDist === Infinity ? Infinity : (bestDist + 1e-6) * (bestDist + 1e-6);
 
-    for (const enemy of enemies) {
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
       if (excludeIds && excludeIds.has(enemy.id)) continue;
-      const dist = Math.hypot(enemy.x - fromX, enemy.y - fromY);
+      const dx = enemy.x - fromX;
+      const dy = enemy.y - fromY;
+      if (dx * dx + dy * dy > bestSafeSq) continue;
+
+      const dist = Math.hypot(dx, dy);
       if (dist <= bestDist) {
         bestDist = dist;
+        bestSafeSq = (bestDist + 1e-6) * (bestDist + 1e-6);
         nearest = enemy;
       }
     }
     return nearest;
   }
 
-  // Yhtenäinen osumakäsittely: vahinko + tönäisy + 2-kerroksiset partikkelit + äänet
   applyHit(
     enemyIndex,
     damage,
@@ -230,6 +235,7 @@ export class WeaponManager {
     const baseAngle = Math.atan2(dy, dx);
     const count = stats.count;
     const spreadStep = effective.isEvolved ? 0.16 : 0.2;
+    const tailLen = stats.tailLength || 0;
 
     for (let k = 0; k < count; k++) {
       const offset = (k - (count - 1) / 2) * spreadStep;
@@ -258,10 +264,13 @@ export class WeaponManager {
         color: stats.color,
         tailCh: stats.tailCh,
         tailColor: stats.tailColor,
-        tailLength: stats.tailLength,
+        tailLength: tailLen,
         auraCh: stats.auraCh,
         auraColor: stats.auraColor,
-        history: [],
+        histX: tailLen > 0 ? new Float32Array(tailLen) : null,
+        histY: tailLen > 0 ? new Float32Array(tailLen) : null,
+        histCount: 0,
+        histHead: 0,
       });
     }
 
@@ -286,14 +295,15 @@ export class WeaponManager {
       }
     }
 
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const b = this.projectiles[i];
+    const projs = this.projectiles;
+    for (let i = projs.length - 1; i >= 0; i--) {
+      const b = projs[i];
 
-      if (b.tailLength > 0) {
-        b.history.unshift({ x: b.x, y: b.y });
-        if (b.history.length > b.tailLength) {
-          b.history.pop();
-        }
+      if (b.tailLength > 0 && b.histX) {
+        b.histHead = (b.histHead + 1) % b.tailLength;
+        b.histX[b.histHead] = b.x;
+        b.histY[b.histHead] = b.y;
+        if (b.histCount < b.tailLength) b.histCount += 1;
       }
 
       const stepX = b.vx * dt;
@@ -306,18 +316,26 @@ export class WeaponManager {
         if (!b.hadHit) {
           particles?.spawnWeaponMiss(b.x, b.y, b.impactStyle || "pulse");
         }
-        this.projectiles.splice(i, 1);
+        projs.splice(i, 1);
         continue;
       }
 
       let spent = false;
+      const bx = b.x;
+      const by = b.y;
+      const bArea = b.area;
+
       for (let j = enemies.length - 1; j >= 0; j--) {
         const enemy = enemies[j];
         if (b.hitIds.has(enemy.id)) continue;
 
-        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
-        const dist = Math.hypot(enemy.x - b.x, enemy.y - b.y);
-        if (dist <= b.area + extraR) {
+        const maxR = bArea + Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        const dx = enemy.x - bx;
+        const dy = enemy.y - by;
+        const maxRSafe = maxR + 1e-6;
+        if (dx * dx + dy * dy > maxRSafe * maxRSafe) continue;
+
+        if (Math.hypot(dx, dy) <= maxR) {
           b.hitIds.add(enemy.id);
           b.hadHit = true;
 
@@ -345,7 +363,7 @@ export class WeaponManager {
       }
 
       if (spent) {
-        this.projectiles.splice(i, 1);
+        projs.splice(i, 1);
       }
     }
   }
@@ -371,8 +389,15 @@ export class WeaponManager {
 
     this.orbitAngle = (this.orbitAngle + stats.speed * rateMult * dt) % (Math.PI * 2);
 
+    const trailCap = (stats.tailLength || 0) + 1;
     while (this.orbitTrails.length < stats.count) {
-      this.orbitTrails.push([]);
+      this.orbitTrails.push({
+        x: new Float32Array(trailCap),
+        y: new Float32Array(trailCap),
+        cap: trailCap,
+        head: 0,
+        count: 0,
+      });
     }
     if (this.orbitTrails.length > stats.count) {
       this.orbitTrails.length = stats.count;
@@ -383,6 +408,7 @@ export class WeaponManager {
     const damage = stats.damage * this.damageMultiplier;
     const powerScale = stats.damage / 10;
     const enemies = enemyManager.list;
+    const enemyProjs = enemyManager.projectiles;
     let anyHit = false;
 
     for (let k = 0; k < stats.count; k++) {
@@ -390,23 +416,35 @@ export class WeaponManager {
       const ox = playerX + Math.cos(angle) * stats.range;
       const oy = playerY + Math.sin(angle) * stats.range;
 
-      const trail = this.orbitTrails[k];
-      trail.unshift({ x: ox, y: oy });
-      if (trail.length > (stats.tailLength || 0) + 1) {
-        trail.pop();
+      let trail = this.orbitTrails[k];
+      if (trail.cap !== trailCap) {
+        trail = {
+          x: new Float32Array(trailCap),
+          y: new Float32Array(trailCap),
+          cap: trailCap,
+          head: 0,
+          count: 0,
+        };
+        this.orbitTrails[k] = trail;
       }
+      trail.head = (trail.head + 1) % trail.cap;
+      trail.x[trail.head] = ox;
+      trail.y[trail.head] = oy;
+      if (trail.count < trail.cap) trail.count += 1;
 
-      // Plasmakehän satelliitit höyrystävät kehäänsä osuvat vihollisammukset
-      if (stats.clearProjectiles && enemyManager.projectiles.length > 0) {
+      if (stats.clearProjectiles && enemyProjs.length > 0) {
         const blockR =
           stats.projectileClearRadius != null
             ? stats.projectileClearRadius
             : Math.min(hitArea, 1.35);
-        for (let pIdx = enemyManager.projectiles.length - 1; pIdx >= 0; pIdx--) {
-          const p = enemyManager.projectiles[pIdx];
-          if (Math.hypot(p.x - ox, p.y - oy) <= blockR) {
+        const blockSafeSq = (blockR + 1e-6) * (blockR + 1e-6);
+        for (let pIdx = enemyProjs.length - 1; pIdx >= 0; pIdx--) {
+          const p = enemyProjs[pIdx];
+          const pdx = p.x - ox;
+          const pdy = p.y - oy;
+          if (pdx * pdx + pdy * pdy <= blockSafeSq && Math.hypot(pdx, pdy) <= blockR) {
             particles?.spawnProjectileClear(p.x, p.y);
-            enemyManager.projectiles.splice(pIdx, 1);
+            enemyProjs.splice(pIdx, 1);
           }
         }
       }
@@ -415,9 +453,13 @@ export class WeaponManager {
         const enemy = enemies[j];
         if (this.orbitHitCooldowns.has(enemy.id)) continue;
 
-        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
-        const dist = Math.hypot(enemy.x - ox, enemy.y - oy);
-        if (dist <= hitArea + extraR) {
+        const maxR = hitArea + Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        const edx = enemy.x - ox;
+        const edy = enemy.y - oy;
+        const maxRSafe = maxR + 1e-6;
+        if (edx * edx + edy * edy > maxRSafe * maxRSafe) continue;
+
+        if (Math.hypot(edx, edy) <= maxR) {
           this.orbitHitCooldowns.set(enemy.id, hitCooldown);
           anyHit = true;
 
@@ -456,7 +498,6 @@ export class WeaponManager {
     const steps = Math.max(2, Math.ceil(len * 1.15));
     const perpX = -dy / len;
     const perpY = dx / len;
-
     const diagChar = dx * dy >= 0 ? "\\" : "/";
 
     for (let s = 1; s < steps; s++) {
@@ -492,13 +533,7 @@ export class WeaponManager {
     let current = first;
 
     for (let hop = 1; hop < stats.count; hop++) {
-      const next = this.findNearestEnemy(
-        current.x,
-        current.y,
-        enemies,
-        hopRange,
-        visitedIds
-      );
+      const next = this.findNearestEnemy(current.x, current.y, enemies, hopRange, visitedIds);
       if (!next) break;
       chosen.push(next);
       visitedIds.add(next.id);
@@ -510,27 +545,18 @@ export class WeaponManager {
     let prevX = playerX;
     let prevY = playerY;
 
-    for (const target of chosen) {
+    for (let c = 0; c < chosen.length; c++) {
+      const target = chosen[c];
       segments.push(...this.buildLightningSegment(prevX, prevY, target.x, target.y, stats));
       nodes.push({ x: target.x, y: target.y, ch: stats.ch, color: stats.color });
 
-      // Ukkosmyrskyn aluepurkauksen visuaalirengas jokaisen solmun ympärille
       if (stats.splashRadius > 0) {
-        const ringDirs = [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ];
-        for (const [rx, ry] of ringDirs) {
-          segments.push({
-            x: target.x + rx * 1.4,
-            y: target.y + ry * 1.4,
-            ch: "✦",
-            color: stats.secondaryColor,
-            prio: 7,
-          });
-        }
+        segments.push(
+          { x: target.x + 1.4, y: target.y, ch: "✦", color: stats.secondaryColor, prio: 7 },
+          { x: target.x - 1.4, y: target.y, ch: "✦", color: stats.secondaryColor, prio: 7 },
+          { x: target.x, y: target.y + 1.4, ch: "✦", color: stats.secondaryColor, prio: 7 },
+          { x: target.x, y: target.y - 1.4, ch: "✦", color: stats.secondaryColor, prio: 7 }
+        );
       }
 
       prevX = target.x;
@@ -552,12 +578,19 @@ export class WeaponManager {
     const splashRadius = stats.splashRadius ? stats.splashRadius * this.areaMultiplier : 0;
     const splashDamage = damage * (stats.splashDamageMult || 0.55);
 
-    for (const target of chosen) {
+    for (let c = 0; c < chosen.length; c++) {
+      const target = chosen[c];
       const tx = target.x;
       const ty = target.y;
       const targetId = target.id;
 
-      const idx = enemies.findIndex((e) => e.id === targetId);
+      let idx = -1;
+      for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+        if (enemies[eIdx].id === targetId) {
+          idx = eIdx;
+          break;
+        }
+      }
       if (idx !== -1) {
         const e = enemies[idx];
         const dx = e.x - playerX;
@@ -579,17 +612,19 @@ export class WeaponManager {
         );
       }
 
-      // Evoluution aluepurkaus osuu ympäröiviin vihollisiin jokaisessa salamasolmussa
       if (splashRadius > 0) {
         for (let j = enemies.length - 1; j >= 0; j--) {
           const other = enemies[j];
           if (other.id === targetId) continue;
 
+          const maxR = splashRadius + Math.max(0, (other.hitRadius || 0.55) - 0.55);
           const sdx = other.x - tx;
           const sdy = other.y - ty;
+          const maxRSafe = maxR + 1e-6;
+          if (sdx * sdx + sdy * sdy > maxRSafe * maxRSafe) continue;
+
           const sdist = Math.hypot(sdx, sdy);
-          const extraR = Math.max(0, (other.hitRadius || 0.55) - 0.55);
-          if (sdist <= splashRadius + extraR) {
+          if (sdist <= maxR) {
             const slen = Math.max(0.001, sdist);
             this.applyHit(
               j,
@@ -672,6 +707,7 @@ export class WeaponManager {
   updateShockwave(dt, playerX, playerY, enemyManager, particles, audio, killedEnemies) {
     const effective = this.getEffectiveWeapon("shockwave");
     const enemies = enemyManager.list;
+    const enemyProjs = enemyManager.projectiles;
     const rateMult = this.getEffectiveFireRateMult();
 
     if (effective) {
@@ -702,14 +738,21 @@ export class WeaponManager {
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const wave = this.shockwaves[i];
       wave.radius += wave.speed * dt;
+      const wx = wave.x;
+      const wy = wave.y;
+      const wr = wave.radius;
+      const wt = wave.thickness;
 
-      // Supernova pyyhkii vihollisammukset tieltään laajetessaan
-      if (wave.clearProjectiles && enemyManager.projectiles.length > 0) {
-        for (let pIdx = enemyManager.projectiles.length - 1; pIdx >= 0; pIdx--) {
-          const p = enemyManager.projectiles[pIdx];
-          if (Math.hypot(p.x - wave.x, p.y - wave.y) <= wave.radius + wave.thickness) {
+      if (wave.clearProjectiles && enemyProjs.length > 0) {
+        const clearR = wr + wt;
+        const clearSafeSq = (clearR + 1e-6) * (clearR + 1e-6);
+        for (let pIdx = enemyProjs.length - 1; pIdx >= 0; pIdx--) {
+          const p = enemyProjs[pIdx];
+          const pdx = p.x - wx;
+          const pdy = p.y - wy;
+          if (pdx * pdx + pdy * pdy <= clearSafeSq && Math.hypot(pdx, pdy) <= clearR) {
             particles?.spawnProjectileClear(p.x, p.y);
-            enemyManager.projectiles.splice(pIdx, 1);
+            enemyProjs.splice(pIdx, 1);
             wave.hadHit = true;
           }
         }
@@ -719,12 +762,16 @@ export class WeaponManager {
         const enemy = enemies[j];
         if (wave.hitIds.has(enemy.id)) continue;
 
-        const dx = enemy.x - wave.x;
-        const dy = enemy.y - wave.y;
-        const dist = Math.hypot(dx, dy);
-        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        const tol = wt + Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        const maxR = wr + tol + 1e-6;
+        const minR = Math.max(0, wr - tol - 1e-6);
+        const dx = enemy.x - wx;
+        const dy = enemy.y - wy;
+        const distSq = dx * dx + dy * dy;
+        if (distSq > maxR * maxR || distSq < minR * minR) continue;
 
-        if (Math.abs(dist - wave.radius) <= wave.thickness + extraR) {
+        const dist = Math.hypot(dx, dy);
+        if (Math.abs(dist - wr) <= tol) {
           wave.hitIds.add(enemy.id);
           wave.hadHit = true;
 
@@ -745,13 +792,13 @@ export class WeaponManager {
         }
       }
 
-      if (wave.radius >= wave.maxRadius) {
+      if (wr >= wave.maxRadius) {
         if (!wave.hadHit) {
           for (let k = 0; k < 4; k++) {
             const a = (k / 4) * Math.PI * 2 + Math.random() * 0.5;
             particles?.spawnWeaponMiss(
-              wave.x + Math.cos(a) * wave.maxRadius,
-              wave.y + Math.sin(a) * wave.maxRadius,
+              wx + Math.cos(a) * wave.maxRadius,
+              wy + Math.sin(a) * wave.maxRadius,
               wave.impactStyle || "shockwave"
             );
           }
@@ -763,9 +810,7 @@ export class WeaponManager {
 
   // ---------- 5. KISKOSÄDE / ANNIHILAATTORI ----------
   pickLanceChar(dirX, dirY, stats, stepIdx) {
-    if (stats.coreCh && stepIdx % 3 === 0) {
-      return stats.coreCh;
-    }
+    if (stats.coreCh && stepIdx % 3 === 0) return stats.coreCh;
     const ax = Math.abs(dirX);
     const ay = Math.abs(dirY);
     if (ax >= ay * 1.6) return stats.ch;
@@ -808,9 +853,9 @@ export class WeaponManager {
       const ox = playerX + perpX * offset;
       const oy = playerY + perpY * offset;
 
-      // Etsi kaikki säteen reitille osuvat viholliset etäisyysjärjestyksessä
       const hits = [];
-      for (const enemy of enemies) {
+      for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+        const enemy = enemies[eIdx];
         const rx = enemy.x - ox;
         const ry = enemy.y - oy;
         const along = rx * dirX + ry * dirY;
@@ -833,8 +878,15 @@ export class WeaponManager {
         visualLen = Math.min(beamRange, selected[selected.length - 1].along + 1.0);
       }
 
-      for (const hit of selected) {
-        const idx = enemies.findIndex((e) => e.id === hit.id);
+      for (let h = 0; h < selected.length; h++) {
+        const hitId = selected[h].id;
+        let idx = -1;
+        for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+          if (enemies[eIdx].id === hitId) {
+            idx = eIdx;
+            break;
+          }
+        }
         if (idx === -1) continue;
         this.applyHit(
           idx,
@@ -855,7 +907,6 @@ export class WeaponManager {
         particles?.spawnWeaponMiss(ox + dirX * visualLen, oy + dirY * visualLen, impactStyle);
       }
 
-      // Rakenna säteen merkkisolut
       const cells = [];
       const steps = Math.max(3, Math.ceil(visualLen * 1.15));
       for (let s = 1; s <= steps; s++) {
@@ -870,22 +921,11 @@ export class WeaponManager {
           prio: 8,
         });
 
-        // Annihilaattorin leveät rinnakkaisreunat
         if (stats.wide && edgeChar) {
-          cells.push({
-            x: px + perpX * 0.85,
-            y: py + perpY * 0.85,
-            ch: edgeChar,
-            color: stats.secondaryColor,
-            prio: 7,
-          });
-          cells.push({
-            x: px - perpX * 0.85,
-            y: py - perpY * 0.85,
-            ch: edgeChar,
-            color: stats.secondaryColor,
-            prio: 7,
-          });
+          cells.push(
+            { x: px + perpX * 0.85, y: py + perpY * 0.85, ch: edgeChar, color: stats.secondaryColor, prio: 7 },
+            { x: px - perpX * 0.85, y: py - perpY * 0.85, ch: edgeChar, color: stats.secondaryColor, prio: 7 }
+          );
         }
 
         if (stats.sparkCh && s % 2 === 0) {
@@ -989,9 +1029,17 @@ export class WeaponManager {
       this.timers.acid += dt;
       const interval = 1 / Math.max(0.1, stats.fireRate * rateMult);
       if (this.timers.acid >= interval && enemies.length > 0) {
-        const candidates = enemies.filter(
-          (e) => Math.hypot(e.x - playerX, e.y - playerY) <= stats.range + 4
-        );
+        const maxDist = stats.range + 4;
+        const maxSafeSq = (maxDist + 1e-6) * (maxDist + 1e-6);
+        const candidates = [];
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          const dx = e.x - playerX;
+          const dy = e.y - playerY;
+          if (dx * dx + dy * dy <= maxSafeSq && Math.hypot(dx, dy) <= maxDist) {
+            candidates.push(e);
+          }
+        }
 
         if (candidates.length > 0) {
           this.timers.acid = 0;
@@ -1000,11 +1048,22 @@ export class WeaponManager {
           for (let k = 0; k < stats.count; k++) {
             let pick = null;
             if (k === 0) {
-              pick = this.findNearestEnemy(playerX, playerY, candidates, stats.range + 4);
+              pick = this.findNearestEnemy(playerX, playerY, candidates, maxDist);
             } else {
-              const farCandidates = candidates.filter((e) =>
-                chosenSpots.every((s) => Math.hypot(e.x - s.x, e.y - s.y) >= 2.8)
-              );
+              const farCandidates = [];
+              for (let c = 0; c < candidates.length; c++) {
+                const e = candidates[c];
+                let farEnough = true;
+                for (let s = 0; s < chosenSpots.length; s++) {
+                  const sdx = e.x - chosenSpots[s].x;
+                  const sdy = e.y - chosenSpots[s].y;
+                  if (sdx * sdx + sdy * sdy < 2.80001 * 2.80001 && Math.hypot(sdx, sdy) < 2.8) {
+                    farEnough = false;
+                    break;
+                  }
+                }
+                if (farEnough) farCandidates.push(e);
+              }
               const pool = farCandidates.length > 0 ? farCandidates : candidates;
               pick = pool[Math.floor(Math.random() * pool.length)];
             }
@@ -1023,19 +1082,28 @@ export class WeaponManager {
       }
     }
 
-    for (let i = this.acidPools.length - 1; i >= 0; i--) {
-      const pool = this.acidPools[i];
+    const pools = this.acidPools;
+    for (let i = pools.length - 1; i >= 0; i--) {
+      const pool = pools[i];
       pool.life -= dt;
       if (pool.life <= 0) {
-        this.acidPools.splice(i, 1);
+        pools.splice(i, 1);
         continue;
       }
 
-      // Jatkuva hidastus kaikille lammikon/myrskykentän päällä oleville vihollisille
-      for (const enemy of enemies) {
-        const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
-        if (Math.hypot(enemy.x - pool.x, enemy.y - pool.y) <= pool.radius + extraR) {
-          enemyManager.applySlow(enemy, pool.slowFactor, 0.45);
+      const px = pool.x;
+      const py = pool.y;
+      const pr = pool.radius;
+      const slowFactor = pool.slowFactor;
+
+      for (let eIdx = 0; eIdx < enemies.length; eIdx++) {
+        const enemy = enemies[eIdx];
+        const maxR = pr + Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+        const dx = enemy.x - px;
+        const dy = enemy.y - py;
+        const maxRSafe = maxR + 1e-6;
+        if (dx * dx + dy * dy <= maxRSafe * maxRSafe && Math.hypot(dx, dy) <= maxR) {
+          enemyManager.applySlow(enemy, slowFactor, 0.45);
         }
       }
 
@@ -1044,12 +1112,14 @@ export class WeaponManager {
         pool.tickTimer += pool.tickInterval;
         for (let j = enemies.length - 1; j >= 0; j--) {
           const enemy = enemies[j];
-          const dx = enemy.x - pool.x;
-          const dy = enemy.y - pool.y;
-          const dist = Math.hypot(dx, dy);
-          const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+          const maxR = pr + Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+          const dx = enemy.x - px;
+          const dy = enemy.y - py;
+          const maxRSafe = maxR + 1e-6;
+          if (dx * dx + dy * dy > maxRSafe * maxRSafe) continue;
 
-          if (dist <= pool.radius + extraR) {
+          const dist = Math.hypot(dx, dy);
+          if (dist <= maxR) {
             const len = Math.max(0.001, dist);
             this.applyHit(
               j,
@@ -1086,34 +1156,47 @@ export class WeaponManager {
   }
 
   draw(grid, camX, camY, playerX, playerY) {
-    const centerX = Math.floor(grid.cols / 2);
-    const centerY = Math.floor(grid.rows / 2);
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const centerX = Math.floor(cols / 2);
+    const centerY = Math.floor(rows / 2);
     const bubblePhase = Math.floor(this.animTime * 6);
 
-    // 0. Maassa olevat happo- ja korroosiomyrskykentät (prio 2)
-    for (const pool of this.acidPools) {
-      const rCeil = Math.ceil(pool.radius);
+    // 0. Happokentät (viewport culling + distSq)
+    for (let i = 0; i < this.acidPools.length; i++) {
+      const pool = this.acidPools[i];
       const baseWx = Math.round(pool.x);
       const baseWy = Math.round(pool.y);
+      const psx = centerX + (baseWx - camX);
+      const psy = centerY + (baseWy - camY);
+      const rCeil = Math.ceil(pool.radius);
+      if (psx + rCeil < -1 || psx - rCeil > cols + 1 || psy + rCeil < -1 || psy - rCeil > rows + 1) {
+        continue;
+      }
+
+      const rSq = pool.radius * pool.radius;
+      const edgeInner = Math.max(0, pool.radius - 0.85);
+      const edgeInnerSq = edgeInner * edgeInner;
       const fading = pool.life < 0.85;
 
       for (let oy = -rCeil; oy <= rCeil; oy++) {
+        const sy = psy + oy;
+        if (sy < -1 || sy >= rows + 1) continue;
+        const wy = baseWy + oy;
+        const oySq = oy * oy;
+
         for (let ox = -rCeil; ox <= rCeil; ox++) {
-          const dist = Math.hypot(ox, oy);
-          if (dist > pool.radius) continue;
+          const distSq = ox * ox + oySq;
+          if (distSq > rSq) continue;
+
+          const sx = psx + ox;
+          if (sx < -1 || sx >= cols + 1) continue;
 
           const wx = baseWx + ox;
-          const wy = baseWy + oy;
           const cellHash = Math.abs((wx * 31) ^ (wy * 17));
+          if (fading && (cellHash + bubblePhase) % 2 === 0) continue;
 
-          if (fading && (cellHash + bubblePhase) % 2 === 0) {
-            continue;
-          }
-
-          const sx = centerX + (wx - camX);
-          const sy = centerY + (wy - camY);
-
-          if (dist > pool.radius - 0.85) {
+          if (distSq > edgeInnerSq) {
             if (pool.edgeCh) {
               grid.setCell(sx, sy, pool.edgeCh, pool.edgeColor, 2);
             } else if ((cellHash + bubblePhase) % 2 === 0) {
@@ -1122,7 +1205,7 @@ export class WeaponManager {
             continue;
           }
 
-          if (dist < 0.75 || (cellHash + bubblePhase) % 7 === 0) {
+          if (distSq < 0.5625 || (cellHash + bubblePhase) % 7 === 0) {
             grid.setCell(sx, sy, pool.coreCh, fading ? pool.edgeColor : pool.bubbleColor, 2);
           } else {
             grid.setCell(sx, sy, pool.ch, fading ? pool.edgeColor : pool.color, 2);
@@ -1132,52 +1215,70 @@ export class WeaponManager {
     }
 
     // 1. Iskuaallot & Supernovat
-    for (const wave of this.shockwaves) {
+    for (let i = 0; i < this.shockwaves.length; i++) {
+      const wave = this.shockwaves[i];
+      const wx0 = centerX + (wave.x - camX);
+      const wy0 = centerY + (wave.y - camY);
+      if (
+        wx0 + wave.radius < -2 ||
+        wx0 - wave.radius > cols + 2 ||
+        wy0 + wave.radius < -2 ||
+        wy0 - wave.radius > rows + 2
+      ) {
+        continue;
+      }
+
       const steps = Math.max(24, Math.ceil(2 * Math.PI * wave.radius * 2.1));
       for (let s = 0; s < steps; s++) {
         const a = (s / steps) * Math.PI * 2;
-        const wx = wave.x + Math.cos(a) * wave.radius;
-        const wy = wave.y + Math.sin(a) * wave.radius;
-        grid.setCell(centerX + (wx - camX), centerY + (wy - camY), wave.ch, wave.color, 7);
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        grid.setCell(wx0 + cosA * wave.radius, wy0 + sinA * wave.radius, wave.ch, wave.color, 7);
 
         if (wave.innerCh && wave.radius > 2.2 && s % 2 === 0) {
           const ir = wave.radius - 1.1;
-          const ix = wave.x + Math.cos(a) * ir;
-          const iy = wave.y + Math.sin(a) * ir;
-          grid.setCell(centerX + (ix - camX), centerY + (iy - camY), wave.innerCh, wave.innerColor, 5);
+          grid.setCell(wx0 + cosA * ir, wy0 + sinA * ir, wave.innerCh, wave.innerColor, 5);
         }
       }
     }
 
     // 2. Ketjusalamat & Ukkosmyrskyt
-    for (const arc of this.lightningArcs) {
+    for (let i = 0; i < this.lightningArcs.length; i++) {
+      const arc = this.lightningArcs[i];
       const fading = arc.life < arc.maxLife * 0.45;
-      for (const seg of arc.segments) {
-        const color = fading ? arc.secondaryColor : seg.color;
+      for (let s = 0; s < arc.segments.length; s++) {
+        const seg = arc.segments[s];
         grid.setCell(
           centerX + (seg.x - camX),
           centerY + (seg.y - camY),
           seg.ch,
-          color,
+          fading ? arc.secondaryColor : seg.color,
           seg.prio || 8
         );
       }
-      for (const node of arc.nodes) {
-        const color = fading ? arc.secondaryColor : node.color;
-        grid.setCell(centerX + (node.x - camX), centerY + (node.y - camY), node.ch, color, 8);
+      for (let n = 0; n < arc.nodes.length; n++) {
+        const node = arc.nodes[n];
+        grid.setCell(
+          centerX + (node.x - camX),
+          centerY + (node.y - camY),
+          node.ch,
+          fading ? arc.secondaryColor : node.color,
+          8
+        );
       }
     }
 
     // 3. Kiskosäteet & Annihilaattorit
-    for (const beam of this.lanceBeams) {
+    for (let i = 0; i < this.lanceBeams.length; i++) {
+      const beam = this.lanceBeams[i];
       const fading = beam.life < beam.maxLife * 0.45;
-      for (const cell of beam.cells) {
-        const color = fading ? beam.secondaryColor : cell.color;
+      for (let c = 0; c < beam.cells.length; c++) {
+        const cell = beam.cells[c];
         grid.setCell(
           centerX + (cell.x - camX),
           centerY + (cell.y - camY),
           cell.ch,
-          color,
+          fading ? beam.secondaryColor : cell.color,
           cell.prio || 8
         );
       }
@@ -1194,12 +1295,13 @@ export class WeaponManager {
         const sx = centerX + (ox - camX);
         const sy = centerY + (oy - camY);
 
-        const trail = this.orbitTrails[k] || [];
-        if (orbitStats.tailCh) {
-          for (let t = 1; t < trail.length; t++) {
+        const trail = this.orbitTrails[k];
+        if (orbitStats.tailCh && trail && trail.count > 1) {
+          for (let t = 1; t < trail.count; t++) {
+            const idx = (trail.head - t + trail.cap) % trail.cap;
             grid.setCell(
-              centerX + (trail[t].x - camX),
-              centerY + (trail[t].y - camY),
+              centerX + (trail.x[idx] - camX),
+              centerY + (trail.y[idx] - camY),
               orbitStats.tailCh,
               orbitStats.tailColor,
               7
@@ -1220,16 +1322,19 @@ export class WeaponManager {
       }
     }
 
-    // 5. Pulssitykin & Ylikuormatykin ammukset
-    for (const b of this.projectiles) {
+    // 5. Pulssitykin & Ylikuormatykin ammukset (viewport culling)
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const b = this.projectiles[i];
       const sx = centerX + (b.x - camX);
       const sy = centerY + (b.y - camY);
+      if (sx < -4 || sx >= cols + 4 || sy < -4 || sy >= rows + 4) continue;
 
-      if (b.tailCh && b.history.length > 0) {
-        for (const h of b.history) {
+      if (b.tailCh && b.histCount > 0 && b.histX) {
+        for (let t = 0; t < b.histCount; t++) {
+          const idx = (b.histHead - t + b.tailLength) % b.tailLength;
           grid.setCell(
-            centerX + (h.x - camX),
-            centerY + (h.y - camY),
+            centerX + (b.histX[idx] - camX),
+            centerY + (b.histY[idx] - camY),
             b.tailCh,
             b.tailColor,
             7

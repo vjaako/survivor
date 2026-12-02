@@ -179,13 +179,13 @@ export class Player {
     }
 
     let playerColor = this.baseColor || PALETTE.player;
+    let playerBg = PALETTE.playerBg;
     if (this.invulnTimer > 0) {
-      playerColor =
-        Math.floor(this.invulnTimer * 18) % 2 === 0
-          ? PALETTE.hitFlash
-          : PALETTE.playerHurtFlash;
+      const hurtBlink = Math.floor(this.invulnTimer * 18) % 2 === 0;
+      playerColor = hurtBlink ? PALETTE.hitFlash : PALETTE.playerHurtFlash;
+      playerBg = hurtBlink ? PALETTE.playerHurtBg : PALETTE.playerBg;
     }
     // Pelaaja (@ tai varustettu kosmeettinen merkki) piirretään aina ruudun keskipisteeseen
-    grid.setCell(centerX, centerY, this.glyph || "@", playerColor, 10);
+    grid.setCell(centerX, centerY, this.glyph || "@", playerColor, 10, playerBg, true);
   }
 }

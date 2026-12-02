@@ -42,9 +42,9 @@ export const PALETTE = {
   healBright: "#4ade80",
 
   // XP-kristallit (syvä sininen / indigo + kristallimuodot ▫ ♦ ◆ — erottuvat aseista)
-  xpSmall: "#3b82f6",
-  xpMedium: "#60a5fa",
-  xpLarge: "#818cf8",
+  xpSmall: "#4f94ff",
+  xpMedium: "#7cb3ff",
+  xpLarge: "#a5b4fc",
 
   // Aarre, Pomoarkku, pysyvä valuutta (¢), ase-evoluutiot & voitto (kulta)
   gold: "#facc15",
@@ -61,6 +61,17 @@ export const PALETTE = {
 
   // Välitön osumavälähdys
   hitFlash: "#ffffff",
+
+  // TUI-solutaustat kriittisille kohteille tiheässä 4x-parvessa (Vaihe 8D)
+  playerBg: "#152b36",
+  playerHurtBg: "#4a1016",
+  enemyProjBg: "#3d0b10",
+  hazardZoneBg: "#2a0a0e",
+  hazardZoneHotBg: "#4c1016",
+  eliteBg: "#2e1208",
+  bossBg: "#26080d",
+  chestBg: "#2d2305",
+  fieldItemBg: "#0d1f2d",
 };
 
 // Paikallisen tallennuksen avain ja versio (src/storage.js)
@@ -83,6 +94,13 @@ export const SETTINGS_CONFIG = {
   ],
   defaultZoomCols: 50,
   defaultJoystickRadiusPx: 24,
+  dprOptions: [
+    { id: "auto", label: "AUTO", detail: "≤ 2.0×", maxDpr: 2 },
+    { id: "med", label: "1.5×", detail: "tasap.", maxDpr: 1.5 },
+    { id: "low", label: "1.0×", detail: "max FPS", maxDpr: 1 },
+  ],
+  defaultMaxDpr: 2,
+  defaultShowPerf: false,
   defaultVolume: 1.0,
   volumeStep: 0.1,
 };

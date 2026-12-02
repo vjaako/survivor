@@ -6,18 +6,35 @@ export class ParticleManager {
     this.waves = [];
     this.maxParticles = PARTICLE_CONFIG.maxParticles;
     this.despawnRadius = PARTICLE_CONFIG.despawnRadius;
+    this.overwriteCursor = 0;
   }
 
   reset() {
     this.list = [];
     this.waves = [];
+    this.overwriteCursor = 0;
   }
 
   addParticle(p) {
-    if (this.list.length >= this.maxParticles) {
-      this.list.shift();
+    const list = this.list;
+    const len = list.length;
+    if (len >= this.maxParticles) {
+      const idx = this.overwriteCursor % len;
+      this.overwriteCursor = idx + 1;
+      const slot = list[idx];
+      slot.x = p.x;
+      slot.y = p.y;
+      slot.vx = p.vx || 0;
+      slot.vy = p.vy || 0;
+      slot.drag = p.drag ?? 6.0;
+      slot.life = p.life;
+      slot.maxLife = p.life;
+      slot.stages = p.stages;
+      slot.prio = p.prio ?? 7;
+      slot.settlePrio = p.settlePrio ?? null;
+      return;
     }
-    this.list.push({
+    list.push({
       x: p.x,
       y: p.y,
       vx: p.vx || 0,
@@ -1101,20 +1118,25 @@ export class ParticleManager {
   }
 
   update(dt, playerX, playerY) {
-    for (let i = this.waves.length - 1; i >= 0; i--) {
-      const w = this.waves[i];
+    const waves = this.waves;
+    for (let i = waves.length - 1; i >= 0; i--) {
+      const w = waves[i];
       w.radius += w.speed * dt;
       const done = w.speed >= 0 ? w.radius >= w.endRadius : w.radius <= w.endRadius;
       if (done) {
-        this.waves.splice(i, 1);
+        waves.splice(i, 1);
       }
     }
 
-    for (let i = this.list.length - 1; i >= 0; i--) {
-      const p = this.list[i];
+    const list = this.list;
+    const despawnSq = this.despawnRadius * this.despawnRadius;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.list.splice(i, 1);
+        const lastIdx = list.length - 1;
+        if (i !== lastIdx) list[i] = list[lastIdx];
+        list.pop();
         continue;
       }
 
@@ -1127,33 +1149,49 @@ export class ParticleManager {
         p.vy *= damp;
       }
 
-      if (Math.hypot(p.x - playerX, p.y - playerY) > this.despawnRadius) {
-        this.list.splice(i, 1);
+      const dx = p.x - playerX;
+      const dy = p.y - playerY;
+      if (dx * dx + dy * dy > despawnSq) {
+        const lastIdx = list.length - 1;
+        if (i !== lastIdx) list[i] = list[lastIdx];
+        list.pop();
       }
     }
   }
 
   draw(grid, camX, camY) {
-    const centerX = Math.floor(grid.cols / 2);
-    const centerY = Math.floor(grid.rows / 2);
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const centerX = Math.floor(cols / 2);
+    const centerY = Math.floor(rows / 2);
 
-    // 1. Laajenevat / supistuvat rengasaallot
-    for (const w of this.waves) {
+    // 1. Laajenevat / supistuvat rengasaallot (viewport culling)
+    for (let i = 0; i < this.waves.length; i++) {
+      const w = this.waves[i];
       if (w.radius <= 0.4) continue;
+      const wx0 = centerX + (w.x - camX);
+      const wy0 = centerY + (w.y - camY);
+      if (
+        wx0 + w.radius < -2 ||
+        wx0 - w.radius > cols + 2 ||
+        wy0 + w.radius < -2 ||
+        wy0 - w.radius > rows + 2
+      ) {
+        continue;
+      }
+
       const steps = Math.max(16, Math.ceil(2 * Math.PI * w.radius * w.stepDensity));
       for (let s = 0; s < steps; s++) {
         const a = (s / steps) * Math.PI * 2;
-        const wx = w.x + Math.cos(a) * w.radius;
-        const wy = w.y + Math.sin(a) * w.radius;
-        grid.setCell(centerX + (wx - camX), centerY + (wy - camY), w.ch, w.color, w.prio);
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        grid.setCell(wx0 + cosA * w.radius, wy0 + sinA * w.radius, w.ch, w.color, w.prio);
 
         if (w.innerCh && w.radius > 2.2 && s % 2 === 0) {
           const ir = w.radius - 1.15;
-          const ix = w.x + Math.cos(a) * ir;
-          const iy = w.y + Math.sin(a) * ir;
           grid.setCell(
-            centerX + (ix - camX),
-            centerY + (iy - camY),
+            wx0 + cosA * ir,
+            wy0 + sinA * ir,
             w.innerCh,
             w.innerColor,
             Math.max(3, w.prio - 2)
@@ -1162,8 +1200,14 @@ export class ParticleManager {
       }
     }
 
-    // 2. Yksittäiset partikkelit
-    for (const p of this.list) {
+    // 2. Yksittäiset partikkelit (viewport culling)
+    const list = this.list;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const sx = centerX + (p.x - camX);
+      const sy = centerY + (p.y - camY);
+      if (sx < -1 || sx >= cols + 1 || sy < -1 || sy >= rows + 1) continue;
+
       const progress = 1 - p.life / Math.max(0.001, p.maxLife);
       const stageIdx = Math.min(
         p.stages.length - 1,
@@ -1173,8 +1217,6 @@ export class ParticleManager {
       const prio =
         p.settlePrio !== null && progress > 0.55 ? p.settlePrio : p.prio;
 
-      const sx = centerX + (p.x - camX);
-      const sy = centerY + (p.y - camY);
       grid.setCell(sx, sy, stage.ch, stage.color, prio);
     }
   }

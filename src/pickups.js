@@ -20,17 +20,18 @@ export class PickupManager {
   }
 
   getXpTier(value) {
-    for (const tier of PICKUP_CONFIG.xpTiers) {
-      if (value >= tier.minValue) {
-        return tier;
+    const tiers = PICKUP_CONFIG.xpTiers;
+    for (let i = 0; i < tiers.length; i++) {
+      if (value >= tiers[i].minValue) {
+        return tiers[i];
       }
     }
-    return PICKUP_CONFIG.xpTiers[PICKUP_CONFIG.xpTiers.length - 1];
+    return tiers[tiers.length - 1];
   }
 
   getActiveChest() {
-    for (const p of this.list) {
-      if (p.type === "chest") return p;
+    for (let i = 0; i < this.list.length; i++) {
+      if (this.list[i].type === "chest") return this.list[i];
     }
     return null;
   }
@@ -53,8 +54,8 @@ export class PickupManager {
 
   countFieldItems() {
     let count = 0;
-    for (const p of this.list) {
-      if (p.type === "field_item") count += 1;
+    for (let i = 0; i < this.list.length; i++) {
+      if (this.list[i].type === "field_item") count += 1;
     }
     return count;
   }
@@ -62,12 +63,16 @@ export class PickupManager {
   spawnXp(x, y, value = 1) {
     if (this.list.length >= PICKUP_CONFIG.maxPickups) {
       let closest = null;
-      let bestDist = Infinity;
-      for (const p of this.list) {
+      let bestDistSq = Infinity;
+      const list = this.list;
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
         if (p.type !== "xp" || p.magnetized) continue;
-        const d = Math.hypot(p.x - x, p.y - y);
-        if (d < bestDist) {
-          bestDist = d;
+        const dx = p.x - x;
+        const dy = p.y - y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
           closest = p;
         }
       }
@@ -143,7 +148,6 @@ export class PickupManager {
 
   spawnRandomFieldItemNear(playerX, playerY, cols = 50, rows = 30, player = null) {
     const weights = { ...FIELD_SPAWN_CONFIG.fieldWeights };
-    // Jos HP on täysi, suositaan taktisempia kenttäesineitä
     if (player && player.hp >= player.maxHp && weights.heal) {
       weights.heal = Math.max(4, Math.round(weights.heal * 0.35));
     }
@@ -180,13 +184,13 @@ export class PickupManager {
     this.spawnRandomFieldItemNear(player.x, player.y, cols, rows, player);
   }
 
-  // Magneettipulssi (◉): vetää kaikki kentällä olevat XP-kristallit kerralla pelaajaan
   pullAllXp() {
     const cfg = FIELD_ITEMS.magnet_pulse;
     const pullSpeed = cfg?.pullSpeed || 38.0;
     let count = 0;
 
-    for (const p of this.list) {
+    for (let i = 0; i < this.list.length; i++) {
+      const p = this.list[i];
       if (p.type !== "xp") continue;
       p.magnetized = true;
       p.pulsePulled = true;
@@ -198,7 +202,6 @@ export class PickupManager {
 
   maybeDropFromEnemy(x, y, enemy, player) {
     if (enemy.isBoss) {
-      // Pomo pudottaa ison XP-ryöpyn ja kultaisen Pomoarkun (▣)
       const count = CHEST_CONFIG.xpBurstCount || 5;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2;
@@ -214,7 +217,6 @@ export class PickupManager {
 
     this.spawnXp(x, y, enemy.xpValue || 1);
 
-    // 1. Harvinainen Parannus (+)
     if (this.healCooldownTimer <= 0) {
       const chance =
         player.hp < player.maxHp
@@ -228,7 +230,6 @@ export class PickupManager {
       }
     }
 
-    // 2. Erittäin harvinainen erikoiskenttäesine (tankeilla 2x mahdollisuus)
     if (
       this.specialDropCooldownTimer <= 0 &&
       this.countFieldItems() < FIELD_SPAWN_CONFIG.maxOnField
@@ -262,104 +263,142 @@ export class PickupManager {
     let chestOpened = null;
     const fieldItems = [];
 
-    for (let i = this.list.length - 1; i >= 0; i--) {
-      const p = this.list[i];
-      const dx = player.x - p.x;
-      const dy = player.y - p.y;
-      const dist = Math.hypot(dx, dy);
+    const px = player.x;
+    const py = player.y;
+    const pickupR = player.pickupRadius;
+    const collectR = player.collectRadius;
+    const pickupSafeSq = (pickupR + 1e-6) * (pickupR + 1e-6);
+    const collectSafeSq = (collectR + 1e-6) * (collectR + 1e-6);
+    const xpDespawnR = PICKUP_CONFIG.despawnRadius;
+    const xpDespawnSafeSq = (xpDespawnR - 1e-6) * (xpDespawnR - 1e-6);
+    const fieldDespawnR = FIELD_SPAWN_CONFIG.despawnRadius;
+    const fieldDespawnSafeSq = (fieldDespawnR - 1e-6) * (fieldDespawnR - 1e-6);
+    const chestCollectR = collectR + CHEST_CONFIG.collectExtraRadius;
+    const chestCollectSafeSq = (chestCollectR + 1e-6) * (chestCollectR + 1e-6);
+    const magnetAccelDt = PICKUP_CONFIG.magnetAccel * dt;
+    const pulseAccelDt = FIELD_ITEMS.magnet_pulse.pullAccel * dt;
+    const magnetStartSpeed = PICKUP_CONFIG.magnetSpeed;
+    const list = this.list;
 
-      // Pomoarkku ei koskaan despawnaa etäisyyden takia
-      const maxDespawn =
-        p.type === "field_item"
-          ? FIELD_SPAWN_CONFIG.despawnRadius
-          : PICKUP_CONFIG.despawnRadius;
-      if (p.type !== "chest" && !p.pulsePulled && dist > maxDespawn) {
-        this.list.splice(i, 1);
-        continue;
-      }
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      const dx = px - p.x;
+      const dy = py - p.y;
+      const distSq = dx * dx + dy * dy;
 
-      if (p.type === "chest") {
-        if (dist <= player.collectRadius + CHEST_CONFIG.collectExtraRadius) {
-          chestOpened = p;
-          this.list.splice(i, 1);
+      if (p.type === "xp") {
+        if (!p.pulsePulled && distSq > xpDespawnSafeSq && Math.hypot(dx, dy) > xpDespawnR) {
+          list.splice(i, 1);
+          continue;
         }
-        continue;
-      }
 
-      if (p.type === "field_item") {
-        const cfg = p.cfg;
-        const canCollect = !cfg.requiresDamagedHp || player.hp < player.maxHp;
-
-        if (cfg.magnetizable) {
-          if (!p.magnetized && canCollect && dist <= player.pickupRadius) {
+        if (!p.magnetized) {
+          if (distSq > pickupSafeSq) {
+            if (distSq <= collectSafeSq && Math.hypot(dx, dy) <= collectR) {
+              xpGained += p.value;
+              list.splice(i, 1);
+            }
+            continue;
+          }
+          const dist = Math.hypot(dx, dy);
+          if (dist <= pickupR) {
             p.magnetized = true;
-            p.speed = PICKUP_CONFIG.magnetSpeed;
-          }
-          if (p.magnetized) {
-            if (!canCollect) {
-              p.magnetized = false;
-              p.speed = 0;
-              continue;
+            p.speed = magnetStartSpeed;
+          } else {
+            if (dist <= collectR) {
+              xpGained += p.value;
+              list.splice(i, 1);
             }
-            p.speed += PICKUP_CONFIG.magnetAccel * dt;
-            const step = Math.min(dist, p.speed * dt);
-            if (dist > 0.001) {
-              p.x += (dx / dist) * step;
-              p.y += (dy / dist) * step;
-            }
+            continue;
           }
         }
 
-        const collectDist =
-          player.collectRadius + (cfg.magnetizable ? 0 : FIELD_SPAWN_CONFIG.collectExtraRadius);
-        const newDist = Math.hypot(player.x - p.x, player.y - p.y);
-        if (canCollect && newDist <= collectDist) {
-          let amount = 0;
-          if (p.itemId === "heal") {
-            amount = player.heal(cfg.healAmount || PICKUP_CONFIG.healAmount);
-            healed += amount;
-          }
-          fieldItems.push({
-            itemId: p.itemId,
-            cfg,
-            amount,
-            x: p.x,
-            y: p.y,
-          });
-          this.list.splice(i, 1);
-        }
-        continue;
-      }
-
-      // XP-kristalli
-      if (!p.magnetized && dist <= player.pickupRadius) {
-        p.magnetized = true;
-        p.speed = PICKUP_CONFIG.magnetSpeed;
-      }
-
-      if (p.magnetized) {
-        const accel = p.pulsePulled
-          ? FIELD_ITEMS.magnet_pulse.pullAccel
-          : PICKUP_CONFIG.magnetAccel;
-        p.speed += accel * dt;
+        // Magnetisoitunut XP-kristalli liikkuu pelaajaa kohti
+        const dist = Math.hypot(dx, dy);
+        p.speed += p.pulsePulled ? pulseAccelDt : magnetAccelDt;
         const step = Math.min(dist, p.speed * dt);
         if (dist > 0.001) {
           p.x += (dx / dist) * step;
           p.y += (dy / dist) * step;
         }
+
+        const ndx = px - p.x;
+        const ndy = py - p.y;
+        if (ndx * ndx + ndy * ndy <= collectSafeSq && Math.hypot(ndx, ndy) <= collectR) {
+          xpGained += p.value;
+          list.splice(i, 1);
+        }
+        continue;
       }
 
-      const newDist = Math.hypot(player.x - p.x, player.y - p.y);
-      if (newDist <= player.collectRadius) {
-        xpGained += p.value;
-        this.list.splice(i, 1);
+      if (p.type === "chest") {
+        if (distSq <= chestCollectSafeSq && Math.hypot(dx, dy) <= chestCollectR) {
+          chestOpened = p;
+          list.splice(i, 1);
+        }
+        continue;
+      }
+
+      // field_item
+      if (distSq > fieldDespawnSafeSq && Math.hypot(dx, dy) > fieldDespawnR) {
+        list.splice(i, 1);
+        continue;
+      }
+
+      const cfg = p.cfg;
+      const canCollect = !cfg.requiresDamagedHp || player.hp < player.maxHp;
+
+      if (cfg.magnetizable) {
+        if (!p.magnetized && canCollect && distSq <= pickupSafeSq && Math.hypot(dx, dy) <= pickupR) {
+          p.magnetized = true;
+          p.speed = magnetStartSpeed;
+        }
+        if (p.magnetized) {
+          if (!canCollect) {
+            p.magnetized = false;
+            p.speed = 0;
+            continue;
+          }
+          const dist = Math.hypot(dx, dy);
+          p.speed += magnetAccelDt;
+          const step = Math.min(dist, p.speed * dt);
+          if (dist > 0.001) {
+            p.x += (dx / dist) * step;
+            p.y += (dy / dist) * step;
+          }
+        }
+      }
+
+      const collectDist =
+        collectR + (cfg.magnetizable ? 0 : FIELD_SPAWN_CONFIG.collectExtraRadius);
+      const collectDistSafeSq = (collectDist + 1e-6) * (collectDist + 1e-6);
+      const ndx = px - p.x;
+      const ndy = py - p.y;
+      if (
+        canCollect &&
+        ndx * ndx + ndy * ndy <= collectDistSafeSq &&
+        Math.hypot(ndx, ndy) <= collectDist
+      ) {
+        let amount = 0;
+        if (p.itemId === "heal") {
+          amount = player.heal(cfg.healAmount || PICKUP_CONFIG.healAmount);
+          healed += amount;
+        }
+        fieldItems.push({
+          itemId: p.itemId,
+          cfg,
+          amount,
+          x: p.x,
+          y: p.y,
+        });
+        list.splice(i, 1);
       }
     }
 
     return { xpGained, healed, chestOpened, fieldItems };
   }
 
-  drawEdgeIndicator(grid, sx, sy, ch, color, prio = 8) {
+  drawEdgeIndicator(grid, sx, sy, ch, color, prio = 8, bgColor = null) {
     const minY = 3;
     const maxY = grid.rows - 2;
     const minX = 1;
@@ -369,66 +408,72 @@ export class PickupManager {
 
     const ix = Math.max(minX, Math.min(maxX, Math.round(sx)));
     const iy = Math.max(minY, Math.min(maxY, Math.round(sy)));
-    grid.setCell(ix, iy, ch, color, prio);
+    grid.setCell(ix, iy, ch, color, prio, bgColor, true);
   }
 
   drawChestIndicator(grid, sx, sy, brightPhase) {
     const color = brightPhase ? PALETTE.goldBright : PALETTE.gold;
-    this.drawEdgeIndicator(grid, sx, sy, "▣", color, 9);
+    this.drawEdgeIndicator(grid, sx, sy, "▣", color, 9, PALETTE.chestBg);
   }
 
   drawFieldItemIndicator(grid, sx, sy, p, brightPhase) {
     const color = brightPhase ? p.brightColor : p.color;
-    // Prio 8: näkyy reunalla, mutta Pomo ja Pomoarkku (prio 9) pysyvät aina päällimmäisinä
-    this.drawEdgeIndicator(grid, sx, sy, p.ch, color, 8);
+    this.drawEdgeIndicator(grid, sx, sy, p.ch, color, 8, PALETTE.fieldItemBg);
   }
 
   draw(grid, camX, camY) {
-    const centerX = Math.floor(grid.cols / 2);
-    const centerY = Math.floor(grid.rows / 2);
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const centerX = Math.floor(cols / 2);
+    const centerY = Math.floor(rows / 2);
     const brightPhase = Math.floor(this.pulseTime * 4) % 2 === 0;
     const sparkPhase = Math.floor(this.pulseTime * 3) % 2 === 0;
+    const list = this.list;
 
-    for (const p of this.list) {
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
       const sx = centerX + (p.x - camX);
       const sy = centerY + (p.y - camY);
 
+      if (p.type === "xp") {
+        if (sx < -1 || sx >= cols + 1 || sy < -1 || sy >= rows + 1) continue;
+        grid.setCell(sx, sy, p.ch, p.color, 4, null, p.value >= 3);
+        continue;
+      }
+
       if (p.type === "chest") {
         const chestColor = brightPhase ? PALETTE.goldBright : PALETTE.gold;
-        // Hento kultainen kimallus ympärillä (prio 3) + itse arkku (prio 5)
-        grid.setCell(sx - 1, sy, "·", PALETTE.gold, 3);
-        grid.setCell(sx + 1, sy, "·", PALETTE.gold, 3);
-        grid.setCell(sx, sy - 1, "·", PALETTE.gold, 3);
-        grid.setCell(sx, sy + 1, "·", PALETTE.gold, 3);
-        grid.setCell(sx, sy, p.ch, chestColor, 5);
+        if (sx >= -2 && sx < cols + 2 && sy >= -2 && sy < rows + 2) {
+          grid.setCell(sx - 1, sy, "·", PALETTE.gold, 3);
+          grid.setCell(sx + 1, sy, "·", PALETTE.gold, 3);
+          grid.setCell(sx, sy - 1, "·", PALETTE.gold, 3);
+          grid.setCell(sx, sy + 1, "·", PALETTE.gold, 3);
+          grid.setCell(sx, sy, p.ch, chestColor, 8, PALETTE.chestBg, true);
+        }
         this.drawChestIndicator(grid, sx, sy, brightPhase);
         continue;
       }
 
       if (p.type === "field_item") {
-        const itemColor = brightPhase ? p.brightColor : p.color;
-        const sparkColor = sparkPhase ? p.brightColor : p.sparkColor;
+        if (sx >= -2 && sx < cols + 2 && sy >= -2 && sy < rows + 2) {
+          const itemColor = brightPhase ? p.brightColor : p.color;
+          const sparkColor = sparkPhase ? p.brightColor : p.sparkColor;
 
-        // Hillitty vuorotteleva 2-solun kimallus (prio 3) -> erottuu XP-kristalleista puuroutumatta
-        if (sparkPhase) {
-          grid.setCell(sx - 1, sy, "·", sparkColor, 3);
-          grid.setCell(sx + 1, sy, "·", sparkColor, 3);
-        } else {
-          grid.setCell(sx, sy - 1, "·", sparkColor, 3);
-          grid.setCell(sx, sy + 1, "·", sparkColor, 3);
+          if (sparkPhase) {
+            grid.setCell(sx - 1, sy, "·", sparkColor, 3);
+            grid.setCell(sx + 1, sy, "·", sparkColor, 3);
+          } else {
+            grid.setCell(sx, sy - 1, "·", sparkColor, 3);
+            grid.setCell(sx, sy + 1, "·", sparkColor, 3);
+          }
+
+          grid.setCell(sx, sy, p.ch, itemColor, 5, PALETTE.fieldItemBg, true);
         }
-
-        // Varsinainen kenttäesine piirretään prioriteetilla 4
-        grid.setCell(sx, sy, p.ch, itemColor, 4);
 
         if (p.cfg?.showIndicator) {
           this.drawFieldItemIndicator(grid, sx, sy, p, brightPhase);
         }
-        continue;
       }
-
-      // XP-kristalli (prio 4: liikejäljen prio 2 päällä, vihollisten prio 6 alla)
-      grid.setCell(sx, sy, p.ch, p.color, 4);
     }
   }
 }

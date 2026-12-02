@@ -114,6 +114,9 @@ const pauseMenuBtn = document.getElementById("pause-menu-btn");
 const settingsModalEl = document.getElementById("settings-modal");
 const setZoomGroupEl = document.getElementById("set-zoom-group");
 const setJoyGroupEl = document.getElementById("set-joy-group");
+const setDprGroupEl = document.getElementById("set-dpr-group");
+const setPerfBtn = document.getElementById("set-perf-btn");
+const perfOverlayEl = document.getElementById("perf-overlay");
 const setMuteBtn = document.getElementById("set-mute-btn");
 const setVolDownBtn = document.getElementById("set-vol-down");
 const setVolUpBtn = document.getElementById("set-vol-up");
@@ -189,6 +192,47 @@ let selectedCompCategory = "all";
 let currentChoices = [];
 let levelUpOpenedAt = 0;
 let lastWeaponHudKey = "";
+let perfOverlayEnabled = false;
+const hudCache = {
+  hp: "",
+  lv: "",
+  time: "",
+  timeEndless: null,
+  timeBot: null,
+  kills: "",
+  xpWidth: "",
+  statusVisible: null,
+  statusWidth: "",
+  statusAccent: "",
+  statusLabel: "",
+  stageVisible: null,
+  stageWidth: "",
+  stageAccent: "",
+  stageLabel: "",
+  achVisible: null,
+  achWidth: "",
+  achLabel: "",
+  bossVisible: null,
+  bossWarning: null,
+  bossWidth: "",
+  bossLabel: "",
+  thumbPauseVisible: null,
+};
+const perf = {
+  windowStart: performance.now(),
+  frames: 0,
+  sumFrameMs: 0,
+  maxFrameMs: 0,
+  sumSimMs: 0,
+  sumDrawMs: 0,
+  fps: 60,
+  avgFrameMs: 16.7,
+  peakFrameMs: 16.7,
+  avgSimMs: 0,
+  avgDrawMs: 0,
+  lastText: "",
+  lastLevel: "",
+};
 const LEVEL_UP_INPUT_DELAY_MS = 280;
 
 // Kiinteäaskelinen aikakerroin & sandbox-suojattu live-botti
@@ -262,8 +306,19 @@ function applyPlayerCosmetic() {
   }
 }
 
+function updatePerfOverlayVisibility() {
+  if (!perfOverlayEl) return;
+  perfOverlayEl.classList.toggle("hidden", !perfOverlayEnabled);
+  if (!perfOverlayEnabled) {
+    perf.lastText = "";
+  }
+}
+
 function applySettings(settings) {
   grid.setTargetCols(settings.zoomCols);
+  grid.setMaxDpr(settings.maxDpr ?? 2);
+  perfOverlayEnabled = Boolean(settings.showPerf);
+  updatePerfOverlayVisibility();
 
   const joyOpt = resolveJoystickOption(settings.joystickRadiusPx);
   activeJoystickRadiusPx = joyOpt.radiusPx;
@@ -436,6 +491,8 @@ function updateMuteUi() {
 
 function updateThumbPauseUi() {
   const showPause = gameState === "playing" || gameState === "paused";
+  if (hudCache.thumbPauseVisible === showPause) return;
+  hudCache.thumbPauseVisible = showPause;
   thumbPauseBtn.classList.toggle("hidden", !showPause);
 }
 
@@ -508,6 +565,24 @@ function buildSettingsOptionButtons() {
     });
     setJoyGroupEl.appendChild(btn);
   }
+
+  if (setDprGroupEl) {
+    setDprGroupEl.innerHTML = "";
+    for (const opt of SETTINGS_CONFIG.dprOptions || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "seg-btn";
+      btn.dataset.dpr = String(opt.maxDpr);
+      btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+      btn.addEventListener("click", () => {
+        audio.unlock();
+        const next = storage.updateSettings({ maxDpr: opt.maxDpr });
+        applySettings(next);
+        audio.playUiClick();
+      });
+      setDprGroupEl.appendChild(btn);
+    }
+  }
 }
 
 function updateSettingsUi() {
@@ -518,6 +593,15 @@ function updateSettingsUi() {
   }
   for (const btn of setJoyGroupEl.querySelectorAll(".seg-btn")) {
     btn.classList.toggle("active", Number(btn.dataset.radius) === s.joystickRadiusPx);
+  }
+  if (setDprGroupEl) {
+    for (const btn of setDprGroupEl.querySelectorAll(".seg-btn")) {
+      btn.classList.toggle("active", Math.abs(Number(btn.dataset.dpr) - (s.maxDpr ?? 2)) < 0.01);
+    }
+  }
+  if (setPerfBtn) {
+    setPerfBtn.textContent = s.showPerf ? "▸ FPS-MITTARI: PÄÄLLÄ" : "▸ FPS-MITTARI: POIS";
+    setPerfBtn.classList.toggle("primary", Boolean(s.showPerf));
   }
 
   setMuteBtn.textContent = s.muted ? "▸ [×] ÄÄNET: MYKISTETTY" : "▸ [♪] ÄÄNET: PÄÄLLÄ";
@@ -860,112 +944,183 @@ function updateWeaponHud() {
     .join("");
 }
 
+function quantizeWidth(ratio) {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  return `${(Math.round(clamped * 200) * 0.5).toFixed(1)}%`;
+}
+
 function updateStatusHud() {
   const hasOverdrive = sim.overdriveTimer > 0;
   const hasNotice = Boolean(fieldNotice && fieldNotice.timer > 0);
+  const visible = hasOverdrive || hasNotice;
 
-  if (!hasOverdrive && !hasNotice) {
-    statusBarWrapEl.classList.remove("visible");
-    return;
+  if (hudCache.statusVisible !== visible) {
+    hudCache.statusVisible = visible;
+    statusBarWrapEl.classList.toggle("visible", visible);
   }
+  if (!visible) return;
 
-  statusBarWrapEl.classList.add("visible");
+  let widthStr;
+  let accent;
+  let label;
 
   if (hasOverdrive) {
-    const ratio = Math.max(
-      0,
-      Math.min(1, sim.overdriveTimer / Math.max(0.1, sim.overdriveMaxDuration))
-    );
-    statusBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
-
+    const ratio = sim.overdriveTimer / Math.max(0.1, sim.overdriveMaxDuration);
+    widthStr = quantizeWidth(ratio);
     if (hasNotice && fieldNotice.itemId !== "overdrive") {
-      statusBarWrapEl.style.setProperty("--status-accent", fieldNotice.color);
-      statusBarLabelEl.textContent = `» ${sim.overdriveTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
+      accent = fieldNotice.color;
+      label = `» ${sim.overdriveTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
     } else {
-      const accent = sim.overdriveTimer <= 2.0 ? PALETTE.weaponSpark : PALETTE.weaponIce;
-      statusBarWrapEl.style.setProperty("--status-accent", accent);
-      statusBarLabelEl.textContent = `» YLIKELLOTUS ${sim.overdriveTimer.toFixed(1)}s • +35% NOPEUS & TULI`;
+      accent = sim.overdriveTimer <= 2.0 ? PALETTE.weaponSpark : PALETTE.weaponIce;
+      label = `» YLIKELLOTUS ${sim.overdriveTimer.toFixed(1)}s • +35% NOPEUS & TULI`;
     }
-    return;
+  } else {
+    const noticeRatio = fieldNotice.timer / Math.max(0.1, fieldNotice.maxTimer);
+    widthStr = quantizeWidth(noticeRatio);
+    accent = fieldNotice.color;
+    label = fieldNotice.text;
   }
 
-  const noticeRatio = Math.max(
-    0,
-    Math.min(1, fieldNotice.timer / Math.max(0.1, fieldNotice.maxTimer))
-  );
-  statusBarWrapEl.style.setProperty("--status-accent", fieldNotice.color);
-  statusBarFillEl.style.width = `${(noticeRatio * 100).toFixed(1)}%`;
-  statusBarLabelEl.textContent = fieldNotice.text;
+  if (hudCache.statusAccent !== accent) {
+    hudCache.statusAccent = accent;
+    statusBarWrapEl.style.setProperty("--status-accent", accent);
+  }
+  if (hudCache.statusWidth !== widthStr) {
+    hudCache.statusWidth = widthStr;
+    statusBarFillEl.style.width = widthStr;
+  }
+  if (hudCache.statusLabel !== label) {
+    hudCache.statusLabel = label;
+    statusBarLabelEl.textContent = label;
+  }
 }
 
 function updateStageHud() {
-  if (!stageNotice || stageNotice.timer <= 0) {
-    stageBarWrapEl.classList.remove("visible");
-    return;
+  const visible = Boolean(stageNotice && stageNotice.timer > 0);
+  if (hudCache.stageVisible !== visible) {
+    hudCache.stageVisible = visible;
+    stageBarWrapEl.classList.toggle("visible", visible);
   }
+  if (!visible) return;
 
-  stageBarWrapEl.classList.add("visible");
-  const ratio = Math.max(0, Math.min(1, stageNotice.timer / Math.max(0.1, stageNotice.maxTimer)));
-  stageBarWrapEl.style.setProperty("--stage-accent", stageNotice.color);
-  stageBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
-  stageBarLabelEl.textContent = stageNotice.text;
+  const widthStr = quantizeWidth(stageNotice.timer / Math.max(0.1, stageNotice.maxTimer));
+  if (hudCache.stageAccent !== stageNotice.color) {
+    hudCache.stageAccent = stageNotice.color;
+    stageBarWrapEl.style.setProperty("--stage-accent", stageNotice.color);
+  }
+  if (hudCache.stageWidth !== widthStr) {
+    hudCache.stageWidth = widthStr;
+    stageBarFillEl.style.width = widthStr;
+  }
+  if (hudCache.stageLabel !== stageNotice.text) {
+    hudCache.stageLabel = stageNotice.text;
+    stageBarLabelEl.textContent = stageNotice.text;
+  }
 }
 
 function updateAchHud() {
-  if (!achNotice || achNotice.timer <= 0) {
-    achBarWrapEl.classList.remove("visible");
-    return;
+  const visible = Boolean(achNotice && achNotice.timer > 0);
+  if (hudCache.achVisible !== visible) {
+    hudCache.achVisible = visible;
+    achBarWrapEl.classList.toggle("visible", visible);
   }
+  if (!visible) return;
 
-  achBarWrapEl.classList.add("visible");
-  const ratio = Math.max(0, Math.min(1, achNotice.timer / Math.max(0.1, achNotice.maxTimer)));
-  achBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
-  achBarLabelEl.textContent = achNotice.text;
+  const widthStr = quantizeWidth(achNotice.timer / Math.max(0.1, achNotice.maxTimer));
+  if (hudCache.achWidth !== widthStr) {
+    hudCache.achWidth = widthStr;
+    achBarFillEl.style.width = widthStr;
+  }
+  if (hudCache.achLabel !== achNotice.text) {
+    hudCache.achLabel = achNotice.text;
+    achBarLabelEl.textContent = achNotice.text;
+  }
 }
 
 function updateBossHud() {
   const banner = waves.getBannerState(enemies);
-  if (!banner) {
-    bossBarWrapEl.classList.remove("visible", "warning");
-    return;
+  const visible = Boolean(banner);
+  if (hudCache.bossVisible !== visible) {
+    hudCache.bossVisible = visible;
+    bossBarWrapEl.classList.toggle("visible", visible);
+    if (!visible) {
+      hudCache.bossWarning = false;
+      bossBarWrapEl.classList.remove("warning");
+    }
+  }
+  if (!visible) return;
+
+  const isWarning = banner.mode === "warning";
+  if (hudCache.bossWarning !== isWarning) {
+    hudCache.bossWarning = isWarning;
+    bossBarWrapEl.classList.toggle("warning", isWarning);
   }
 
-  bossBarWrapEl.classList.add("visible");
+  const widthStr = isWarning ? "100%" : quantizeWidth(banner.hp / Math.max(1, banner.maxHp));
+  const label = isWarning
+    ? `▲ VAROITUS // ${banner.bossName} SAAPUU [${banner.timeLeft.toFixed(1)}s] ▲`
+    : `[POMO] ${banner.bossName}  HP ${banner.hp}/${banner.maxHp}`;
 
-  if (banner.mode === "warning") {
-    bossBarWrapEl.classList.add("warning");
-    bossBarFillEl.style.width = "100%";
-    bossBarLabelEl.textContent = `▲ VAROITUS // ${banner.bossName} SAAPUU [${banner.timeLeft.toFixed(1)}s] ▲`;
-    return;
+  if (hudCache.bossWidth !== widthStr) {
+    hudCache.bossWidth = widthStr;
+    bossBarFillEl.style.width = widthStr;
   }
-
-  bossBarWrapEl.classList.remove("warning");
-  const ratio = Math.max(0, Math.min(1, banner.hp / banner.maxHp));
-  bossBarFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
-  bossBarLabelEl.textContent = `[POMO] ${banner.bossName}  HP ${banner.hp}/${banner.maxHp}`;
+  if (hudCache.bossLabel !== label) {
+    hudCache.bossLabel = label;
+    bossBarLabelEl.textContent = label;
+  }
 }
 
 function updateHud() {
-  hudHpEl.textContent = `HP ${player.hp}/${player.maxHp}`;
-  hudLvEl.textContent = `LV ${upgrades.level}`;
+  const hpText = `HP ${player.hp}/${player.maxHp}`;
+  if (hudCache.hp !== hpText) {
+    hudCache.hp = hpText;
+    hudHpEl.textContent = hpText;
+  }
+
+  const lvText = `LV ${upgrades.level}`;
+  if (hudCache.lv !== lvText) {
+    hudCache.lv = lvText;
+    hudLvEl.textContent = lvText;
+  }
 
   const baseTime = waves.endlessMode
     ? `∞ ${formatTime(sim.elapsedTime)}`
     : formatTime(sim.elapsedTime);
-  const speedTag =
-    liveBotActive
-      ? ` [BOT ${timeScale}x]`
-      : timeScale !== 1
-        ? ` [${timeScale}x]`
-        : "";
-  hudTimeEl.textContent = `${baseTime}${speedTag}`;
-  hudTimeEl.classList.toggle("endless", waves.endlessMode);
-  hudTimeEl.classList.toggle("bot", !waves.endlessMode && (liveBotActive || timeScale !== 1));
+  const speedTag = liveBotActive
+    ? ` [BOT ${timeScale}x]`
+    : timeScale !== 1
+      ? ` [${timeScale}x]`
+      : "";
+  const timeText = `${baseTime}${speedTag}`;
+  if (hudCache.time !== timeText) {
+    hudCache.time = timeText;
+    hudTimeEl.textContent = timeText;
+  }
 
-  hudKillsEl.textContent = `KO ${weapons.kills}`;
+  const isEndless = Boolean(waves.endlessMode);
+  if (hudCache.timeEndless !== isEndless) {
+    hudCache.timeEndless = isEndless;
+    hudTimeEl.classList.toggle("endless", isEndless);
+  }
 
-  const xpRatio = Math.max(0, Math.min(1, upgrades.xp / Math.max(1, upgrades.xpToNext)));
-  xpBarFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
+  const isBotTime = !isEndless && (liveBotActive || timeScale !== 1);
+  if (hudCache.timeBot !== isBotTime) {
+    hudCache.timeBot = isBotTime;
+    hudTimeEl.classList.toggle("bot", isBotTime);
+  }
+
+  const killsText = `KO ${weapons.kills}`;
+  if (hudCache.kills !== killsText) {
+    hudCache.kills = killsText;
+    hudKillsEl.textContent = killsText;
+  }
+
+  const xpWidth = quantizeWidth(upgrades.xp / Math.max(1, upgrades.xpToNext));
+  if (hudCache.xpWidth !== xpWidth) {
+    hudCache.xpWidth = xpWidth;
+    xpBarFillEl.style.width = xpWidth;
+  }
 
   updateWeaponHud();
   updateStatusHud();
@@ -1525,6 +1680,9 @@ function revivePlayer() {
 
 // ---------- TAPAHTUMANKÄSITTELIJÄT ----------
 window.addEventListener("resize", () => grid.resize());
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => grid.resize());
+}
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && gameState === "playing") {
@@ -1628,6 +1786,15 @@ pauseMenuBtn.addEventListener("click", () => {
 });
 
 setMuteBtn.addEventListener("click", toggleMuteAndSave);
+if (setPerfBtn) {
+  setPerfBtn.addEventListener("click", () => {
+    audio.unlock();
+    const cur = storage.getSettings();
+    const next = storage.updateSettings({ showPerf: !cur.showPerf });
+    applySettings(next);
+    audio.playUiClick();
+  });
+}
 setVolDownBtn.addEventListener("click", () => adjustVolume(-SETTINGS_CONFIG.volumeStep));
 setVolUpBtn.addEventListener("click", () => adjustVolume(SETTINGS_CONFIG.volumeStep));
 
@@ -2075,6 +2242,73 @@ window.survivorBot = {
 
 // Kevyt selainkonsolin pikatestityökalu (ei vaikuta normaaliin pelaamiseen)
 window.survivorDebug = {
+  // --- Suorituskyky & profilointi (Vaihe 8) ---
+  perfOverlay(enabled) {
+    const cur = storage.getSettings();
+    const target = enabled === undefined ? !cur.showPerf : Boolean(enabled);
+    const next = storage.updateSettings({ showPerf: target });
+    applySettings(next);
+    console.info(`FPS-mittari: ${target ? "PÄÄLLÄ" : "POIS"}.`);
+    return target;
+  },
+  perfStats() {
+    const g = grid.getStats();
+    const info = {
+      fps: Math.round(perf.fps * 10) / 10,
+      avgFrameMs: Math.round(perf.avgFrameMs * 100) / 100,
+      peakFrameMs: Math.round(perf.peakFrameMs * 100) / 100,
+      avgSimMs: Math.round(perf.avgSimMs * 100) / 100,
+      avgDrawMs: Math.round(perf.avgDrawMs * 100) / 100,
+      enemies: enemies.list.length,
+      enemyProjectiles: enemies.projectiles.length,
+      pickups: pickups.list.length,
+      particles: particles.list.length,
+      grid: g,
+    };
+    console.info("Perf:", info);
+    return info;
+  },
+  setRenderMode(mode = "atlas") {
+    const next = grid.setRenderMode(mode);
+    console.info(`GridBuffer renderMode: "${next}" ("atlas" | "batched").`);
+    return next;
+  },
+  setMaxDpr(maxDpr = 2) {
+    const next = storage.updateSettings({ maxDpr });
+    applySettings(next);
+    console.info(`Max DPR asetettu: ${next.maxDpr} (käytössä ${grid.dpr}).`);
+    return next.maxDpr;
+  },
+  async pwaStatus() {
+    const supported = "serviceWorker" in navigator;
+    const reg = supported ? await navigator.serviceWorker.getRegistration() : null;
+    const cacheKeys = "caches" in window ? await caches.keys() : [];
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    const info = {
+      version: "v0.8",
+      standalone,
+      swSupported: supported,
+      swActive: Boolean(reg?.active),
+      swState: reg?.active?.state || reg?.installing?.state || "none",
+      caches: cacheKeys,
+    };
+    console.info("PWA:", info);
+    return info;
+  },
+  async clearPwaCache() {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+    console.info("PWA-välimuisti ja Service Worker tyhjennetty. Päivitä sivu (F5).");
+  },
+
   // --- Compendium (Vaihe 7) ---
   compendiumInfo() {
     const info = {
@@ -2510,11 +2744,59 @@ function handleLiveBotUpgrades(chestOpened) {
   }
 }
 
+function recordPerfFrame(now, rawFrameMs, simMs, drawMs) {
+  perf.frames += 1;
+  perf.sumFrameMs += rawFrameMs;
+  if (rawFrameMs > perf.maxFrameMs) perf.maxFrameMs = rawFrameMs;
+  perf.sumSimMs += simMs;
+  perf.sumDrawMs += drawMs;
+
+  const elapsed = now - perf.windowStart;
+  if (elapsed < 250) return;
+
+  const n = Math.max(1, perf.frames);
+  perf.fps = (perf.frames * 1000) / Math.max(1, elapsed);
+  perf.avgFrameMs = perf.sumFrameMs / n;
+  perf.peakFrameMs = perf.maxFrameMs;
+  perf.avgSimMs = perf.sumSimMs / n;
+  perf.avgDrawMs = perf.sumDrawMs / n;
+
+  perf.windowStart = now;
+  perf.frames = 0;
+  perf.sumFrameMs = 0;
+  perf.maxFrameMs = 0;
+  perf.sumSimMs = 0;
+  perf.sumDrawMs = 0;
+
+  if (!perfOverlayEnabled || !perfOverlayEl) return;
+
+  const g = grid.lastStats;
+  const modeTag = g.renderMode === "atlas" ? `ATL:${g.atlasGlyphs}` : "BATCH";
+  const line1 = `${Math.round(perf.fps)} FPS │ ${perf.avgFrameMs.toFixed(1)}ms (pk ${perf.peakFrameMs.toFixed(1)}) │ S:${perf.avgSimMs.toFixed(1)} D:${perf.avgDrawMs.toFixed(1)}`;
+  const line2 = `E:${enemies.list.length} P:${enemies.projectiles.length} XP:${pickups.list.length} PT:${particles.list.length} │ C:${g.drawnCells} ${modeTag} dpr:${g.dpr.toFixed(1)}`;
+  const text = `${line1}\n${line2}`;
+  if (perf.lastText !== text) {
+    perf.lastText = text;
+    perfOverlayEl.textContent = text;
+  }
+
+  const level = perf.fps < 40 ? "crit" : perf.fps < 54 ? "warn" : "";
+  if (perf.lastLevel !== level) {
+    perf.lastLevel = level;
+    perfOverlayEl.classList.toggle("warn", level === "warn");
+    perfOverlayEl.classList.toggle("crit", level === "crit");
+  }
+}
+
 function loop(now) {
-  const frameDt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+  const rawFrameMs = Math.max(0, now - lastTime);
+  const frameDt = Math.min(0.05, rawFrameMs / 1000);
   lastTime = now;
 
+  let simMs = 0;
   if (gameState === "playing") {
+    const simT0 = performance.now();
+
     // Ilmoituspalkit kuluvat reaaliajassa, jotta ne pysyvät luettavina myös 4x/10x-nopeudella
     if (fieldNotice) {
       fieldNotice.timer -= frameDt;
@@ -2592,11 +2874,13 @@ function loop(now) {
       }
     }
 
+    simMs = performance.now() - simT0;
     updateHud();
   } else {
     simAccumulator = 0;
   }
 
+  const drawT0 = performance.now();
   const showingMenuBackdrop =
     gameState === "menu" ||
     gameState === "compendium" ||
@@ -2622,8 +2906,36 @@ function loop(now) {
     player.draw(grid, camX, camY);
     grid.render();
   }
+  const drawMs = performance.now() - drawT0;
 
-  requestAnimationFrame(loop);
+  recordPerfFrame(now, rawFrameMs, simMs, drawMs);
+
+  function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  if (location.protocol !== "https:" && location.protocol !== "http:") return;
+
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("./sw.js", { scope: "./" })
+      .then((reg) => {
+        reg.addEventListener("updatefound", () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "installed" && navigator.serviceWorker.controller) {
+              console.info("SURVIVOR PWA: Uusi versio ladattu taustalla — aktivoituu seuraavalla käynnistyksellä.");
+            }
+          });
+        });
+      })
+      .catch((err) => {
+        console.warn("Service Worker -rekisteröinti epäonnistui:", err);
+      });
+  });
+}
+
+registerServiceWorker();
+requestAnimationFrame(loop);
 }
 
 requestAnimationFrame(loop);
