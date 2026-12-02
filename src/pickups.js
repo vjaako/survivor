@@ -133,7 +133,7 @@ export class PickupManager {
     );
   }
 
-  spawnChest(x, y, bossName = "POMO") {
+  spawnChest(x, y, bossName = "BOSS") {
     this.list.push({
       x,
       y,
@@ -211,7 +211,7 @@ export class PickupManager {
           CHEST_CONFIG.xpBurstValue || 5
         );
       }
-      this.spawnChest(x, y, enemy.name || "POMO");
+      this.spawnChest(x, y, enemy.name || "BOSS");
       return;
     }
 

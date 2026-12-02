@@ -1,9 +1,9 @@
 {
   "id": "./",
-  "name": "SURVIVOR // UNICODE GRID",
-  "short_name": "SURVIVOR",
-  "description": "Korkearesoluutioinen Unicode-ruudukon selviytymispeli Android-pystynäytölle.",
-  "lang": "fi",
+  "name": "Sing Them Under // Verse Grid",
+  "short_name": "Sing Them Under",
+  "description": "High-res Unicode terminal horde survival for portrait mobile. Sing down the swarm in ASCII verse.",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

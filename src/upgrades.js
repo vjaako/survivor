@@ -150,12 +150,12 @@ export class UpgradeManager {
     return {
       id: `evolution:${evo.id}`,
       isEvolution: true,
-      category: "★ EVOLUUTIO // POMOARKKU",
+      category: "★ EVOLUTION // BOSS CHEST",
       name: evo.name,
       icon: evo.icon,
       color: PALETTE.gold,
-      badge: "EVOLUUTIO ★",
-      pairText: `PARI VALMIS: ${baseLabel} + ${pasLabel}`,
+      badge: "EVOLUTION ★",
+      pairText: `PAIR READY: ${baseLabel} + ${pasLabel}`,
       pairReady: true,
       desc: evo.desc,
     };
@@ -183,10 +183,10 @@ export class UpgradeManager {
           if (passive) {
             if (pasLv >= 1) {
               const chestNote = nextLv >= weaponCfg.maxLevel ? " (▣)" : "";
-              pairText = `PARI: ${passive.name} ${passive.icon} (Lv ${pasLv} ✓) → ${evo.name} ${evo.icon}${chestNote}`;
+              pairText = `PAIR: ${passive.name} ${passive.icon} (Lv ${pasLv} ✓) → ${evo.name} ${evo.icon}${chestNote}`;
               pairReady = true;
             } else {
-              pairText = `PARI: ${passive.name} ${passive.icon} → ${evo.name} ${evo.icon}`;
+              pairText = `PAIR: ${passive.name} ${passive.icon} → ${evo.name} ${evo.icon}`;
             }
           }
         }
@@ -194,11 +194,11 @@ export class UpgradeManager {
         const card = {
           id: `weapon:${weaponCfg.id}`,
           isEvolution: false,
-          category: currentLv === 0 ? "UUSI ASE" : "ASE",
+          category: currentLv === 0 ? "NEW WEAPON" : "WEAPON",
           name: weaponCfg.name,
           icon: this.getWeaponIcon(weaponCfg, nextStats),
           color: nextStats.color,
-          badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
+          badge: currentLv === 0 ? "NEW (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
           pairText,
           pairReady,
           desc: nextStats.desc,
@@ -225,15 +225,15 @@ export class UpgradeManager {
             const alreadyEvolved = Boolean(this.evolutions[baseWpn.id]);
             const wpnLv = this.weaponLevels[baseWpn.id] || 0;
             if (alreadyEvolved) {
-              pairText = `EVOLUOITU: ${evo.name} ${evo.icon} ✓`;
+              pairText = `EVOLVED: ${evo.name} ${evo.icon} ✓`;
               pairReady = true;
             } else if (wpnLv >= baseWpn.maxLevel) {
-              pairText = `PARI: ${baseWpn.name} ${baseWpn.icon} (Lv ${wpnLv} ✓) → ${evo.name} ${evo.icon} (▣)`;
+              pairText = `PAIR: ${baseWpn.name} ${baseWpn.icon} (Lv ${wpnLv} ✓) → ${evo.name} ${evo.icon} (▣)`;
               pairReady = true;
             } else if (wpnLv > 0) {
-              pairText = `PARI: ${baseWpn.name} ${baseWpn.icon} (Lv ${wpnLv}) → ${evo.name} ${evo.icon}`;
+              pairText = `PAIR: ${baseWpn.name} ${baseWpn.icon} (Lv ${wpnLv}) → ${evo.name} ${evo.icon}`;
             } else {
-              pairText = `PARI: ${baseWpn.name} ${baseWpn.icon} → ${evo.name} ${evo.icon}`;
+              pairText = `PAIR: ${baseWpn.name} ${baseWpn.icon} → ${evo.name} ${evo.icon}`;
             }
           }
         }
@@ -241,11 +241,11 @@ export class UpgradeManager {
         passivePool.push({
           id: `passive:${passive.id}`,
           isEvolution: false,
-          category: "PASSIIVI",
+          category: "PASSIVE",
           name: passive.name,
           icon: passive.icon,
           color: passive.color,
-          badge: currentLv === 0 ? "UUSI (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
+          badge: currentLv === 0 ? "NEW (Lv 1)" : `Lv ${currentLv} → Lv ${nextLv}`,
           pairText,
           pairReady,
           desc: passive.desc,
@@ -262,13 +262,13 @@ export class UpgradeManager {
         id: "bonus:heal",
         isEvolution: false,
         category: "BONUS",
-        name: "Pikaparannus",
+        name: "Quick Heal",
         icon: "+",
         color: PALETTE.healBright,
         badge: "+2 HP",
         pairText: "",
         pairReady: false,
-        desc: "Palauttaa heti 2 terveyspistettä.",
+        desc: "Restores 2 HP immediately.",
       });
     }
     if (selected.length < count) {
@@ -276,13 +276,13 @@ export class UpgradeManager {
         id: "bonus:overclock",
         isEvolution: false,
         category: "BONUS",
-        name: "Ylikellotus",
+        name: "Overclock",
         icon: "★",
         color: PALETTE.gold,
         badge: "+10% DMG",
         pairText: "",
         pairReady: false,
-        desc: "Pysyvä +10% lisävahinko tämän kierroksen loppuun.",
+        desc: "Permanent +10% bonus damage for the rest of this run.",
       });
     }
     return selected.slice(0, count);

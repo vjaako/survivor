@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v0.8.0";
+const CACHE_VERSION = "v0.9.0";
 const CACHE_NAME = `survivor-unicode-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [
@@ -65,7 +65,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigaatiot (index.html): verkko ensin siistejä päivityksiä varten, offline-varana välimuisti
+  // Navigation requests (index.html): network-first for clean updates, cache fallback offline
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
@@ -81,7 +81,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Staattiset pelitiedostot: välimuisti heti + hiljainen taustapäivitys (stale-while-revalidate)
+  // Static game assets: cache immediately + background refresh (stale-while-revalidate)
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)

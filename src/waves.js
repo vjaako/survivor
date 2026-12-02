@@ -101,8 +101,8 @@ export class WaveManager {
         id: `endless_boss_${this.endlessBossIndex}`,
         type: "boss",
         duration: cfg.bossDuration || WAVE_CONFIG.bossStageDuration,
-        title: `∞ POMO #${this.endlessBossIndex} // ${bossDef.name}`,
-        subtitle: "Loputon tila • Kaada pomo saadaksesi arkun",
+        title: `∞ BOSS #${this.endlessBossIndex} // ${bossDef.name}`,
+        subtitle: "Endless mode • Fell the boss for a chest",
         bossType,
         bossHpScale,
         escorts: ["tank", "charger", "shooter", "splitter"],
@@ -145,8 +145,8 @@ export class WaveManager {
       id: `endless_wave_${waveNum}`,
       type: "normal",
       duration: cfg.normalDuration || WAVE_CONFIG.normalStageDuration,
-      title: `∞ LOPUTON AALTO ${waveNum}`,
-      subtitle: `${f1Def?.name || f1Id} & ${f2Def?.name || f2Id} • Viholliset ×${hpScale.toFixed(1)}`,
+      title: `∞ ENDLESS WAVE ${waveNum}`,
+      subtitle: `${f1Def?.name || f1Id} & ${f2Def?.name || f2Id} • Foes ×${hpScale.toFixed(1)}`,
       spawnInterval,
       batchMin: 2,
       batchMax: Math.min(5, 3 + Math.floor(waveNum / 4)),
@@ -212,7 +212,7 @@ export class WaveManager {
         const bossDef = ENEMY_TYPES[this.stageBossType];
         this.pushEvent({
           kind: "boss_stage",
-          title: stage.title || `POMO // ${bossDef?.name || "POMO"}`,
+          title: stage.title || `BOSS // ${bossDef?.name || "BOSS"}`,
           subtitle: stage.subtitle || "",
           color: PALETTE.dangerWarning,
           duration: 3.4,
@@ -231,7 +231,7 @@ export class WaveManager {
       const timeline = this.getTimeline();
       const prefix = this.endlessMode
         ? "∞"
-        : `VAIHE ${this.stageIndex + 1}/${timeline.length}`;
+        : `STAGE ${this.stageIndex + 1}/${timeline.length}`;
       this.pushEvent({
         kind: "stage",
         title: `${prefix} // ${stage.title}`,
@@ -527,8 +527,8 @@ export class WaveManager {
       const label = labelOverride || def.name;
       this.pushEvent({
         kind: "formation",
-        title: `▲ MUODOSTELMA // ${label}`,
-        subtitle: `${count} vihollista saapuu`,
+        title: `▲ FORMATION // ${label}`,
+        subtitle: `${count} foes incoming`,
         color: def.color || PALETTE.dangerOrange,
         duration: 2.8,
       });
@@ -596,7 +596,7 @@ export class WaveManager {
       this.bossState = "none";
       return {
         victory: true,
-        bossName: deadBoss.name || "POMO",
+        bossName: deadBoss.name || "BOSS",
       };
     }
 
@@ -605,7 +605,7 @@ export class WaveManager {
     this.postBossTimer = WAVE_CONFIG.postBossDelay || 2.5;
     return {
       victory: false,
-      bossName: deadBoss.name || "POMO",
+      bossName: deadBoss.name || "BOSS",
     };
   }
 
@@ -807,7 +807,7 @@ export class WaveManager {
   getBannerState(enemyManager) {
     const bossType = this.stageBossType || WAVE_CONFIG.bossType;
     const bossCfg = ENEMY_TYPES[bossType];
-    const fallbackName = bossCfg ? bossCfg.name : "POMO";
+    const fallbackName = bossCfg ? bossCfg.name : "BOSS";
 
     if (this.bossState === "warning" && this.warningTimer > 0) {
       return {

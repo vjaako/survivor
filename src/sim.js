@@ -142,7 +142,7 @@ export class GameSimulation {
       if (outcome?.victory) {
         this.runVictoryEarned = true;
         victory = true;
-        bossName = outcome.bossName || dead.name || "POMO";
+        bossName = outcome.bossName || dead.name || "BOSS";
       }
     }
 
@@ -265,10 +265,10 @@ export class GameSimulation {
         const pulled = this.pickups.pullAllXp();
         this.audio?.playFieldItem("magnet_pulse");
         this.particles?.spawnFieldItemEffect(originX, originY, "magnet_pulse");
-        const detail = pulled > 0 ? `${pulled} XP KERRALLA` : "KENTTÄ SKANNATTU";
+        const detail = pulled > 0 ? `${pulled} XP PULLED` : "FIELD SCANNED";
         return {
           notice: {
-            text: `${cfg.icon} MAGNEETTIPULSSI // ${detail}`,
+            text: `${cfg.icon} MAGNET PULSE // ${detail}`,
             color: cfg.brightColor,
             duration: 2.2,
             itemId,
@@ -292,12 +292,12 @@ export class GameSimulation {
           victoryBossName,
         } = this.triggerEmpBomb(originX, originY, cols, rows);
         this.audio?.playFieldItem("emp_bomb");
-        const parts = [`${killedCount} TUHOTTU`];
-        if (clearedProj > 0) parts.push(`${clearedProj} AMM`);
-        if (bossHit) parts.push("POMO SHOKKI");
+        const parts = [`${killedCount} WIPED`];
+        if (clearedProj > 0) parts.push(`${clearedProj} PROJ`);
+        if (bossHit) parts.push("BOSS SHOCKED");
         return {
           notice: {
-            text: `${cfg.icon} EMP-POMMI // ${parts.join(" • ")}`,
+            text: `${cfg.icon} EMP BOMB // ${parts.join(" • ")}`,
             color: cfg.color,
             duration: 2.4,
             itemId,
@@ -327,7 +327,7 @@ export class GameSimulation {
         this.particles?.spawnFieldItemEffect(originX, originY, "overdrive");
         return {
           notice: {
-            text: `${cfg.icon} YLIKELLOTUS // +35% NOPEUS & TULI`,
+            text: `${cfg.icon} OVERDRIVE // +35% SPEED & RATE`,
             color: cfg.brightColor,
             duration: 1.8,
             itemId,
@@ -346,10 +346,10 @@ export class GameSimulation {
           preHealedAmount > 0 ? preHealedAmount : this.player.heal(cfg.healAmount || 2);
         this.audio?.playFieldItem("heal");
         this.particles?.spawnFieldItemEffect(originX, originY, "heal");
-        const detail = amount > 0 ? `+${amount} HP` : "HP TÄYSI";
+        const detail = amount > 0 ? `+${amount} HP` : "HP FULL";
         return {
           notice: {
-            text: `${cfg.icon} PARANNUS // ${detail}`,
+            text: `${cfg.icon} HEAL // ${detail}`,
             color: cfg.brightColor,
             duration: 1.8,
             itemId,

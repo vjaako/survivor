@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -7,13 +7,13 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="SURVIVOR" />
-  <meta name="description" content="Korkearesoluutioinen Unicode-ruudukon selviytymispeli Android-pystynäytölle." />
+  <meta name="apple-mobile-web-app-title" content="Sing Them Under" />
+  <meta name="description" content="High-res Unicode terminal horde survival for portrait mobile. Sing down the swarm in ASCII verse." />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <title>SURVIVOR // UNICODE GRID</title>
+  <title>SING THEM UNDER // VERSE GRID</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -482,9 +482,9 @@
       text-align: center;
     }
     .menu-logo {
-      font-size: clamp(18px, 5.4vw, 24px);
+      font-size: clamp(15px, 4.3vw, 21px);
       font-weight: 700;
-      letter-spacing: 0.14em;
+      letter-spacing: 0.10em;
       color: #f8fafc;
       margin-bottom: 4px;
     }
@@ -1480,17 +1480,17 @@
 </head>
 <body>
   <div id="hud-wrap" class="hidden">
-    <div id="xp-bar-wrap" aria-label="Kokemuspisteet">
+    <div id="xp-bar-wrap" aria-label="Experience points">
       <div id="xp-bar-fill"></div>
       <span id="hud-lv">LV 1</span>
     </div>
     <header id="hud-row" aria-live="polite">
-      <div id="hud-weapons" aria-label="Aktiiviset aseet"></div>
+      <div id="hud-weapons" aria-label="Active weapons"></div>
       <span id="hud-time">00:00</span>
       <div id="hud-right">
         <span class="hud-hp" id="hud-hp">HP 5/5</span>
         <span class="hud-kills" id="hud-kills">KO 0</span>
-        <button class="hud-btn" id="hud-mute" type="button" aria-label="Äänet päälle tai pois">[♪]</button>
+        <button class="hud-btn" id="hud-mute" type="button" aria-label="Toggle audio">[♪]</button>
       </div>
     </header>
     <div id="status-bar-wrap" aria-live="polite">
@@ -1511,7 +1511,7 @@
     </div>
   </div>
 
-  <button id="thumb-pause" class="hidden" type="button" aria-label="Pysäytä peli">[║]</button>
+  <button id="thumb-pause" class="hidden" type="button" aria-label="Pause game">[║]</button>
 
   <div id="perf-overlay" class="hidden" aria-hidden="true"></div>
 
@@ -1521,52 +1521,52 @@
   <section id="start-menu" class="modal-overlay visible" role="dialog" aria-modal="true" aria-labelledby="menu-heading">
     <div class="tui-window ice">
       <div class="tui-header">
-        <span id="menu-heading">SURVIVOR // UNICODE GRID</span>
-        <span>[v0.8]</span>
+        <span id="menu-heading">SING THEM UNDER // VERSE GRID</span>
+        <span>[v0.9]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
-          <div class="menu-logo"><span class="menu-logo-glyph" id="menu-logo-glyph">@</span>SURVIVOR</div>
-          <div class="menu-tagline">▸ Selviydy parvesta • Avaa saavutukset • Kaada pomot</div>
+          <div class="menu-logo"><span class="menu-logo-glyph" id="menu-logo-glyph">@</span>SING THEM UNDER</div>
+          <div class="menu-tagline">▸ Sing down the swarm • Unlock deeds • Fell the bosses</div>
         </div>
 
-        <div class="meta-balance-bar" aria-label="Pysyvä valuutta ja metapäivitykset">
-          <span class="meta-balance-val" id="menu-credits">¢ KRED. 0</span>
+        <div class="meta-balance-bar" aria-label="Permanent credits and meta upgrades">
+          <span class="meta-balance-val" id="menu-credits">¢ CRED. 0</span>
           <span class="meta-balance-lvl" id="menu-meta-levels">META 0/38</span>
         </div>
 
-        <div class="stats-grid" aria-label="Parhaat ja elinikäiset tilastot">
+        <div class="stats-grid" aria-label="Best and lifetime stats">
           <div class="stat-cell">
-            <span class="stat-label">PARAS AIKA</span>
+            <span class="stat-label">BEST TIME</span>
             <span class="stat-val ice" id="menu-best-time">00:00</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">KORKEIN TASO</span>
+            <span class="stat-label">MAX LEVEL</span>
             <span class="stat-val" id="menu-highest-level">LV 1</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">PARAS KO</span>
+            <span class="stat-label">BEST KO</span>
             <span class="stat-val gold" id="menu-best-kills">0</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">TUHOTUT YHT.</span>
+            <span class="stat-label">TOTAL KILLS</span>
             <span class="stat-val" id="menu-total-kills">0</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">KIERROKSET</span>
+            <span class="stat-label">RUNS</span>
             <span class="stat-val" id="menu-total-runs">0</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">POMOT</span>
+            <span class="stat-label">BOSSES</span>
             <span class="stat-val gold" id="menu-bosses">0</span>
           </div>
         </div>
 
         <div class="tui-actions">
-          <button class="tui-btn primary" id="start-btn" type="button">▸ [ENTER] ALOITA KIERROS</button>
-          <button class="tui-btn" id="menu-compendium-btn" type="button">▸ [C] KOKOELMA (0/42 • 0%)</button>
-          <button class="tui-btn gold-btn" id="menu-meta-btn" type="button">▸ [U] METAKAUPPA (¢ 0)</button>
-          <button class="tui-btn" id="menu-settings-btn" type="button">▸ [S] ASETUKSET</button>
+          <button class="tui-btn primary" id="start-btn" type="button">▸ [ENTER] START RUN</button>
+          <button class="tui-btn" id="menu-compendium-btn" type="button">▸ [C] COMPENDIUM (0/42 • 0%)</button>
+          <button class="tui-btn gold-btn" id="menu-meta-btn" type="button">▸ [U] META SHOP (¢ 0)</button>
+          <button class="tui-btn" id="menu-settings-btn" type="button">▸ [S] SETTINGS</button>
         </div>
       </div>
     </div>
@@ -1576,13 +1576,13 @@
   <section id="compendium-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="comp-heading">
     <div class="tui-window ice">
       <div class="tui-header">
-        <span id="comp-heading">KOKOELMA // SAAVUTUKSET</span>
+        <span id="comp-heading">COMPENDIUM // ACHIEVEMENTS</span>
         <span id="comp-header-tag">0/42 (0%)</span>
       </div>
       <div class="tui-body">
         <div class="comp-summary-box">
           <div class="comp-summary-top">
-            <span class="comp-summary-count" id="comp-summary-count">AVATTU: 0/42 • 0%</span>
+            <span class="comp-summary-count" id="comp-summary-count">UNLOCKED: 0/42 • 0%</span>
             <span class="comp-summary-credits" id="comp-summary-credits">¢ 0 / 2475</span>
           </div>
           <div class="comp-bar-track">
@@ -1592,20 +1592,20 @@
 
         <div class="comp-cosmetic-box">
           <div class="comp-cosmetic-head">
-            <span>PELAAJAMERKKI (KOSMEETTINEN)</span>
-            <span id="comp-cosmetic-active">@ Oletus</span>
+            <span>PLAYER GLYPH (COSMETIC)</span>
+            <span id="comp-cosmetic-active">@ Default</span>
           </div>
           <div class="comp-cosmetic-row" id="comp-cosmetic-row"></div>
         </div>
 
-        <div class="comp-tabs" id="comp-tabs" role="tablist" aria-label="Saavutuskategoriat"></div>
+        <div class="comp-tabs" id="comp-tabs" role="tablist" aria-label="Achievement categories"></div>
 
-        <div id="comp-list" aria-label="Saavutukset"></div>
+        <div id="comp-list" aria-label="Achievements"></div>
 
         <div class="comp-feedback" id="comp-feedback" aria-live="polite"></div>
 
         <div class="tui-actions">
-          <button class="tui-btn primary" id="comp-back-btn" type="button">▸ [ESC] TAKAISIN PÄÄVALIKKOON</button>
+          <button class="tui-btn primary" id="comp-back-btn" type="button">▸ [ESC] BACK TO MAIN MENU</button>
         </div>
       </div>
     </div>
@@ -1615,37 +1615,37 @@
   <section id="meta-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="meta-heading">
     <div class="tui-window gold">
       <div class="tui-header">
-        <span id="meta-heading">METAKAUPPA // PYSYVÄT PÄIVITYKSET</span>
+        <span id="meta-heading">META SHOP // PERMANENT UPGRADES</span>
         <span id="meta-balance-tag">¢ 0</span>
       </div>
       <div class="tui-body">
         <div class="meta-optional-note">
-          ▸ VALINNAINEN APU: Peli on läpäistävissä täysin ilman metapäivityksiä (0-meta). Päivitykset helpottavat taitoseiniä laskevalla hyödyllä, eikä maksimimetakaan tee loppupelistä automaattista.
+          ▸ OPTIONAL ASSIST: The game is fully clearable with zero meta upgrades (0-meta). Upgrades ease skill walls with diminishing returns, and max meta never makes endgame automatic.
         </div>
 
         <div class="meta-toggle-wrap">
-          <button class="tui-btn meta-toggle-on" id="meta-toggle-btn" type="button">▸ [T] META-BONUKSET: PÄÄLLÄ</button>
+          <button class="tui-btn meta-toggle-on" id="meta-toggle-btn" type="button">▸ [T] META BONUSES: ON</button>
         </div>
 
-        <p class="tui-sub" id="meta-summary-line">▸ Sijoitettu: ¢ 0 • Tasot: 0/38 • Palautus 100% ilmainen</p>
+        <p class="tui-sub" id="meta-summary-line">▸ Invested: ¢ 0 • Levels: 0/38 • 100% free refund</p>
 
-        <div id="meta-list" aria-label="Pysyvät metapäivitykset"></div>
+        <div id="meta-list" aria-label="Permanent meta upgrades"></div>
 
         <div class="meta-feedback" id="meta-feedback" aria-live="polite"></div>
 
         <div class="meta-refund-wrap">
-          <button class="tui-btn danger-btn" id="meta-refund-ask-btn" type="button">▸ [X] PALAUTA KAIKKI (100% ILMAINEN • +0 ¢)</button>
+          <button class="tui-btn danger-btn" id="meta-refund-ask-btn" type="button">▸ [X] REFUND ALL (100% FREE • +0 ¢)</button>
           <div class="reset-confirm-box" id="meta-refund-confirm">
-            <p class="reset-warn-text" id="meta-refund-warn">▲ Palautetaanko kaikki metapäivitykset ja hyvitetään krediitit 100% ilmaiseksi?</p>
+            <p class="reset-warn-text" id="meta-refund-warn">▲ Refund all meta upgrades and restore 100% of spent credits for free?</p>
             <div class="confirm-row">
-              <button class="tui-btn danger-solid" id="meta-refund-yes-btn" type="button">[KYLLÄ, PALAUTA]</button>
-              <button class="tui-btn center" id="meta-refund-no-btn" type="button">[PERUUTA]</button>
+              <button class="tui-btn danger-solid" id="meta-refund-yes-btn" type="button">[YES, REFUND]</button>
+              <button class="tui-btn center" id="meta-refund-no-btn" type="button">[CANCEL]</button>
             </div>
           </div>
         </div>
 
         <div class="tui-actions">
-          <button class="tui-btn primary" id="meta-back-btn" type="button">▸ [ESC] TAKAISIN PÄÄVALIKKOON</button>
+          <button class="tui-btn primary" id="meta-back-btn" type="button">▸ [ESC] BACK TO MAIN MENU</button>
         </div>
       </div>
     </div>
@@ -1655,16 +1655,16 @@
   <section id="pause-menu" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
     <div class="tui-window">
       <div class="tui-header">
-        <span id="pause-heading">PAUSE // PYSÄYTETTY</span>
+        <span id="pause-heading">PAUSE // HALTED</span>
         <span id="pause-time-tag">00:00</span>
       </div>
       <div class="tui-body">
-        <p class="tui-sub" id="pause-summary">▸ Vaihe 1/11 • Taso 1 • KO 0 • HP 5/5</p>
+        <p class="tui-sub" id="pause-summary">▸ Stage 1/11 • Level 1 • KO 0 • HP 5/5</p>
         <div class="tui-actions">
-          <button class="tui-btn revive" id="pause-resume-btn" type="button">▸ [ESC/P] JATKA</button>
-          <button class="tui-btn" id="pause-settings-btn" type="button">▸ [S] ASETUKSET</button>
-          <button class="tui-btn restart" id="pause-restart-btn" type="button">▸ [R] ALOITA ALUSTA</button>
-          <button class="tui-btn" id="pause-menu-btn" type="button">▸ [Q] PÄÄVALIKKO</button>
+          <button class="tui-btn revive" id="pause-resume-btn" type="button">▸ [ESC/P] RESUME</button>
+          <button class="tui-btn" id="pause-settings-btn" type="button">▸ [S] SETTINGS</button>
+          <button class="tui-btn restart" id="pause-restart-btn" type="button">▸ [R] RESTART RUN</button>
+          <button class="tui-btn" id="pause-menu-btn" type="button">▸ [Q] MAIN MENU</button>
         </div>
       </div>
     </div>
@@ -1674,70 +1674,70 @@
   <section id="settings-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
     <div class="tui-window ice">
       <div class="tui-header">
-        <span id="settings-heading">ASETUKSET // KONFIGURAATIO</span>
-        <span>[AUTOTALLENNUS]</span>
+        <span id="settings-heading">SETTINGS // CONFIGURATION</span>
+        <span>[AUTOSAVE]</span>
       </div>
       <div class="tui-body">
         <div class="setting-group">
           <div class="setting-head">
-            <span class="setting-title">KAMERAN ZOOM / RUUDUKKO</span>
-            <span class="setting-hint">Näkyy heti taustalla</span>
+            <span class="setting-title">CAMERA ZOOM / GRID</span>
+            <span class="setting-hint">Updates live behind menu</span>
           </div>
           <div class="seg-row" id="set-zoom-group"></div>
         </div>
 
         <div class="setting-group">
           <div class="setting-head">
-            <span class="setting-title">KOSKETUSJOYSTICK (SÄDE)</span>
-            <span class="setting-hint">Peukalon liikerata</span>
+            <span class="setting-title">TOUCH JOYSTICK (RADIUS)</span>
+            <span class="setting-hint">Thumb travel range</span>
           </div>
           <div class="seg-row" id="set-joy-group"></div>
         </div>
 
         <div class="setting-group">
           <div class="setting-head">
-            <span class="setting-title">SUORITUSKYKY &amp; TARKKUUS</span>
+            <span class="setting-title">PERFORMANCE &amp; SHARPNESS</span>
             <span class="setting-hint">Android FPS / DPR</span>
           </div>
           <div class="audio-controls">
             <div class="seg-row" id="set-dpr-group"></div>
-            <button class="tui-btn" id="set-perf-btn" type="button">▸ FPS-MITTARI: POIS</button>
+            <button class="tui-btn" id="set-perf-btn" type="button">▸ FPS COUNTER: OFF</button>
           </div>
         </div>
 
         <div class="setting-group">
           <div class="setting-head">
-            <span class="setting-title">ÄÄNET &amp; VOIMAKKUUS</span>
-            <span class="setting-hint">Pikanäppäin [M]</span>
+            <span class="setting-title">AUDIO &amp; VOLUME</span>
+            <span class="setting-hint">Shortcut [M]</span>
           </div>
           <div class="audio-controls">
-            <button class="tui-btn" id="set-mute-btn" type="button">▸ [♪] ÄÄNET: PÄÄLLÄ</button>
+            <button class="tui-btn" id="set-mute-btn" type="button">▸ [♪] AUDIO: ON</button>
             <div class="vol-row">
-              <button class="vol-step-btn" id="set-vol-down" type="button" aria-label="Vähennä äänenvoimakkuutta">[-]</button>
+              <button class="vol-step-btn" id="set-vol-down" type="button" aria-label="Decrease volume">[-]</button>
               <div class="vol-display" id="set-vol-bar">██████████ 100%</div>
-              <button class="vol-step-btn" id="set-vol-up" type="button" aria-label="Lisää äänenvoimakkuutta">[+]</button>
+              <button class="vol-step-btn" id="set-vol-up" type="button" aria-label="Increase volume">[+]</button>
             </div>
           </div>
         </div>
 
         <div class="setting-group">
           <div class="setting-head">
-            <span class="setting-title">TALLENNUS &amp; TILASTOT</span>
-            <span class="setting-hint">Asetukset säilyvät</span>
+            <span class="setting-title">SAVE DATA &amp; STATS</span>
+            <span class="setting-hint">Settings are kept</span>
           </div>
-          <button class="tui-btn danger-btn" id="set-reset-ask-btn" type="button">▸ NOLLAA TILASTOT, METAT &amp; KOKOELMA</button>
+          <button class="tui-btn danger-btn" id="set-reset-ask-btn" type="button">▸ RESET STATS, META &amp; COMPENDIUM</button>
           <div class="reset-confirm-box" id="set-reset-confirm">
-            <p class="reset-warn-text">▲ Varmistus: nollataanko kaikki ennätykset, tappotilastot, krediitit, metapäivitykset ja saavutuskokoelma?</p>
+            <p class="reset-warn-text">▲ Confirm: wipe all records, kill stats, credits, meta upgrades, and achievement compendium?</p>
             <div class="confirm-row">
-              <button class="tui-btn danger-solid" id="set-reset-yes-btn" type="button">[KYLLÄ, NOLLAA]</button>
-              <button class="tui-btn center" id="set-reset-no-btn" type="button">[PERUUTA]</button>
+              <button class="tui-btn danger-solid" id="set-reset-yes-btn" type="button">[YES, RESET]</button>
+              <button class="tui-btn center" id="set-reset-no-btn" type="button">[CANCEL]</button>
             </div>
           </div>
           <div class="setting-feedback" id="set-feedback" aria-live="polite"></div>
         </div>
 
         <div class="tui-actions">
-          <button class="tui-btn primary" id="settings-back-btn" type="button">▸ [ESC] TAKAISIN</button>
+          <button class="tui-btn primary" id="settings-back-btn" type="button">▸ [ESC] BACK</button>
         </div>
       </div>
     </div>
@@ -1747,11 +1747,11 @@
   <section id="level-up" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lu-heading">
     <div class="tui-window" id="lu-window">
       <div class="tui-header">
-        <span id="lu-heading">LEVEL UP // PÄIVITYS</span>
+        <span id="lu-heading">LEVEL UP // UPGRADE</span>
         <span id="lu-level-tag">LV 2</span>
       </div>
       <div class="tui-body">
-        <p class="tui-sub" id="lu-subtitle">▸ Valitse 1 päivitys [1-3]</p>
+        <p class="tui-sub" id="lu-subtitle">▸ Choose 1 upgrade [1-3]</p>
         <div id="lu-cards"></div>
       </div>
     </div>
@@ -1761,39 +1761,39 @@
   <section id="victory-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="vic-heading">
     <div class="tui-window gold">
       <div class="tui-header">
-        <span id="vic-heading">★ VOITTO // AIKAJANA LÄPÄISTY</span>
-        <span>[v0.8]</span>
+        <span id="vic-heading">★ VICTORY // TIMELINE CLEARED</span>
+        <span>[v0.9]</span>
       </div>
       <div class="tui-body">
-        <p class="tui-sub" id="vic-subtitle">▸ Kaikki pomot kaadettu! Jatka Loputtomassa tilassa tai aloita uusi kierros.</p>
-        <div class="go-record" id="vic-record-tag">✦ UUSI AIKAENNÄTYS TALLENNETTU ✦</div>
-        <div class="run-credits-banner" id="vic-credits-tag">¢ +0 KREDIITTIÄ ANSAITTU • SALDO: 0 ¢</div>
+        <p class="tui-sub" id="vic-subtitle">▸ All bosses felled! Continue in Endless mode or start a new run.</p>
+        <div class="go-record" id="vic-record-tag">✦ NEW TIME RECORD SAVED ✦</div>
+        <div class="run-credits-banner" id="vic-credits-tag">¢ +0 CREDITS EARNED • BALANCE: 0 ¢</div>
         <div class="vic-stats">
           <div class="vic-stat">
-            <span class="go-stat-label">AIKA</span>
+            <span class="go-stat-label">TIME</span>
             <span class="go-stat-val" id="vic-time">00:00</span>
           </div>
           <div class="vic-stat">
-            <span class="go-stat-label">TASO</span>
+            <span class="go-stat-label">LEVEL</span>
             <span class="go-stat-val" id="vic-level">1</span>
           </div>
           <div class="vic-stat">
-            <span class="go-stat-label">TUHOTUT</span>
+            <span class="go-stat-label">KILLS</span>
             <span class="go-stat-val gold" id="vic-kills">0</span>
           </div>
           <div class="vic-stat">
-            <span class="go-stat-label">KAADETUT POMOT</span>
+            <span class="go-stat-label">BOSSES FELLED</span>
             <span class="go-stat-val gold" id="vic-bosses">0</span>
           </div>
         </div>
         <div class="near-ach-wrap" id="vic-near-wrap">
-          <div class="near-ach-title">▸ LÄHES VALMIIT SAAVUTUKSET</div>
+          <div class="near-ach-title">▸ NEARLY COMPLETED ACHIEVEMENTS</div>
           <div class="near-ach-list" id="vic-near-list"></div>
         </div>
         <div class="tui-actions">
-          <button class="tui-btn gold-btn" id="vic-endless-btn" type="button">▸ [E] JATKA LOPUTTOMASSA TILASSA (∞)</button>
-          <button class="tui-btn restart" id="vic-restart-btn" type="button">▸ [R] ALOITA UUDELLEEN</button>
-          <button class="tui-btn" id="vic-menu-btn" type="button">▸ [Q] PÄÄVALIKKO</button>
+          <button class="tui-btn gold-btn" id="vic-endless-btn" type="button">▸ [E] CONTINUE IN ENDLESS MODE (∞)</button>
+          <button class="tui-btn restart" id="vic-restart-btn" type="button">▸ [R] PLAY AGAIN</button>
+          <button class="tui-btn" id="vic-menu-btn" type="button">▸ [Q] MAIN MENU</button>
         </div>
       </div>
     </div>
@@ -1803,36 +1803,36 @@
   <section id="game-over" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="go-heading">
     <div class="tui-window danger">
       <div class="tui-header">
-        <span id="go-heading">GAME OVER // SIGNAALI KATKESI</span>
+        <span id="go-heading">GAME OVER // SONG SILENCED</span>
         <span>[HP 0]</span>
       </div>
       <div class="tui-body">
-        <p class="tui-sub">▸ Parvi saavutti sinut. Jatka krediiteillä, aloita alusta tai päivitä varusteita metakaupassa.</p>
-        <div class="go-record" id="go-record-tag">✦ UUSI AIKAENNÄTYS TALLENNETTU ✦</div>
-        <div class="run-credits-banner" id="go-credits-tag">¢ +0 KREDIITTIÄ ANSAITTU • SALDO: 0 ¢</div>
+        <p class="tui-sub">▸ The swarm overwhelmed you. Spend credits to revive, restart, or upgrade in the Meta Shop.</p>
+        <div class="go-record" id="go-record-tag">✦ NEW TIME RECORD SAVED ✦</div>
+        <div class="run-credits-banner" id="go-credits-tag">¢ +0 CREDITS EARNED • BALANCE: 0 ¢</div>
         <div class="go-stats">
           <div class="go-stat">
-            <span class="go-stat-label">AIKA</span>
+            <span class="go-stat-label">TIME</span>
             <span class="go-stat-val" id="go-time">00:00</span>
           </div>
           <div class="go-stat">
-            <span class="go-stat-label">TASO</span>
+            <span class="go-stat-label">LEVEL</span>
             <span class="go-stat-val" id="go-level">1</span>
           </div>
           <div class="go-stat">
-            <span class="go-stat-label">TUHOTUT</span>
+            <span class="go-stat-label">KILLS</span>
             <span class="go-stat-val" id="go-kills">0</span>
           </div>
         </div>
         <div class="near-ach-wrap" id="go-near-wrap">
-          <div class="near-ach-title">▸ LÄHES VALMIIT SAAVUTUKSET</div>
+          <div class="near-ach-title">▸ NEARLY COMPLETED ACHIEVEMENTS</div>
           <div class="near-ach-list" id="go-near-list"></div>
         </div>
         <div class="go-feedback" id="go-feedback" aria-live="polite"></div>
         <div class="tui-actions">
           <button class="tui-btn revive" id="revive-btn" type="button">▸ [V] REVIVE (+3 HP • 40 ¢)</button>
-          <button class="tui-btn restart" id="restart-btn" type="button">▸ [R] ALOITA UUDELLEEN</button>
-          <button class="tui-btn" id="go-menu-btn" type="button">▸ [Q] PÄÄVALIKKO</button>
+          <button class="tui-btn restart" id="restart-btn" type="button">▸ [R] PLAY AGAIN</button>
+          <button class="tui-btn" id="go-menu-btn" type="button">▸ [Q] MAIN MENU</button>
         </div>
       </div>
     </div>
