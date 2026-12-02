@@ -1,7 +1,7 @@
 import { COMPENDIUM_CONFIG, PASSIVES, META_CONFIG } from "./config.js";
 
 const FORMATION_SURVIVE_SEC = 15.0;
-const BOSS_SPEEDKILL_SEC = 20.0;
+const BOSS_SPEEDKILL_SEC = 35.0;
 
 export class CompendiumManager {
   constructor(storage) {

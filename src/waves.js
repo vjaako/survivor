@@ -106,9 +106,9 @@ export class WaveManager {
         bossType,
         bossHpScale,
         escorts: ["tank", "charger", "shooter", "splitter"],
-        spawnInterval: 1.9,
-        batchMin: 1,
-        batchMax: 1,
+        spawnInterval: 0.48,
+        batchMin: 2,
+        batchMax: 4,
         hpScale: bgHpScale,
         weights: cfg.bossBgWeights || { swarmer: 30, runner: 25, charger: 25, shooter: 20 },
       };
@@ -161,28 +161,28 @@ export class WaveManager {
       return {
         main: seed % 2 === 0 ? "runner" : "swarmer",
         accent: seed % 3 === 0 ? "splitter" : "charger",
-        count: Math.min(20, 14 + Math.floor(seed / 3)),
+        count: Math.min(80, 56 + seed),
       };
     }
     if (formationId === "rush") {
       return {
         main: seed % 2 === 0 ? "charger" : "runner",
         support: "runner",
-        count: Math.min(12, 8 + Math.floor(seed / 4)),
+        count: Math.min(48, 32 + seed),
       };
     }
     if (formationId === "phalanx") {
       return {
         front: seed % 2 === 0 ? "tank" : "splitter",
         back: "shooter",
-        frontCount: 3,
-        backCount: 6,
+        frontCount: 12,
+        backCount: 24,
       };
     }
     return {
       shooter: "shooter",
       escort: seed % 2 === 0 ? "charger" : "runner",
-      perSide: 3,
+      perSide: 12,
       fourWay: true,
     };
   }
@@ -303,7 +303,7 @@ export class WaveManager {
 
   addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, isElite = false) {
     // Sallitaan pieni +12 jousto katon yli, jotta muodostelman muoto säilyy tunnistettavana
-    if (enemyManager.list.length >= enemyManager.maxEnemies + 12) return false;
+    if (enemyManager.list.length >= enemyManager.maxEnemies + 90) return false;
     if (!this.canPlaceFormationUnit(enemyManager, x, y, playerX, playerY)) return false;
 
     const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.swarmer;
@@ -313,10 +313,10 @@ export class WaveManager {
 
   // Muodostelma 1: Piiritysrengas pelaajan ympärille (+ mahdolliset eliittikärjet)
   spawnRingFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
-    const count = Math.max(8, Math.min(24, comp.count || 14));
+    const count = Math.max(8, Math.min(96, comp.count || 14));
     const mainType = comp.main || "swarmer";
     const accentType = comp.accent || null;
-    const eliteCount = Math.max(0, Math.min(6, comp.eliteCount || 0));
+    const eliteCount = Math.max(0, Math.min(24, comp.eliteCount || 0));
     const eliteType = comp.eliteType || accentType || mainType;
     const radius = Math.max(13.0, Math.min(16.0, Math.min(cols, rows) * 0.46));
     const offset = Math.random() * Math.PI * 2;
@@ -346,10 +346,10 @@ export class WaveManager {
 
   // Muodostelma 2: Nopea rynnäkköryhmä (V-kiila) yhdeltä sivulta
   spawnRushFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
-    const count = Math.max(5, Math.min(16, comp.count || 8));
+    const count = Math.max(5, Math.min(64, comp.count || 8));
     const mainType = comp.main || "runner";
     const supportType = comp.support || mainType;
-    const eliteCount = Math.max(0, Math.min(6, comp.eliteCount || 0));
+    const eliteCount = Math.max(0, Math.min(24, comp.eliteCount || 0));
     const eliteType = comp.eliteType || mainType;
 
     const sideAngle = Math.floor(Math.random() * 4) * (Math.PI / 2) + (Math.random() - 0.5) * 0.4;
@@ -383,9 +383,9 @@ export class WaveManager {
   spawnPhalanxFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
     const frontType = comp.front || "tank";
     const backType = comp.back || "shooter";
-    const frontCount = Math.max(2, Math.min(5, comp.frontCount || 3));
-    const backCount = Math.max(3, Math.min(8, comp.backCount || 5));
-    const eliteCount = Math.max(0, Math.min(6, comp.eliteCount || 0));
+    const frontCount = Math.max(2, Math.min(20, comp.frontCount || 3));
+    const backCount = Math.max(3, Math.min(32, comp.backCount || 5));
+    const eliteCount = Math.max(0, Math.min(24, comp.eliteCount || 0));
     const eliteType = comp.eliteType || backType;
 
     const sideAngle = Math.floor(Math.random() * 4) * (Math.PI / 2);
@@ -433,9 +433,9 @@ export class WaveManager {
   spawnCrossfireFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
     const shooterType = comp.shooter || "shooter";
     const escortType = comp.escort || "swarmer";
-    const perSide = Math.max(2, Math.min(5, comp.perSide || 3));
+    const perSide = Math.max(2, Math.min(20, comp.perSide || 3));
     const fourWay = Boolean(comp.fourWay);
-    const eliteCount = Math.max(0, Math.min(8, comp.eliteCount || 0));
+    const eliteCount = Math.max(0, Math.min(32, comp.eliteCount || 0));
     const eliteType = comp.eliteType || shooterType;
 
     const horizontal = Math.random() < 0.5;
@@ -563,7 +563,7 @@ export class WaveManager {
       const ey = boss.y + Math.sin(angle) * dist;
       const base = ENEMY_TYPES[typeId || "swarmer"] || ENEMY_TYPES.swarmer;
 
-      if (enemyManager.list.length < enemyManager.maxEnemies + 6) {
+      if (enemyManager.list.length < enemyManager.maxEnemies + 32) {
         enemyManager.list.push(
           enemyManager.createEnemy(base, ex, ey, Math.max(1, hpScale * 0.95), { isElite })
         );

@@ -66,18 +66,18 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 
 if (args.help) {
-  console.log(`SURVIVOR // REGRESSIOTESTIAJURI (v0.7.5 — Tasapainokierros 2)
+  console.log(`SURVIVOR // REGRESSIOTESTIAJURI (v0.7.6 — Tasapainokierros 3)
 Käyttö:
   node scripts/regress.mjs                          # Täysi 100s ydinsarja + 20s AFK-luotain (6/6 kriteeriä)
   node scripts/regress.mjs --seeds 25 --afk-seeds 20 # Nopea iteraatiotesti + AFK-luotain
   node scripts/regress.mjs --mode afk --seeds 20    # Pelkkä vaihekohtainen 20 s AFK-luotain (V1-V11, 0-meta & max)
-  node scripts/regress.mjs --mode quick             # 4 kpl 0-meta-buildia (ilman AFK-luotainta)
+  node scripts/regress.mjs --mode quick             # superhuman 0-meta + 4 kpl täysi-meta-buildia
   node scripts/regress.mjs --mode full              # Laaja sarja + AFK-luotain
   node scripts/regress.mjs --no-afk                 # Ohita AFK-luotain
   node scripts/regress.mjs --meta none --skill afk --seeds 25
 
 Buildit: ${Object.keys(BUILD_PROFILES).join(", ")}
-Taidot:  human_optimal, average, afk
+Taidot:  human_optimal, superhuman, average, afk
 Metat:   none, low, mid, high, max (tai 0..5)`);
   process.exit(0);
 }
@@ -185,21 +185,22 @@ const suite = runRegressionSuite({
 console.log("\n=== YHTEENVETO ===");
 console.table(suite.summaries);
 
-const opt0 = suite.scenarios.find((s) => s.id === "opt_0meta_adaptive");
-const optMax = suite.scenarios.find((s) => s.id === "opt_max_adaptive");
+const stageRef =
+  suite.scenarios.find((s) => s.id === "opt_max_adaptive") ||
+  suite.scenarios.find((s) => s.id === "super_0meta_adaptive");
 
-if (opt0) {
-  console.log("=== VAIHEKOHTAINEN VIHOLLISTIHEYS & PAINE (0-meta adaptive) ===");
-  console.table(formatStageMetricsTable(opt0.stageMetrics));
+if (stageRef) {
+  console.log(`=== VAIHEKOHTAINEN VIHOLLISTIHEYS & PAINE (${stageRef.id}) ===`);
+  console.table(formatStageMetricsTable(stageRef.stageMetrics));
 }
 
 const bossScenarios = suite.scenarios.filter((s) =>
   [
-    "opt_0meta_adaptive",
-    "opt_0meta_pulse_orbit",
-    "opt_0meta_lightning_lance",
-    "opt_0meta_shockwave_acid",
+    "super_0meta_adaptive",
     "opt_max_adaptive",
+    "opt_max_pulse_orbit",
+    "opt_max_lightning_lance",
+    "opt_max_shockwave_acid",
   ].includes(s.id)
 );
 const bossRows = formatBossMetricsTable(bossScenarios);
@@ -213,7 +214,7 @@ if (suite.afkProbe) {
   console.table(formatAfkProbeTable(suite.afkProbe));
 }
 
-console.log("=== KRITEERITARKISTUS (VAIHE 7.5 — TASAPAINOKIERROS 2) ===");
+console.log("=== KRITEERITARKISTUS (VAIHE 7.6 — TASAPAINOKIERROS 3) ===");
 console.table(suite.checks);
 
 console.log(
