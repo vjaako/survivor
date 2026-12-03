@@ -78,6 +78,14 @@ export class CompendiumManager {
     return Boolean(this.storage?.data?.compendium?.unlocked?.[id]);
   }
 
+  isClaimed(id) {
+    return Boolean(this.storage?.data?.compendium?.claimed?.[id]);
+  }
+
+  isUnclaimed(id) {
+    return this.isUnlocked(id) && !this.isClaimed(id);
+  }
+
   getCounter(key) {
     return this.storage?.data?.compendium?.counters?.[key] || 0;
   }
@@ -131,7 +139,7 @@ export class CompendiumManager {
     return this.storage.addCompendiumSetItem(setKey, item);
   }
 
-  // Tarkistaa kaikki lukitut saavutukset ja myöntää palkinnot välittömästi (estetty sandboxissa)
+  // Tarkistaa lukitut saavutukset; palkinnot lunastetaan manuaalisesti Compendium-valikosta
   evaluateAll() {
     if (this.sandbox) return [];
 
@@ -143,9 +151,6 @@ export class CompendiumManager {
       if (current >= ach.target) {
         const didUnlock = this.storage.unlockCompendiumEntry(ach.id, Date.now());
         if (didUnlock) {
-          if (ach.rewardCredits > 0) {
-            this.storage.addCurrency(ach.rewardCredits);
-          }
           newlyUnlocked.push({
             ...ach,
             unlockedAt: this.storage.data.compendium.unlocked[ach.id],
@@ -157,12 +162,103 @@ export class CompendiumManager {
     return newlyUnlocked;
   }
 
+  claimAchievement(id) {
+    const ach = this.byId.get(id);
+    if (!ach) return { ok: false, reason: "unknown" };
+    if (!this.isUnlocked(id)) return { ok: false, reason: "locked", achievement: ach };
+    if (this.isClaimed(id)) return { ok: false, reason: "already_claimed", achievement: ach };
+
+    const didClaim = this.storage.claimCompendiumEntry(id, Date.now());
+    if (!didClaim) return { ok: false, reason: "failed", achievement: ach };
+
+    const rewardCredits = Math.max(0, Math.floor(ach.rewardCredits || 0));
+    const currency =
+      rewardCredits > 0
+        ? this.storage.addCurrency(rewardCredits)
+        : this.storage.getMeta().currency;
+
+    return {
+      ok: true,
+      achievement: ach,
+      rewardCredits,
+      currency,
+      cosmetic: ach.cosmetic || null,
+    };
+  }
+
   // --- PELITAPAHTUMAKOUKUT ---
 
   onRunStart({ isZeroMeta = false, sandbox = false } = {}) {
     this.setSandbox(sandbox);
     this.resetRunState({ isZeroMeta });
     return [];
+  }
+
+  exportRunState() {
+    const r = this.run;
+    return {
+      isZeroMeta: Boolean(r.isZeroMeta),
+      hitsTaken: r.hitsTaken || 0,
+      cleanStagesBroken: Boolean(r.cleanStagesBroken),
+      cleanStages: r.cleanStages || 0,
+      lowHpSec: r.lowHpSec || 0,
+      lastSavedLowHpSec: r.lastSavedLowHpSec || 0,
+      lastSavedRunSec: r.lastSavedRunSec || 0,
+      noHealBroken: Boolean(r.noHealBroken),
+      noHealStages: r.noHealStages || 0,
+      highestStageIndex: r.highestStageIndex || 0,
+      pendingFormations: Array.isArray(r.pendingFormations)
+        ? r.pendingFormations.map((f) => ({ timer: f.timer }))
+        : [],
+      formationsSurvived: r.formationsSurvived || 0,
+      noHitKillStreak: r.noHitKillStreak || 0,
+      runSplitters: r.runSplitters || 0,
+      runShards: r.runShards || 0,
+      runOverdriveKills: r.runOverdriveKills || 0,
+      runUniqueFieldItems: Array.from(r.runUniqueFieldItems || []),
+      runMinimalistBosses: r.runMinimalistBosses || 0,
+      runEndlessBosses: r.runEndlessBosses || 0,
+      activeBossTracks: Array.from((r.activeBossTracks || new Map()).entries()),
+      touchedMetrics: Array.from(r.touchedMetrics || []),
+      runMetricValues: Array.from((r.runMetricValues || new Map()).entries()),
+    };
+  }
+
+  importRunState(saved) {
+    this.resetRunState({ isZeroMeta: Boolean(saved?.isZeroMeta) });
+    if (!saved || typeof saved !== "object") return;
+    const r = this.run;
+    r.hitsTaken = Math.max(0, Math.floor(Number(saved.hitsTaken) || 0));
+    r.cleanStagesBroken = Boolean(saved.cleanStagesBroken);
+    r.cleanStages = Math.max(0, Math.floor(Number(saved.cleanStages) || 0));
+    r.lowHpSec = Math.max(0, Number(saved.lowHpSec) || 0);
+    r.lastSavedLowHpSec = Math.max(0, Math.floor(Number(saved.lastSavedLowHpSec) || 0));
+    r.lastSavedRunSec = Math.max(0, Math.floor(Number(saved.lastSavedRunSec) || 0));
+    r.noHealBroken = Boolean(saved.noHealBroken);
+    r.noHealStages = Math.max(0, Math.floor(Number(saved.noHealStages) || 0));
+    r.highestStageIndex = Math.max(0, Math.floor(Number(saved.highestStageIndex) || 0));
+    r.pendingFormations = Array.isArray(saved.pendingFormations)
+      ? saved.pendingFormations.map((f) => ({ timer: Math.max(0, Number(f.timer) || 0) }))
+      : [];
+    r.formationsSurvived = Math.max(0, Math.floor(Number(saved.formationsSurvived) || 0));
+    r.noHitKillStreak = Math.max(0, Math.floor(Number(saved.noHitKillStreak) || 0));
+    r.runSplitters = Math.max(0, Math.floor(Number(saved.runSplitters) || 0));
+    r.runShards = Math.max(0, Math.floor(Number(saved.runShards) || 0));
+    r.runOverdriveKills = Math.max(0, Math.floor(Number(saved.runOverdriveKills) || 0));
+    r.runUniqueFieldItems = new Set(
+      Array.isArray(saved.runUniqueFieldItems) ? saved.runUniqueFieldItems : []
+    );
+    r.runMinimalistBosses = Math.max(0, Math.floor(Number(saved.runMinimalistBosses) || 0));
+    r.runEndlessBosses = Math.max(0, Math.floor(Number(saved.runEndlessBosses) || 0));
+    r.activeBossTracks = new Map(
+      Array.isArray(saved.activeBossTracks) ? saved.activeBossTracks : []
+    );
+    r.touchedMetrics = new Set(
+      Array.isArray(saved.touchedMetrics) ? saved.touchedMetrics : []
+    );
+    r.runMetricValues = new Map(
+      Array.isArray(saved.runMetricValues) ? saved.runMetricValues : []
+    );
   }
 
   onTick({ dt = 0, sim, tick } = {}) {
@@ -449,10 +545,12 @@ export class CompendiumManager {
 
   getCosmeticCatalog() {
     return this.cosmetics.map((c) => {
-      const unlocked = c.id === "default" || this.isUnlocked(c.achievementId);
+      const unlocked = c.id === "default" || this.isClaimed(c.achievementId);
+      const readyToClaim = c.id !== "default" && this.isUnclaimed(c.achievementId);
       return {
         ...c,
         unlocked,
+        readyToClaim,
       };
     });
   }
@@ -465,7 +563,7 @@ export class CompendiumManager {
     const equippedId = this.storage.getCompendium().equippedCosmetic || "default";
     const item = this.cosmeticById.get(equippedId);
     if (!item) return COMPENDIUM_CONFIG.defaultCosmetic;
-    if (item.id !== "default" && !this.isUnlocked(item.achievementId)) {
+    if (item.id !== "default" && !this.isClaimed(item.achievementId)) {
       return COMPENDIUM_CONFIG.defaultCosmetic;
     }
     return item;
@@ -476,8 +574,12 @@ export class CompendiumManager {
     if (!item) {
       return { ok: false, reason: "unknown", cosmetic: this.getEquippedCosmetic() };
     }
-    if (item.id !== "default" && !this.isUnlocked(item.achievementId)) {
-      return { ok: false, reason: "locked", cosmetic: this.getEquippedCosmetic() };
+    if (item.id !== "default" && !this.isClaimed(item.achievementId)) {
+      return {
+        ok: false,
+        reason: this.isUnclaimed(item.achievementId) ? "unclaimed" : "locked",
+        cosmetic: this.getEquippedCosmetic(),
+      };
     }
     this.storage.setEquippedCosmetic(item.id);
     return { ok: true, cosmetic: item };
@@ -487,14 +589,24 @@ export class CompendiumManager {
 
   getSummary() {
     let unlockedCount = 0;
+    let claimedCount = 0;
+    let unclaimedCount = 0;
+    let unclaimedCredits = 0;
     let totalCreditsEarned = 0;
     let totalCreditsPossible = 0;
 
     for (const ach of this.achievements) {
-      totalCreditsPossible += ach.rewardCredits || 0;
+      const reward = ach.rewardCredits || 0;
+      totalCreditsPossible += reward;
       if (this.isUnlocked(ach.id)) {
         unlockedCount += 1;
-        totalCreditsEarned += ach.rewardCredits || 0;
+        if (this.isClaimed(ach.id)) {
+          claimedCount += 1;
+          totalCreditsEarned += reward;
+        } else {
+          unclaimedCount += 1;
+          unclaimedCredits += reward;
+        }
       }
     }
 
@@ -503,6 +615,9 @@ export class CompendiumManager {
 
     return {
       unlockedCount,
+      claimedCount,
+      unclaimedCount,
+      unclaimedCredits,
       totalCount,
       pct,
       totalCreditsEarned,
@@ -514,11 +629,13 @@ export class CompendiumManager {
     return this.categories.map((cat) => {
       const items = this.achievements.filter((a) => a.category === cat.id);
       const unlocked = items.filter((a) => this.isUnlocked(a.id)).length;
+      const unclaimed = items.filter((a) => this.isUnclaimed(a.id)).length;
       const total = items.length;
       const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
       return {
         ...cat,
         unlocked,
+        unclaimed,
         total,
         pct,
       };
@@ -546,6 +663,8 @@ export class CompendiumManager {
 
     return list.map((ach) => {
       const unlocked = this.isUnlocked(ach.id);
+      const claimed = unlocked && this.isClaimed(ach.id);
+      const unclaimed = unlocked && !claimed;
       const rawCurrent = this.getMetricValue(ach.metric);
       const current = unlocked ? ach.target : Math.min(ach.target, rawCurrent);
       const ratio = ach.target > 0 ? Math.max(0, Math.min(1, current / ach.target)) : 0;
@@ -554,6 +673,8 @@ export class CompendiumManager {
       return {
         ...ach,
         unlocked,
+        claimed,
+        unclaimed,
         hiddenSecret,
         displayName: hiddenSecret ? "??? (SECRET)" : ach.name,
         displayIcon: hiddenSecret ? "?" : ach.icon,
@@ -599,15 +720,12 @@ export class CompendiumManager {
     return candidates.slice(0, Math.max(0, limit));
   }
 
-  // Debug-apuri yksittäisen saavutuksen avaamiseen testauksessa
+  // Debug-apuri yksittäisen saavutuksen avaamiseen testauksessa (jää lunastettavaksi Compendiumiin)
   forceUnlock(id) {
     const ach = this.byId.get(id);
     if (!ach) return { ok: false, reason: "unknown" };
     if (this.isUnlocked(id)) return { ok: false, reason: "already_unlocked", achievement: ach };
     this.storage.unlockCompendiumEntry(id, Date.now());
-    if (ach.rewardCredits > 0) {
-      this.storage.addCurrency(ach.rewardCredits);
-    }
     return { ok: true, achievement: ach };
   }
 }

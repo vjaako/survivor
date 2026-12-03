@@ -78,6 +78,8 @@ export const PALETTE = {
 export const STORAGE_CONFIG = {
   key: "survivor_unicode_save_v1",
   schemaVersion: 1,
+  runKey: "survivor_unicode_run_v1",
+  runSchemaVersion: 1,
 };
 
 // Asetukset-ikkunan valmiit vaihtoehdot (tulevat heti voimaan ja tallentuvat)
@@ -503,20 +505,7 @@ export const WAVE_CONFIG = {
       batchMax: 3,
       hpScale: 1.0,
       weights: { swarmer: 100 },
-      formations: [
-        {
-          at: 14,
-          id: "ring",
-          label: "ENCIRCLEMENT",
-          composition: { main: "swarmer", count: 22, eliteCount: 2, eliteType: "swarmer" },
-        },
-        {
-          at: 30,
-          id: "ring",
-          label: "SWARM SURGE",
-          composition: { main: "swarmer", count: 32, eliteCount: 3, eliteType: "swarmer" },
-        },
-      ],
+      formations: [],
     },
     {
       id: "stage_2_runners",
@@ -1718,6 +1707,22 @@ export const PICKUP_CONFIG = {
   healMinDropInterval: 30,
   healAmount: FIELD_ITEMS.heal.healAmount,
   maxPickups: 700,
+  despawnRadius: 95.0,
+};
+
+// Joka 45 s normaalivaiheessa (myös Endless) spawnaava itse löydettävä kolikko (+1 ¢)
+export const CREDIT_COIN_CONFIG = {
+  enabled: true,
+  value: 1,
+  ch: "¢",
+  color: PALETTE.gold,
+  brightColor: PALETTE.goldBright,
+  bgColor: PALETTE.chestBg,
+  minDelaySec: 6,
+  maxDelayMarginSec: 8,
+  spawnMinDist: 16,
+  spawnMaxDist: 28,
+  collectExtraRadius: 0.55,
   despawnRadius: 95.0,
 };
 

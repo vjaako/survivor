@@ -1,4 +1,4 @@
-import { WAVE_CONFIG, ENEMY_CONFIG, ENEMY_TYPES, PALETTE } from "./config.js";
+import { WAVE_CONFIG, ENEMY_CONFIG, ENEMY_TYPES, CREDIT_COIN_CONFIG, PALETTE } from "./config.js";
 
 export class WaveManager {
   constructor() {
@@ -24,6 +24,9 @@ export class WaveManager {
     this.endlessWaveInCycle = 0;
     this.endlessBossIndex = 0;
     this.completedTimeline = false;
+
+    this.stageCoinSpawnAt = null;
+    this.stageCoinSpawned = false;
 
     this.stageAnnounced = false;
     this.pendingEvents = [];
@@ -206,6 +209,8 @@ export class WaveManager {
       this.postBossTimer = 0;
       this.stageBossId = null;
       this.stageBossType = stage.bossType || WAVE_CONFIG.bossType;
+      this.stageCoinSpawnAt = null;
+      this.stageCoinSpawned = true;
       audio?.playBossWarning();
 
       if (announce) {
@@ -226,6 +231,17 @@ export class WaveManager {
     this.postBossTimer = 0;
     this.stageBossId = null;
     this.stageBossType = null;
+
+    if (CREDIT_COIN_CONFIG.enabled) {
+      const dur = stage.duration || WAVE_CONFIG.normalStageDuration || 45;
+      const minD = CREDIT_COIN_CONFIG.minDelaySec ?? 6;
+      const maxD = Math.max(minD + 2, dur - (CREDIT_COIN_CONFIG.maxDelayMarginSec ?? 8));
+      this.stageCoinSpawnAt = minD + Math.random() * (maxD - minD);
+      this.stageCoinSpawned = false;
+    } else {
+      this.stageCoinSpawnAt = null;
+      this.stageCoinSpawned = true;
+    }
 
     if (announce) {
       const timeline = this.getTimeline();
@@ -646,9 +662,10 @@ export class WaveManager {
 
     const stage = this.getCurrentStage();
     if (!stage) {
-      return { events: this.drainEvents() };
+      return { events: this.drainEvents(), spawnCoin: false };
     }
 
+    let spawnCoin = false;
     this.stageTimer += dt;
     const activeBoss = enemyManager.getActiveBoss();
 
@@ -698,7 +715,7 @@ export class WaveManager {
         if (this.postBossTimer <= 0) {
           this.bossState = "none";
           this.advanceAfterStage(audio);
-          return { events: this.drainEvents() };
+          return { events: this.drainEvents(), spawnCoin };
         }
       }
     } else {
@@ -724,9 +741,18 @@ export class WaveManager {
         }
       }
 
+      if (
+        !this.stageCoinSpawned &&
+        this.stageCoinSpawnAt !== null &&
+        this.stageTimer >= this.stageCoinSpawnAt
+      ) {
+        this.stageCoinSpawned = true;
+        spawnCoin = true;
+      }
+
       if (this.stageTimer >= (stage.duration || WAVE_CONFIG.normalStageDuration)) {
         this.advanceAfterStage(audio);
-        return { events: this.drainEvents() };
+        return { events: this.drainEvents(), spawnCoin };
       }
     }
 
@@ -765,7 +791,7 @@ export class WaveManager {
       : enemyManager.maxEnemies;
 
     if (enemyManager.list.length >= effectiveCap || this.bossState === "cooldown") {
-      return { events: this.drainEvents() };
+      return { events: this.drainEvents(), spawnCoin };
     }
 
     const baseInterval = stage.spawnInterval || 1.2;
@@ -801,7 +827,7 @@ export class WaveManager {
       }
     }
 
-    return { events: this.drainEvents() };
+    return { events: this.drainEvents(), spawnCoin };
   }
 
   getBannerState(enemyManager) {

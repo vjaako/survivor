@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.0.0";
+const CACHE_VERSION = "v1.1.0";
 const CACHE_NAME = `survivor-unicode-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [

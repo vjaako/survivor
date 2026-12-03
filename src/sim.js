@@ -1,7 +1,10 @@
 import {
   PLAYER_CONFIG,
   CHEST_CONFIG,
+  ENEMY_CONFIG,
+  ENEMY_TYPES,
   FIELD_ITEMS,
+  PALETTE,
 } from "./config.js";
 import { createRng, withRng } from "./rng.js";
 import { Player } from "./player.js";
@@ -81,6 +84,7 @@ export class GameSimulation {
 
       this.runBossesDefeated = 0;
       this.runVictoryEarned = false;
+      this.runCoinsCollected = 0;
       this.damageTaken = 0;
       this.hitsTaken = 0;
       this.chestsOpened = 0;
@@ -113,6 +117,332 @@ export class GameSimulation {
       this.player.setTempSpeedMultiplier(1);
       this.weapons.setTempFireRateMultiplier(1);
     }
+  }
+
+  exportState() {
+    const enemyList = this.enemies.list.map((e) => {
+      const { cfg, ...rest } = e;
+      return rest;
+    });
+
+    const pickupList = this.pickups.list.map((p) => {
+      if (p.type === "field_item") {
+        const { cfg, ...rest } = p;
+        return rest;
+      }
+      return { ...p };
+    });
+
+    const weaponProjectiles = this.weapons.projectiles.map((b) => {
+      const { hitIds, histX, histY, ...rest } = b;
+      return {
+        ...rest,
+        hitIds: Array.from(hitIds || []),
+      };
+    });
+
+    const weaponShockwaves = this.weapons.shockwaves.map((w) => {
+      const { hitIds, ...rest } = w;
+      return {
+        ...rest,
+        hitIds: Array.from(hitIds || []),
+      };
+    });
+
+    const pendingWaves = this.weapons.pendingWaves.map((pw) => ({
+      delay: pw.delay,
+    }));
+
+    return {
+      elapsedTime: this.elapsedTime,
+      overdriveTimer: this.overdriveTimer,
+      overdriveMaxDuration: this.overdriveMaxDuration,
+      overdriveSparkAccum: this.overdriveSparkAccum,
+      runBossesDefeated: this.runBossesDefeated,
+      runVictoryEarned: this.runVictoryEarned,
+      runCoinsCollected: this.runCoinsCollected,
+      damageTaken: this.damageTaken,
+      hitsTaken: this.hitsTaken,
+      chestsOpened: this.chestsOpened,
+      fieldItemsCollected: { ...this.fieldItemsCollected },
+      player: {
+        x: this.player.x,
+        y: this.player.y,
+        vx: this.player.vx,
+        vy: this.player.vy,
+        hp: this.player.hp,
+        maxHp: this.player.maxHp,
+        invulnTimer: this.player.invulnTimer,
+        trail: this.player.trail.map((t) => ({ x: t.x, y: t.y, life: t.life })),
+        trailDist: this.player.trailDist,
+      },
+      upgrades: {
+        level: this.upgrades.level,
+        xp: this.upgrades.xp,
+        xpRemainder: this.upgrades.xpRemainder,
+        xpToNext: this.upgrades.xpToNext,
+        pendingLevelUps: this.upgrades.pendingLevelUps,
+        weaponLevels: { ...this.upgrades.weaponLevels },
+        passiveLevels: { ...this.upgrades.passiveLevels },
+        evolutions: { ...this.upgrades.evolutions },
+        bonusDamageStacks: this.upgrades.bonusDamageStacks,
+        metaModifiers: { ...this.upgrades.metaModifiers },
+      },
+      waves: {
+        stageIndex: this.waves.stageIndex,
+        activeStage: this.waves.activeStage
+          ? JSON.parse(JSON.stringify(this.waves.activeStage))
+          : null,
+        stageTimer: this.waves.stageTimer,
+        spawnTimer: this.waves.spawnTimer,
+        strikeTimer: this.waves.strikeTimer,
+        bossCount: this.waves.bossCount,
+        warningTimer: this.waves.warningTimer,
+        bossState: this.waves.bossState,
+        postBossTimer: this.waves.postBossTimer,
+        stageBossId: this.waves.stageBossId,
+        stageBossType: this.waves.stageBossType,
+        firedFormations: Array.from(this.waves.firedFormations || []),
+        endlessMode: this.waves.endlessMode,
+        endlessCycle: this.waves.endlessCycle,
+        endlessWaveInCycle: this.waves.endlessWaveInCycle,
+        endlessBossIndex: this.waves.endlessBossIndex,
+        completedTimeline: this.waves.completedTimeline,
+        stageCoinSpawnAt: this.waves.stageCoinSpawnAt,
+        stageCoinSpawned: this.waves.stageCoinSpawned,
+        stageAnnounced: this.waves.stageAnnounced,
+      },
+      enemies: {
+        nextId: this.enemies.nextId,
+        animTime: this.enemies.animTime,
+        list: enemyList,
+        projectiles: this.enemies.projectiles.map((p) => ({ ...p })),
+        hazardRings: this.enemies.hazardRings.map((r) => ({ ...r })),
+        hazardZones: this.enemies.hazardZones.map((z) => ({ ...z })),
+      },
+      weapons: {
+        timers: { ...this.weapons.timers },
+        orbitAngle: this.weapons.orbitAngle,
+        orbitHitCooldowns: Array.from(this.weapons.orbitHitCooldowns.entries()),
+        kills: this.weapons.kills,
+        animTime: this.weapons.animTime,
+        projectiles: weaponProjectiles,
+        shockwaves: weaponShockwaves,
+        pendingWaves,
+        acidPools: this.weapons.acidPools.map((p) => ({ ...p })),
+      },
+      pickups: {
+        pulseTime: this.pickups.pulseTime,
+        healCooldownTimer: this.pickups.healCooldownTimer,
+        specialDropCooldownTimer: this.pickups.specialDropCooldownTimer,
+        fieldSpawnTimer: this.pickups.fieldSpawnTimer,
+        list: pickupList,
+      },
+    };
+  }
+
+  importState(snapshot) {
+    if (!snapshot || typeof snapshot !== "object" || !snapshot.player || !snapshot.upgrades) {
+      return false;
+    }
+
+    const savedUpgrades = snapshot.upgrades;
+    this.reset(savedUpgrades.metaModifiers || null);
+
+    // 1. Sim-perustila
+    this.elapsedTime = Math.max(0, Number(snapshot.elapsedTime) || 0);
+    this.overdriveTimer = Math.max(0, Number(snapshot.overdriveTimer) || 0);
+    this.overdriveMaxDuration = Math.max(
+      FIELD_ITEMS.overdrive.duration,
+      Number(snapshot.overdriveMaxDuration) || FIELD_ITEMS.overdrive.duration
+    );
+    this.overdriveSparkAccum = Math.max(0, Number(snapshot.overdriveSparkAccum) || 0);
+    this.runBossesDefeated = Math.max(0, Math.floor(Number(snapshot.runBossesDefeated) || 0));
+    this.runVictoryEarned = Boolean(snapshot.runVictoryEarned);
+    this.runCoinsCollected = Math.max(0, Math.floor(Number(snapshot.runCoinsCollected) || 0));
+    this.damageTaken = Math.max(0, Number(snapshot.damageTaken) || 0);
+    this.hitsTaken = Math.max(0, Math.floor(Number(snapshot.hitsTaken) || 0));
+    this.chestsOpened = Math.max(0, Math.floor(Number(snapshot.chestsOpened) || 0));
+    if (snapshot.fieldItemsCollected && typeof snapshot.fieldItemsCollected === "object") {
+      this.fieldItemsCollected = {
+        heal: Math.max(0, Math.floor(Number(snapshot.fieldItemsCollected.heal) || 0)),
+        magnet_pulse: Math.max(0, Math.floor(Number(snapshot.fieldItemsCollected.magnet_pulse) || 0)),
+        emp_bomb: Math.max(0, Math.floor(Number(snapshot.fieldItemsCollected.emp_bomb) || 0)),
+        overdrive: Math.max(0, Math.floor(Number(snapshot.fieldItemsCollected.overdrive) || 0)),
+      };
+    }
+
+    // 2. Päivitykset, aseet & passiivit
+    this.upgrades.level = Math.max(1, Math.floor(Number(savedUpgrades.level) || 1));
+    this.upgrades.xp = Math.max(0, Number(savedUpgrades.xp) || 0);
+    this.upgrades.xpRemainder = Math.max(0, Number(savedUpgrades.xpRemainder) || 0);
+    this.upgrades.xpToNext = Math.max(
+      1,
+      Math.floor(Number(savedUpgrades.xpToNext) || this.upgrades.calcXpToNext(this.upgrades.level))
+    );
+    this.upgrades.pendingLevelUps = Math.max(0, Math.floor(Number(savedUpgrades.pendingLevelUps) || 0));
+    this.upgrades.bonusDamageStacks = Math.max(0, Math.floor(Number(savedUpgrades.bonusDamageStacks) || 0));
+    if (savedUpgrades.weaponLevels && typeof savedUpgrades.weaponLevels === "object") {
+      for (const k of Object.keys(this.upgrades.weaponLevels)) {
+        this.upgrades.weaponLevels[k] = Math.max(0, Math.floor(Number(savedUpgrades.weaponLevels[k]) || 0));
+      }
+    }
+    if (savedUpgrades.passiveLevels && typeof savedUpgrades.passiveLevels === "object") {
+      for (const k of Object.keys(this.upgrades.passiveLevels)) {
+        this.upgrades.passiveLevels[k] = Math.max(0, Math.floor(Number(savedUpgrades.passiveLevels[k]) || 0));
+      }
+    }
+    this.upgrades.evolutions =
+      savedUpgrades.evolutions && typeof savedUpgrades.evolutions === "object"
+        ? { ...savedUpgrades.evolutions }
+        : {};
+    this.upgrades.setMetaModifiers(savedUpgrades.metaModifiers || null);
+    this.upgrades.syncPlayerAndWeapons(this.player, this.weapons);
+
+    // 3. Pelaaja (palautetaan täsmällinen HP, sijainti ja liike vasta kertoimien synkkauksen jälkeen)
+    const sp = snapshot.player;
+    this.player.x = Number(sp.x) || 0;
+    this.player.y = Number(sp.y) || 0;
+    this.player.vx = Number(sp.vx) || 0;
+    this.player.vy = Number(sp.vy) || 0;
+    this.player.hp = Math.max(0, Math.min(this.player.maxHp, Number(sp.hp) || this.player.maxHp));
+    this.player.invulnTimer = Math.max(0, Number(sp.invulnTimer) || 0);
+    this.player.trail = Array.isArray(sp.trail)
+      ? sp.trail.map((t) => ({ x: Number(t.x) || 0, y: Number(t.y) || 0, life: Number(t.life) || 0 }))
+      : [];
+    this.player.trailDist = Math.max(0, Number(sp.trailDist) || 0);
+    this.syncTempBuffs();
+
+    // 4. Aallot & aikajana
+    const sw = snapshot.waves || {};
+    this.waves.stageIndex = Math.max(0, Math.floor(Number(sw.stageIndex) || 0));
+    this.waves.activeStage = sw.activeStage ? JSON.parse(JSON.stringify(sw.activeStage)) : null;
+    this.waves.stageTimer = Math.max(0, Number(sw.stageTimer) || 0);
+    this.waves.spawnTimer = Math.max(0, Number(sw.spawnTimer) || 0);
+    this.waves.strikeTimer = Math.max(0, Number(sw.strikeTimer) || 0);
+    this.waves.bossCount = Math.max(0, Math.floor(Number(sw.bossCount) || 0));
+    this.waves.warningTimer = Math.max(0, Number(sw.warningTimer) || 0);
+    this.waves.bossState = sw.bossState || "none";
+    this.waves.postBossTimer = Math.max(0, Number(sw.postBossTimer) || 0);
+    this.waves.stageBossId = sw.stageBossId ?? null;
+    this.waves.stageBossType = sw.stageBossType ?? null;
+    this.waves.firedFormations = new Set(Array.isArray(sw.firedFormations) ? sw.firedFormations : []);
+    this.waves.endlessMode = Boolean(sw.endlessMode);
+    this.waves.endlessCycle = Math.max(0, Math.floor(Number(sw.endlessCycle) || 0));
+    this.waves.endlessWaveInCycle = Math.max(0, Math.floor(Number(sw.endlessWaveInCycle) || 0));
+    this.waves.endlessBossIndex = Math.max(0, Math.floor(Number(sw.endlessBossIndex) || 0));
+    this.waves.completedTimeline = Boolean(sw.completedTimeline);
+    this.waves.stageCoinSpawnAt = sw.stageCoinSpawnAt ?? null;
+    this.waves.stageCoinSpawned = Boolean(sw.stageCoinSpawned);
+    this.waves.stageAnnounced = sw.stageAnnounced !== undefined ? Boolean(sw.stageAnnounced) : true;
+    this.waves.pendingEvents = [];
+
+    // 5. Viholliset (liitetään cfg takaisin ENEMY_TYPES-rekisteristä)
+    const se = snapshot.enemies || {};
+    const eliteCfg = ENEMY_CONFIG.elite || {};
+    this.enemies.nextId = Math.max(1, Math.floor(Number(se.nextId) || 1));
+    this.enemies.animTime = Math.max(0, Number(se.animTime) || 0);
+    this.enemies.list = Array.isArray(se.list)
+      ? se.list.map((raw) => {
+          const base = ENEMY_TYPES[raw.type] || ENEMY_TYPES.swarmer;
+          const isElite = Boolean(raw.isElite) && !base.isBoss;
+          const effCfg = isElite
+            ? {
+                ...base,
+                shootRange: base.shootRange
+                  ? base.shootRange * (eliteCfg.shootRangeMult || 1.12)
+                  : base.shootRange,
+                projectileDamage: base.projectileDamage
+                  ? Math.max(base.projectileDamage, eliteCfg.projectileDamage || 2)
+                  : base.projectileDamage,
+                chargeTriggerRange: base.chargeTriggerRange
+                  ? base.chargeTriggerRange * (eliteCfg.chargeRangeMult || 1.15)
+                  : base.chargeTriggerRange,
+                chargeDuration: base.chargeDuration
+                  ? base.chargeDuration * (eliteCfg.chargeDurationMult || 1.24)
+                  : base.chargeDuration,
+              }
+            : base;
+          return { ...raw, cfg: effCfg };
+        })
+      : [];
+    this.enemies.projectiles = Array.isArray(se.projectiles)
+      ? se.projectiles.map((p) => ({ ...p }))
+      : [];
+    this.enemies.hazardRings = Array.isArray(se.hazardRings)
+      ? se.hazardRings.map((r) => ({ ...r }))
+      : [];
+    this.enemies.hazardZones = Array.isArray(se.hazardZones)
+      ? se.hazardZones.map((z) => ({ ...z }))
+      : [];
+
+    // 6. Aseiden ajastimet & aktiiviset ammukset/kentät
+    const swp = snapshot.weapons || {};
+    if (swp.timers && typeof swp.timers === "object") {
+      for (const k of Object.keys(this.weapons.timers)) {
+        this.weapons.timers[k] = Number(swp.timers[k]) || 0;
+      }
+    }
+    this.weapons.orbitAngle = Number(swp.orbitAngle) || 0;
+    this.weapons.orbitHitCooldowns = new Map(
+      Array.isArray(swp.orbitHitCooldowns) ? swp.orbitHitCooldowns : []
+    );
+    this.weapons.orbitTrails = [];
+    this.weapons.kills = Math.max(0, Math.floor(Number(swp.kills) || 0));
+    this.weapons.animTime = Math.max(0, Number(swp.animTime) || 0);
+    this.weapons.lightningArcs = [];
+    this.weapons.lanceBeams = [];
+    this.weapons.projectiles = Array.isArray(swp.projectiles)
+      ? swp.projectiles.map((b) => {
+          const tailLen = Math.max(0, Math.floor(Number(b.tailLength) || 0));
+          return {
+            ...b,
+            hitIds: new Set(Array.isArray(b.hitIds) ? b.hitIds : []),
+            histX: tailLen > 0 ? new Float32Array(tailLen) : null,
+            histY: tailLen > 0 ? new Float32Array(tailLen) : null,
+            histCount: 0,
+            histHead: 0,
+          };
+        })
+      : [];
+    this.weapons.shockwaves = Array.isArray(swp.shockwaves)
+      ? swp.shockwaves.map((w) => ({
+          ...w,
+          hitIds: new Set(Array.isArray(w.hitIds) ? w.hitIds : []),
+        }))
+      : [];
+    const shockEff = this.weapons.getEffectiveWeapon("shockwave");
+    this.weapons.pendingWaves =
+      shockEff && Array.isArray(swp.pendingWaves)
+        ? swp.pendingWaves.map((pw) => ({
+            delay: Math.max(0, Number(pw.delay) || 0),
+            effective: shockEff,
+          }))
+        : [];
+    this.weapons.acidPools = Array.isArray(swp.acidPools)
+      ? swp.acidPools.map((p) => ({ ...p }))
+      : [];
+
+    // 7. Kenttäesineet, XP, arkut & kolikot
+    const spk = snapshot.pickups || {};
+    this.pickups.pulseTime = Math.max(0, Number(spk.pulseTime) || 0);
+    this.pickups.healCooldownTimer = Math.max(0, Number(spk.healCooldownTimer) || 0);
+    this.pickups.specialDropCooldownTimer = Math.max(0, Number(spk.specialDropCooldownTimer) || 0);
+    this.pickups.fieldSpawnTimer = Math.max(0, Number(spk.fieldSpawnTimer) || 0);
+    this.pickups.list = Array.isArray(spk.list)
+      ? spk.list
+          .map((p) => {
+            if (p.type === "field_item") {
+              const cfg = FIELD_ITEMS[p.itemId];
+              if (!cfg) return null;
+              return { ...p, cfg };
+            }
+            return { ...p };
+          })
+          .filter(Boolean)
+      : [];
+
+    return true;
   }
 
   getUpgradeChoices(mode = "levelup", count = 3) {
@@ -494,6 +824,9 @@ export class GameSimulation {
         this.player.y,
         this.audio
       );
+      if (waveRes?.spawnCoin) {
+        this.pickups.spawnCreditCoinNear(this.player.x, this.player.y);
+      }
       const waveEvents = waveRes?.events || [];
       const currentBoss = this.enemies.getActiveBoss();
       const bossSpawned =
@@ -550,12 +883,27 @@ export class GameSimulation {
         };
       }
 
-      const { xpGained, chestOpened: rawChest, fieldItems } = this.pickups.update(
-        dt,
-        this.player,
-        cols,
-        rows
-      );
+      const {
+        xpGained,
+        chestOpened: rawChest,
+        fieldItems,
+        coinsCollected,
+        coinEvents,
+      } = this.pickups.update(dt, this.player, cols, rows);
+
+      if (coinsCollected > 0) {
+        this.runCoinsCollected += coinsCollected;
+        this.audio?.playCoin();
+        for (const c of coinEvents) {
+          this.particles?.spawnPickupEffect(c.x, c.y, "chest");
+        }
+        fieldNotices.push({
+          text: `¢ CREDIT COIN // +${coinsCollected} ¢`,
+          color: PALETTE.gold,
+          duration: 1.8,
+          itemId: "credit_coin",
+        });
+      }
 
       if (fieldItems.length > 0) {
         for (const item of fieldItems) {
@@ -633,6 +981,7 @@ export class GameSimulation {
         bossKilled,
         victoryBossName,
         xpGained,
+        coinsCollected,
         chestOpened,
         levelUpReady,
         playerDamaged,

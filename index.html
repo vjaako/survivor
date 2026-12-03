@@ -45,14 +45,43 @@
       right: 0;
       z-index: 10;
       pointer-events: none;
+    }
+    #hud-wrap.hidden {
+      display: none;
+    }
+    #hud-top {
       padding-top: env(safe-area-inset-top, 0px);
       padding-left: env(safe-area-inset-left, 0px);
       padding-right: env(safe-area-inset-right, 0px);
       background: rgba(13, 17, 23, 0.92);
       border-bottom: 1px solid #334155;
     }
-    #hud-wrap.hidden {
-      display: none;
+    #hud-hearts-wrap {
+      display: flex;
+      justify-content: flex-end;
+      padding: 6px calc(8px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
+      pointer-events: none;
+    }
+    #hud-hearts {
+      --heart-size: clamp(20px, 5.6vw, 26px);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px 5px;
+      max-width: calc(7 * var(--heart-size) + 6 * 5px);
+    }
+    .hud-heart {
+      width: var(--heart-size);
+      height: calc(var(--heart-size) * 10 / 11);
+      display: block;
+      filter: drop-shadow(0 1px 0 #090d14);
+    }
+    .hud-heart.full {
+      fill: #f25f6c;
+    }
+    .hud-heart.empty {
+      fill: #4b363a;
+      opacity: 0.78;
     }
     #xp-bar-wrap {
       position: relative;
@@ -80,6 +109,61 @@
       color: #f8fafc;
       letter-spacing: 0.06em;
       text-shadow: 0 1px 0 #090d14;
+    }
+    #hud-lv.beaten {
+      color: #fef08a;
+    }
+    #progress-bar-wrap {
+      position: relative;
+      height: 6px;
+      background: #070b11;
+      border-bottom: 1px solid #1e293b;
+      overflow: visible;
+    }
+    #progress-bar-fill {
+      width: 0%;
+      height: 100%;
+      background: #2dd4bf;
+      opacity: 0.72;
+      transition: width 0.15s linear;
+    }
+    #progress-bar-wrap.beaten #progress-bar-fill,
+    #progress-bar-wrap.endless #progress-bar-fill {
+      background: #facc15;
+      opacity: 0.85;
+    }
+    #progress-boss-pips {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .prog-boss-pip {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      transform: translateX(-50%);
+      background: #ef4444;
+    }
+    .prog-boss-pip.cleared {
+      background: #facc15;
+    }
+    #progress-best-marker {
+      position: absolute;
+      top: -1px;
+      bottom: -2px;
+      width: 2px;
+      transform: translateX(-50%);
+      background: #facc15;
+      box-shadow: 0 0 0 1px #090d14;
+      pointer-events: none;
+      display: none;
+    }
+    #progress-best-marker.visible {
+      display: block;
+    }
+    #progress-bar-wrap.beaten #progress-best-marker {
+      background: #fef08a;
     }
     #hud-row {
       display: grid;
@@ -117,6 +201,13 @@
       background: #201a06;
       box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.28);
     }
+    #hud-time-wrap {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
     #hud-time {
       text-align: center;
       color: #f8fafc;
@@ -129,6 +220,15 @@
     }
     #hud-time.bot {
       color: #99f6e4;
+    }
+    #hud-time-best {
+      font-size: clamp(9px, 2.3vw, 10px);
+      font-weight: 700;
+      color: #64748b;
+      letter-spacing: 0.03em;
+    }
+    #hud-time-best.beaten {
+      color: #facc15;
     }
     #hud-right {
       display: flex;
@@ -473,6 +573,145 @@
       border-bottom-color: #713f12;
     }
 
+    /* Ponnahdusvalikoiden 0.75 s varoaika (estää vahinkopainallukset) */
+    .modal-guard-bar {
+      height: 3px;
+      background: #090d14;
+      overflow: hidden;
+      display: none;
+    }
+    .modal-guard-fill {
+      width: 0%;
+      height: 100%;
+      background: #facc15;
+    }
+    .tui-window.guard-locked .modal-guard-bar {
+      display: block;
+    }
+    .tui-window.guard-locked .modal-guard-fill {
+      animation: modalGuardFill var(--guard-ms, 750ms) linear forwards;
+    }
+    .tui-window.guard-locked .lu-card,
+    .tui-window.guard-locked .tui-btn {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    @keyframes modalGuardFill {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
+
+    /* Ennätys- ja sisältöjana valikoissa (Malli C) */
+    .campaign-box {
+      margin: 0 0 10px;
+      padding: 7px 8px;
+      border: 1px solid #263142;
+      background: #090d14;
+    }
+    .campaign-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+      margin-bottom: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .campaign-title {
+      color: #99f6e4;
+    }
+    .campaign-title.cleared {
+      color: #facc15;
+    }
+    .campaign-target {
+      color: #cbd5e1;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .campaign-target.beaten {
+      color: #facc15;
+    }
+    .campaign-segs {
+      display: grid;
+      gap: 2px;
+      margin-bottom: 4px;
+    }
+    .camp-seg {
+      position: relative;
+      height: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8px;
+      font-weight: 700;
+      color: #475569;
+      background: #0d131d;
+      border: 1px solid #1e293b;
+    }
+    .camp-seg.boss {
+      border-color: #5c1c24;
+      color: #9f3a47;
+    }
+    .camp-seg.reached {
+      background: #102a2e;
+      border-color: #2dd4bf;
+      color: #99f6e4;
+    }
+    .camp-seg.boss.reached {
+      background: #2b1d07;
+      border-color: #facc15;
+      color: #fef08a;
+    }
+    .camp-seg.current {
+      background: #164e56;
+      border-color: #99f6e4;
+      color: #f8fafc;
+      box-shadow: inset 0 0 0 1px rgba(153, 246, 228, 0.4);
+    }
+    .camp-seg.boss.current {
+      background: #421218;
+      border-color: #ef4444;
+      color: #fecaca;
+    }
+    .camp-seg.cleared {
+      background: #221c07;
+      border-color: #facc15;
+      color: #fef08a;
+    }
+    .camp-seg.best-edge {
+      box-shadow: 0 -2px 0 #facc15;
+    }
+    .campaign-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 9px;
+      color: #64748b;
+      letter-spacing: 0.03em;
+    }
+    .campaign-foot strong {
+      color: #facc15;
+    }
+
+    /* Lunastamattomien saavutusten ilmoitusbanneri */
+    .unclaimed-banner {
+      display: none;
+      margin: 0 0 10px;
+      padding: 6px 8px;
+      border: 1px solid #facc15;
+      background: #201a06;
+      color: #fef08a;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-align: center;
+    }
+    .unclaimed-banner.visible {
+      display: block;
+    }
+
     /* Aloitusvalikon otsikkobanneri, krediittipalkki ja tilastoruudukko */
     .menu-hero {
       border: 1px solid #263142;
@@ -814,7 +1053,7 @@
 
     .comp-tabs {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 4px;
       margin-bottom: 8px;
     }
@@ -853,6 +1092,10 @@
     .comp-tab.active .comp-tab-pct {
       color: #fde68a;
     }
+    .comp-tab-alert {
+      color: #facc15;
+      margin-left: 2px;
+    }
 
     #comp-list {
       display: flex;
@@ -880,6 +1123,34 @@
       background: #141108;
       border-color: #854d0e;
       border-left-color: #facc15;
+    }
+    .ach-card.unclaimed {
+      background: #221b07;
+      border-color: #facc15;
+      border-left-color: #fef08a;
+      box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.28);
+    }
+    .ach-claim-btn {
+      margin-top: 4px;
+      width: 100%;
+      min-height: 32px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #090d14;
+      background: #facc15;
+      border: 1px solid #fef08a;
+      cursor: pointer;
+    }
+    .ach-claim-btn:hover,
+    .ach-claim-btn:focus-visible {
+      background: #fef08a;
+      outline: none;
+    }
+    .ach-claim-btn:active {
+      background: #eab308;
     }
     .ach-card.secret {
       background: #0d0b16;
@@ -1484,38 +1755,58 @@
       color: #94a3b8;
       background: #090d14;
     }
+    .tui-btn.confirm-armed {
+      border-color: #ef4444;
+      background: #3b0d14;
+      color: #fecaca;
+    }
+    .tui-btn.hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
   <div id="hud-wrap" class="hidden">
-    <div id="xp-bar-wrap" aria-label="Experience points">
-      <div id="xp-bar-fill"></div>
-      <span id="hud-lv">LV 1</span>
-    </div>
-    <header id="hud-row" aria-live="polite">
-      <div id="hud-weapons" aria-label="Active weapons"></div>
-      <span id="hud-time">00:00</span>
-      <div id="hud-right">
-        <span class="hud-hp" id="hud-hp">HP 5/5</span>
-        <span class="hud-kills" id="hud-kills">KO 0</span>
-        <button class="hud-btn" id="hud-mute" type="button" aria-label="Toggle audio">[♪]</button>
+    <div id="hud-top">
+      <div id="xp-bar-wrap" aria-label="Experience points">
+        <div id="xp-bar-fill"></div>
+        <span id="hud-lv">LV 1</span>
       </div>
-    </header>
-    <div id="status-bar-wrap" aria-live="polite">
-      <div id="status-bar-fill"></div>
-      <span id="status-bar-label"></span>
+      <div id="progress-bar-wrap" aria-label="Campaign progress">
+        <div id="progress-bar-fill"></div>
+        <div id="progress-boss-pips"></div>
+        <div id="progress-best-marker" aria-hidden="true"></div>
+      </div>
+      <header id="hud-row" aria-live="polite">
+        <div id="hud-weapons" aria-label="Active weapons"></div>
+        <div id="hud-time-wrap">
+          <span id="hud-time">00:00</span>
+          <span id="hud-time-best"></span>
+        </div>
+        <div id="hud-right">
+          <span class="hud-kills" id="hud-kills">KO 0</span>
+          <button class="hud-btn" id="hud-mute" type="button" aria-label="Toggle audio">[♪]</button>
+        </div>
+      </header>
+      <div id="status-bar-wrap" aria-live="polite">
+        <div id="status-bar-fill"></div>
+        <span id="status-bar-label"></span>
+      </div>
+      <div id="stage-bar-wrap" aria-live="polite">
+        <div id="stage-bar-fill"></div>
+        <span id="stage-bar-label"></span>
+      </div>
+      <div id="ach-bar-wrap" aria-live="polite">
+        <div id="ach-bar-fill"></div>
+        <span id="ach-bar-label"></span>
+      </div>
+      <div id="boss-bar-wrap" aria-live="polite">
+        <div id="boss-bar-fill"></div>
+        <span id="boss-bar-label"></span>
+      </div>
     </div>
-    <div id="stage-bar-wrap" aria-live="polite">
-      <div id="stage-bar-fill"></div>
-      <span id="stage-bar-label"></span>
-    </div>
-    <div id="ach-bar-wrap" aria-live="polite">
-      <div id="ach-bar-fill"></div>
-      <span id="ach-bar-label"></span>
-    </div>
-    <div id="boss-bar-wrap" aria-live="polite">
-      <div id="boss-bar-fill"></div>
-      <span id="boss-bar-label"></span>
+    <div id="hud-hearts-wrap" aria-label="Health">
+      <div id="hud-hearts"></div>
     </div>
   </div>
 
@@ -1530,7 +1821,7 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SING THEM UNDER // VERSE GRID</span>
-        <span>[v1.0]</span>
+        <span>[v1.1]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
@@ -1570,7 +1861,11 @@
           </div>
         </div>
 
+        <div class="campaign-box" id="menu-campaign-box" aria-label="Campaign record progress"></div>
+        <div class="go-feedback" id="menu-feedback" aria-live="polite"></div>
+
         <div class="tui-actions">
+          <button class="tui-btn revive hidden" id="resume-btn" type="button">▸ [ENTER] RESUME RUN</button>
           <button class="tui-btn primary" id="start-btn" type="button">▸ [ENTER] START RUN</button>
           <button class="tui-btn" id="menu-compendium-btn" type="button">▸ [C] COMPENDIUM (0/42 • 0%)</button>
           <button class="tui-btn gold-btn" id="menu-meta-btn" type="button">▸ [U] META SHOP (¢ 0)</button>
@@ -1668,11 +1963,14 @@
       </div>
       <div class="tui-body">
         <p class="tui-sub" id="pause-summary">▸ Stage 1/11 • Level 1 • KO 0 • HP 5/5</p>
+        <div class="campaign-box" id="pause-campaign-box" aria-label="Run progress vs best"></div>
+        <div class="go-feedback" id="pause-feedback" aria-live="polite"></div>
         <div class="tui-actions">
           <button class="tui-btn revive" id="pause-resume-btn" type="button">▸ [ESC/P] RESUME</button>
+          <button class="tui-btn primary" id="pause-menu-btn" type="button">▸ [Q] SAVE &amp; MENU</button>
           <button class="tui-btn" id="pause-settings-btn" type="button">▸ [S] SETTINGS</button>
           <button class="tui-btn restart" id="pause-restart-btn" type="button">▸ [R] RESTART RUN</button>
-          <button class="tui-btn" id="pause-menu-btn" type="button">▸ [Q] MAIN MENU</button>
+          <button class="tui-btn danger-btn" id="pause-abandon-btn" type="button">▸ [X] ABANDON RUN</button>
         </div>
       </div>
     </div>
@@ -1758,6 +2056,7 @@
         <span id="lu-heading">LEVEL UP // UPGRADE</span>
         <span id="lu-level-tag">LV 2</span>
       </div>
+      <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">
         <p class="tui-sub" id="lu-subtitle">▸ Choose 1 upgrade [1-3]</p>
         <div id="lu-cards"></div>
@@ -1767,15 +2066,18 @@
 
   <!-- Voitto / Loputon tila -->
   <section id="victory-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="vic-heading">
-    <div class="tui-window gold">
+    <div class="tui-window gold" id="vic-window">
       <div class="tui-header">
         <span id="vic-heading">★ VICTORY // TIMELINE CLEARED</span>
-        <span>[v1.0]</span>
+        <span>[v1.1]</span>
       </div>
+      <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">
         <p class="tui-sub" id="vic-subtitle">▸ All bosses felled! Continue in Endless mode or start a new run.</p>
         <div class="go-record" id="vic-record-tag">✦ NEW TIME RECORD SAVED ✦</div>
         <div class="run-credits-banner" id="vic-credits-tag">¢ +0 CREDITS EARNED • BALANCE: 0 ¢</div>
+        <div class="unclaimed-banner" id="vic-unclaimed-banner"></div>
+        <div class="campaign-box" id="vic-campaign-box" aria-label="Campaign progress"></div>
         <div class="vic-stats">
           <div class="vic-stat">
             <span class="go-stat-label">TIME</span>
@@ -1809,15 +2111,18 @@
 
   <!-- Game Over -->
   <section id="game-over" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="go-heading">
-    <div class="tui-window danger">
+    <div class="tui-window danger" id="go-window">
       <div class="tui-header">
         <span id="go-heading">GAME OVER // SONG SILENCED</span>
         <span>[HP 0]</span>
       </div>
+      <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">
         <p class="tui-sub">▸ The swarm overwhelmed you. Spend credits to revive, restart, or upgrade in the Meta Shop.</p>
         <div class="go-record" id="go-record-tag">✦ NEW TIME RECORD SAVED ✦</div>
         <div class="run-credits-banner" id="go-credits-tag">¢ +0 CREDITS EARNED • BALANCE: 0 ¢</div>
+        <div class="unclaimed-banner" id="go-unclaimed-banner"></div>
+        <div class="campaign-box" id="go-campaign-box" aria-label="Run progress vs best"></div>
         <div class="go-stats">
           <div class="go-stat">
             <span class="go-stat-label">TIME</span>

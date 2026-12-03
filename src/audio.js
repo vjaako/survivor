@@ -821,6 +821,33 @@ export class AudioManager {
     });
   }
 
+  playCoin() {
+    if (!this.canPlay("coin", 70)) return;
+    this.tone({
+      type: "triangle",
+      startFreq: 987.77,
+      endFreq: 1020,
+      duration: 0.065,
+      volume: 0.24,
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 1318.51,
+      endFreq: 1350,
+      duration: 0.16,
+      volume: 0.26,
+      delay: 0.055,
+    });
+    this.tone({
+      type: "triangle",
+      startFreq: 1975.53,
+      endFreq: 1975.53,
+      duration: 0.11,
+      volume: 0.11,
+      delay: 0.06,
+    });
+  }
+
   playHeal() {
     if (!this.canPlay("heal", 120)) return;
     this.tone({ type: "sine", startFreq: 523.25, endFreq: 587.33, duration: 0.08, volume: 0.2 });

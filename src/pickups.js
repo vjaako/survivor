@@ -2,6 +2,7 @@ import {
   FIELD_ITEMS,
   FIELD_SPAWN_CONFIG,
   PICKUP_CONFIG,
+  CREDIT_COIN_CONFIG,
   CHEST_CONFIG,
   PALETTE,
 } from "./config.js";
@@ -146,6 +147,34 @@ export class PickupManager {
     });
   }
 
+  spawnCreditCoin(x, y, value = CREDIT_COIN_CONFIG.value || 1) {
+    const coin = {
+      x,
+      y,
+      type: "credit_coin",
+      value: Math.max(1, Math.floor(value || 1)),
+      ch: CREDIT_COIN_CONFIG.ch || "¢",
+      color: CREDIT_COIN_CONFIG.color || PALETTE.gold,
+      brightColor: CREDIT_COIN_CONFIG.brightColor || PALETTE.goldBright,
+      magnetized: false,
+      speed: 0,
+    };
+    this.list.push(coin);
+    return coin;
+  }
+
+  spawnCreditCoinNear(playerX, playerY) {
+    const minDist = CREDIT_COIN_CONFIG.spawnMinDist ?? 16;
+    const maxDist = Math.max(minDist + 2, CREDIT_COIN_CONFIG.spawnMaxDist ?? 28);
+    const angle = Math.random() * Math.PI * 2;
+    const dist = minDist + Math.random() * (maxDist - minDist);
+    return this.spawnCreditCoin(
+      playerX + Math.cos(angle) * dist,
+      playerY + Math.sin(angle) * dist,
+      CREDIT_COIN_CONFIG.value || 1
+    );
+  }
+
   spawnRandomFieldItemNear(playerX, playerY, cols = 50, rows = 30, player = null) {
     const weights = { ...FIELD_SPAWN_CONFIG.fieldWeights };
     if (player && player.hp >= player.maxHp && weights.heal) {
@@ -261,6 +290,8 @@ export class PickupManager {
     let xpGained = 0;
     let healed = 0;
     let chestOpened = null;
+    let coinsCollected = 0;
+    const coinEvents = [];
     const fieldItems = [];
 
     const px = player.x;
@@ -275,6 +306,10 @@ export class PickupManager {
     const fieldDespawnSafeSq = (fieldDespawnR - 1e-6) * (fieldDespawnR - 1e-6);
     const chestCollectR = collectR + CHEST_CONFIG.collectExtraRadius;
     const chestCollectSafeSq = (chestCollectR + 1e-6) * (chestCollectR + 1e-6);
+    const coinDespawnR = CREDIT_COIN_CONFIG.despawnRadius ?? 95.0;
+    const coinDespawnSafeSq = (coinDespawnR - 1e-6) * (coinDespawnR - 1e-6);
+    const coinCollectR = collectR + (CREDIT_COIN_CONFIG.collectExtraRadius ?? 0.55);
+    const coinCollectSafeSq = (coinCollectR + 1e-6) * (coinCollectR + 1e-6);
     const magnetAccelDt = PICKUP_CONFIG.magnetAccel * dt;
     const pulseAccelDt = FIELD_ITEMS.magnet_pulse.pullAccel * dt;
     const magnetStartSpeed = PICKUP_CONFIG.magnetSpeed;
@@ -339,6 +374,20 @@ export class PickupManager {
         continue;
       }
 
+      if (p.type === "credit_coin") {
+        if (distSq > coinDespawnSafeSq && Math.hypot(dx, dy) > coinDespawnR) {
+          list.splice(i, 1);
+          continue;
+        }
+        if (distSq <= coinCollectSafeSq && Math.hypot(dx, dy) <= coinCollectR) {
+          const val = Math.max(1, Math.floor(p.value || 1));
+          coinsCollected += val;
+          coinEvents.push({ value: val, x: p.x, y: p.y });
+          list.splice(i, 1);
+        }
+        continue;
+      }
+
       // field_item
       if (distSq > fieldDespawnSafeSq && Math.hypot(dx, dy) > fieldDespawnR) {
         list.splice(i, 1);
@@ -395,7 +444,7 @@ export class PickupManager {
       }
     }
 
-    return { xpGained, healed, chestOpened, fieldItems };
+    return { xpGained, healed, chestOpened, fieldItems, coinsCollected, coinEvents };
   }
 
   drawEdgeIndicator(grid, sx, sy, ch, color, prio = 8, bgColor = null) {
@@ -451,6 +500,30 @@ export class PickupManager {
           grid.setCell(sx, sy, p.ch, chestColor, 8, PALETTE.chestBg, true);
         }
         this.drawChestIndicator(grid, sx, sy, brightPhase);
+        continue;
+      }
+
+      if (p.type === "credit_coin") {
+        if (sx >= -2 && sx < cols + 2 && sy >= -2 && sy < rows + 2) {
+          const coinColor = brightPhase ? p.brightColor : p.color;
+          const sparkColor = sparkPhase ? p.brightColor : p.color;
+          if (sparkPhase) {
+            grid.setCell(sx - 1, sy, "·", sparkColor, 3);
+            grid.setCell(sx + 1, sy, "·", sparkColor, 3);
+          } else {
+            grid.setCell(sx, sy - 1, "·", sparkColor, 3);
+            grid.setCell(sx, sy + 1, "·", sparkColor, 3);
+          }
+          grid.setCell(
+            sx,
+            sy,
+            p.ch,
+            coinColor,
+            7,
+            CREDIT_COIN_CONFIG.bgColor || PALETTE.chestBg,
+            true
+          );
+        }
         continue;
       }
 

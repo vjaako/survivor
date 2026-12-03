@@ -1,4 +1,4 @@
-import { STORAGE_CONFIG, SETTINGS_CONFIG, AUDIO_CONFIG, META_CONFIG } from "./config.js";
+import { STORAGE_CONFIG, SETTINGS_CONFIG, AUDIO_CONFIG, META_CONFIG, WAVE_CONFIG } from "./config.js";
 
 function clampNumber(value, min, max, fallback) {
   const num = Number(value);
@@ -38,8 +38,20 @@ function sanitizeMetaUpgrades(rawUpgrades) {
   return clean;
 }
 
+function estimateStageIndexFromTime(bestTime) {
+  const timeline = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
+  if (timeline.length === 0 || bestTime <= 0) return -1;
+  let acc = 0;
+  for (let i = 0; i < timeline.length; i++) {
+    acc += timeline[i].duration || 45;
+    if (bestTime < acc) return i;
+  }
+  return timeline.length - 1;
+}
+
 function sanitizeCompendium(rawComp) {
   const unlocked = {};
+  const claimed = {};
   const counters = {};
   const sets = {};
 
@@ -51,6 +63,22 @@ function sanitizeCompendium(rawComp) {
           unlocked[id] = Math.floor(val);
         } else if (val === true) {
           unlocked[id] = 1;
+        }
+      }
+    }
+
+    // v1.0 -> v1.1 migraatio: vanhat jo maksetut saavutukset merkitään suoraan lunastetuiksi
+    if (rawComp.claimed === undefined) {
+      for (const [id, ts] of Object.entries(unlocked)) {
+        claimed[id] = ts;
+      }
+    } else if (rawComp.claimed && typeof rawComp.claimed === "object") {
+      for (const [id, val] of Object.entries(rawComp.claimed)) {
+        if (!id || !unlocked[id]) continue;
+        if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+          claimed[id] = Math.floor(val);
+        } else if (val === true) {
+          claimed[id] = unlocked[id];
         }
       }
     }
@@ -91,6 +119,7 @@ function sanitizeCompendium(rawComp) {
 
   return {
     unlocked,
+    claimed,
     counters,
     sets,
     equippedCosmetic,
@@ -100,6 +129,7 @@ function sanitizeCompendium(rawComp) {
 export class StorageManager {
   constructor() {
     this.storageKey = STORAGE_CONFIG.key;
+    this.runStorageKey = STORAGE_CONFIG.runKey || "survivor_unicode_run_v1";
     this.storageAvailable = true;
     this.data = this.load();
   }
@@ -123,6 +153,8 @@ export class StorageManager {
         totalRuns: 0,
         bossesDefeated: 0,
         totalTimePlayed: 0,
+        bestStageIndex: -1,
+        bestTimelineCleared: false,
       },
       meta: {
         currency: 0,
@@ -131,6 +163,7 @@ export class StorageManager {
       },
       compendium: {
         unlocked: {},
+        claimed: {},
         counters: {},
         sets: {},
         equippedCosmetic: "default",
@@ -179,15 +212,35 @@ export class StorageManager {
             ? rawSettings.showPerf
             : def.settings.showPerf,
       },
-      stats: {
-        bestTime: clampNumber(rawStats.bestTime, 0, 1e8, 0),
-        highestLevel: Math.floor(clampNumber(rawStats.highestLevel, 1, 1e6, 1)),
-        bestKills: Math.floor(clampNumber(rawStats.bestKills, 0, 1e9, 0)),
-        totalKills: Math.floor(clampNumber(rawStats.totalKills, 0, 1e12, 0)),
-        totalRuns: Math.floor(clampNumber(rawStats.totalRuns, 0, 1e9, 0)),
-        bossesDefeated: Math.floor(clampNumber(rawStats.bossesDefeated, 0, 1e9, 0)),
-        totalTimePlayed: clampNumber(rawStats.totalTimePlayed, 0, 1e10, 0),
-      },
+      stats: (() => {
+        const bestTime = clampNumber(rawStats.bestTime, 0, 1e8, 0);
+        const rawStageIdx = rawStats.bestStageIndex;
+        const bestStageIndex =
+          rawStageIdx === undefined
+            ? estimateStageIndexFromTime(bestTime)
+            : Math.floor(clampNumber(rawStageIdx, -1, 1e4, -1));
+        const compCounters = raw.compendium?.counters || {};
+        const inferredClear = Boolean(
+          compCounters.defeated_boss_colossus >= 1 ||
+            compCounters.no_revive_victory >= 1 ||
+            compCounters.zero_meta_victory >= 1
+        );
+        const bestTimelineCleared =
+          typeof rawStats.bestTimelineCleared === "boolean"
+            ? rawStats.bestTimelineCleared
+            : inferredClear;
+        return {
+          bestTime,
+          highestLevel: Math.floor(clampNumber(rawStats.highestLevel, 1, 1e6, 1)),
+          bestKills: Math.floor(clampNumber(rawStats.bestKills, 0, 1e9, 0)),
+          totalKills: Math.floor(clampNumber(rawStats.totalKills, 0, 1e12, 0)),
+          totalRuns: Math.floor(clampNumber(rawStats.totalRuns, 0, 1e9, 0)),
+          bossesDefeated: Math.floor(clampNumber(rawStats.bossesDefeated, 0, 1e9, 0)),
+          totalTimePlayed: clampNumber(rawStats.totalTimePlayed, 0, 1e10, 0),
+          bestStageIndex,
+          bestTimelineCleared,
+        };
+      })(),
       meta: {
         currency: Math.floor(clampNumber(rawMeta.currency, 0, 1e12, 0)),
         enabled: typeof rawMeta.enabled === "boolean" ? rawMeta.enabled : true,
@@ -309,6 +362,7 @@ export class StorageManager {
     }
     return {
       unlocked: { ...(comp.unlocked || {}) },
+      claimed: { ...(comp.claimed || {}) },
       counters: { ...(comp.counters || {}) },
       sets: setsCopy,
       equippedCosmetic: comp.equippedCosmetic || "default",
@@ -320,6 +374,17 @@ export class StorageManager {
     const comp = this.data.compendium;
     if (comp.unlocked[id]) return false;
     comp.unlocked[id] = Math.max(1, Math.floor(Number(timestamp) || Date.now()));
+    this.save();
+    return true;
+  }
+
+  claimCompendiumEntry(id, timestamp = Date.now()) {
+    if (!id) return false;
+    const comp = this.data.compendium;
+    if (!comp.unlocked[id]) return false;
+    if (!comp.claimed) comp.claimed = {};
+    if (comp.claimed[id]) return false;
+    comp.claimed[id] = Math.max(1, Math.floor(Number(timestamp) || Date.now()));
     this.save();
     return true;
   }
@@ -396,11 +461,14 @@ export class StorageManager {
     runTime = 0,
     runLevel = 1,
     runKills = 0,
+    runStageIndex = -1,
+    runClearedTimeline = false,
   } = {}) {
     const stats = this.data.stats;
     const safeRunTime = Math.max(0, Number(runTime) || 0);
     const safeRunLevel = Math.max(1, Math.floor(Number(runLevel) || 1));
     const safeRunKills = Math.max(0, Math.floor(Number(runKills) || 0));
+    const safeStageIdx = Math.floor(clampNumber(runStageIndex, -1, 1e4, -1));
 
     const isNewBestTime = safeRunTime > stats.bestTime && safeRunTime >= 1;
 
@@ -417,6 +485,12 @@ export class StorageManager {
     if (safeRunKills > stats.bestKills) {
       stats.bestKills = safeRunKills;
     }
+    if (safeStageIdx > (stats.bestStageIndex ?? -1)) {
+      stats.bestStageIndex = safeStageIdx;
+    }
+    if (runClearedTimeline) {
+      stats.bestTimelineCleared = true;
+    }
 
     this.save();
     return {
@@ -425,11 +499,59 @@ export class StorageManager {
     };
   }
 
+  saveActiveRun(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return false;
+    try {
+      const payload = {
+        schemaVersion: STORAGE_CONFIG.runSchemaVersion || 1,
+        savedAt: Date.now(),
+        ...snapshot,
+      };
+      window.localStorage.setItem(this.runStorageKey, JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  loadSavedRun() {
+    try {
+      const rawText = window.localStorage.getItem(this.runStorageKey);
+      if (!rawText) return null;
+      const parsed = JSON.parse(rawText);
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        parsed.schemaVersion !== (STORAGE_CONFIG.runSchemaVersion || 1) ||
+        !parsed.sim
+      ) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  hasSavedRun() {
+    return Boolean(this.loadSavedRun());
+  }
+
+  clearSavedRun() {
+    try {
+      window.localStorage.removeItem(this.runStorageKey);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   resetProgress() {
     const def = this.getDefaultData();
     this.data.stats = def.stats;
     this.data.meta = def.meta;
     this.data.compendium = def.compendium;
+    this.clearSavedRun();
     this.save();
     return this.getStats();
   }
