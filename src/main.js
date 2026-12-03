@@ -65,7 +65,18 @@ const bossBarLabelEl = document.getElementById("boss-bar-label");
 
 // Aloitusvalikko
 const startMenuEl = document.getElementById("start-menu");
+const menuVersionTagEl = document.getElementById("menu-version-tag");
 const menuLogoGlyphEl = document.getElementById("menu-logo-glyph");
+
+// Piilotettu Bottistudio (#bot-modal)
+const botModalEl = document.getElementById("bot-modal");
+const botBuildGroupEl = document.getElementById("bot-build-group");
+const botSkillGroupEl = document.getElementById("bot-skill-group");
+const botMetaGroupEl = document.getElementById("bot-meta-group");
+const botSpeedGroupEl = document.getElementById("bot-speed-group");
+const botHideBadgeBtn = document.getElementById("bot-hide-badge-btn");
+const botLaunchBtn = document.getElementById("bot-launch-btn");
+const botBackBtn = document.getElementById("bot-back-btn");
 const menuCreditsEl = document.getElementById("menu-credits");
 const menuMetaLevelsEl = document.getElementById("menu-meta-levels");
 const menuBestTimeEl = document.getElementById("menu-best-time");
@@ -280,9 +291,47 @@ let timeScale = 1;
 let simAccumulator = 0;
 let sandboxRun = false;
 let liveBotActive = false;
+let liveBotHideBadge = false;
 let liveBotMetaOverride = null;
 let liveBotMetaLabel = null;
 let liveBot = new SurvivorBot({ skill: "human_optimal", build: "adaptive" });
+
+const BOT_MENU_UNLOCK_TAPS = 10;
+const BOT_MENU_TAP_WINDOW_MS = 2500;
+let versionTapCount = 0;
+let versionTapResetTimer = null;
+
+const BOT_STUDIO_OPTIONS = {
+  builds: [
+    { id: "pulse_orbit", label: "PULSE+ORBIT", detail: "Orbital burst" },
+    { id: "lightning_lance", label: "LIGHT+LANCE", detail: "Pierce + chain" },
+    { id: "shockwave_acid", label: "SHOCK+ACID", detail: "Zone control" },
+    { id: "adaptive", label: "ADAPTIVE", detail: "Flex draft" },
+  ],
+  skills: [
+    { id: "superhuman", label: "SUPER", detail: "0ms / max" },
+    { id: "human_optimal", label: "HUMAN", detail: "220ms" },
+    { id: "average", label: "AVERAGE", detail: "320ms" },
+  ],
+  metas: [
+    { id: "current", label: "CURRENT", detail: "Your save" },
+    { id: "full", label: "FULL", detail: "38/38" },
+    { id: "none", label: "0-META", detail: "0/38" },
+  ],
+  speeds: [
+    { value: 1, label: "1x", detail: "Capture" },
+    { value: 4, label: "4x", detail: "Fast" },
+    { value: 10, label: "10x", detail: "Turbo" },
+  ],
+};
+
+const botStudioState = {
+  build: "pulse_orbit",
+  skill: "superhuman",
+  meta: "current",
+  timeScale: 1,
+  hideBadge: true,
+};
 let activeRegressionPromise = null;
 
 // Kenttäesineiden, vaiheilmoitusten ja saavutusten aktiiviset HUD-tilat
@@ -876,6 +925,7 @@ function setTimeScaleValue(scale = 1) {
 function stopLiveBot({ resetSpeed = true, restoreMeta = true } = {}) {
   const wasActive = liveBotActive;
   liveBotActive = false;
+  liveBotHideBadge = false;
   if (resetSpeed) {
     timeScale = 1;
   }
@@ -1483,6 +1533,157 @@ function closeMetaModal() {
   audio.playUiClick();
 }
 
+// --- PIILOTETTU BOTTISTUDIO (10 napautusta [v1.1]-tunnisteeseen) ---
+function buildBotStudioButtons() {
+  if (!botBuildGroupEl) return;
+
+  botBuildGroupEl.innerHTML = "";
+  for (const opt of BOT_STUDIO_OPTIONS.builds) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.val = opt.id;
+    btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      botStudioState.build = opt.id;
+      updateBotStudioUi();
+      audio.playUiClick();
+    });
+    botBuildGroupEl.appendChild(btn);
+  }
+
+  botSkillGroupEl.innerHTML = "";
+  for (const opt of BOT_STUDIO_OPTIONS.skills) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.val = opt.id;
+    btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      botStudioState.skill = opt.id;
+      updateBotStudioUi();
+      audio.playUiClick();
+    });
+    botSkillGroupEl.appendChild(btn);
+  }
+
+  botMetaGroupEl.innerHTML = "";
+  for (const opt of BOT_STUDIO_OPTIONS.metas) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.val = opt.id;
+    btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      botStudioState.meta = opt.id;
+      updateBotStudioUi();
+      audio.playUiClick();
+    });
+    botMetaGroupEl.appendChild(btn);
+  }
+
+  botSpeedGroupEl.innerHTML = "";
+  for (const opt of BOT_STUDIO_OPTIONS.speeds) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.dataset.val = String(opt.value);
+    btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      botStudioState.timeScale = opt.value;
+      updateBotStudioUi();
+      audio.playUiClick();
+    });
+    botSpeedGroupEl.appendChild(btn);
+  }
+
+  updateBotStudioUi();
+}
+
+function updateBotStudioUi() {
+  if (!botModalEl) return;
+  for (const btn of botBuildGroupEl.querySelectorAll(".seg-btn")) {
+    btn.classList.toggle("active", btn.dataset.val === botStudioState.build);
+  }
+  for (const btn of botSkillGroupEl.querySelectorAll(".seg-btn")) {
+    btn.classList.toggle("active", btn.dataset.val === botStudioState.skill);
+  }
+  for (const btn of botMetaGroupEl.querySelectorAll(".seg-btn")) {
+    btn.classList.toggle("active", btn.dataset.val === botStudioState.meta);
+  }
+  for (const btn of botSpeedGroupEl.querySelectorAll(".seg-btn")) {
+    btn.classList.toggle("active", Number(btn.dataset.val) === botStudioState.timeScale);
+  }
+  if (botHideBadgeBtn) {
+    botHideBadgeBtn.textContent = botStudioState.hideBadge
+      ? "▸ HIDE [BOT] BADGE: ON"
+      : "▸ HIDE [BOT] BADGE: OFF";
+    botHideBadgeBtn.classList.toggle("primary", botStudioState.hideBadge);
+  }
+}
+
+function openBotStudioModal() {
+  if (!botModalEl) return;
+  clearInputs();
+  hideAllModals();
+  updateBotStudioUi();
+  botModalEl.classList.add("visible");
+  gameState = "botstudio";
+  updateThumbPauseUi();
+}
+
+function closeBotStudioModal() {
+  if (gameState !== "botstudio") return;
+  if (botModalEl) botModalEl.classList.remove("visible");
+  updateMenuStatsUi();
+  startMenuEl.classList.add("visible");
+  gameState = "menu";
+  updateThumbPauseUi();
+  audio.playUiClick();
+}
+
+function launchBotFromStudio() {
+  audio.unlock();
+  window.survivorBot.startLive({
+    timeScale: botStudioState.timeScale,
+    meta: botStudioState.meta,
+    skill: botStudioState.skill,
+    build: botStudioState.build,
+    hideBadge: botStudioState.hideBadge,
+    sandbox: true,
+  });
+}
+
+function resetVersionTapCounter() {
+  if (versionTapResetTimer !== null) {
+    clearTimeout(versionTapResetTimer);
+    versionTapResetTimer = null;
+  }
+  versionTapCount = 0;
+}
+
+function handleVersionTagTap() {
+  if (gameState !== "menu") return;
+  audio.unlock();
+  versionTapCount += 1;
+  if (versionTapResetTimer !== null) {
+    clearTimeout(versionTapResetTimer);
+  }
+  if (versionTapCount >= BOT_MENU_UNLOCK_TAPS) {
+    resetVersionTapCounter();
+    openBotStudioModal();
+    audio.playUiClick();
+    return;
+  }
+  versionTapResetTimer = setTimeout(() => {
+    resetVersionTapCounter();
+  }, BOT_MENU_TAP_WINDOW_MS);
+}
+
 function askMetaRefund() {
   const invested = meta.getTotalInvested();
   const levels = meta.getTotalUpgradeLevels();
@@ -1713,9 +1914,10 @@ function updateHud() {
   const baseTime = waves.endlessMode
     ? `∞ ${formatTime(sim.elapsedTime)}`
     : formatTime(sim.elapsedTime);
-  const speedTag = liveBotActive
+  const showBotBadge = liveBotActive && !liveBotHideBadge;
+  const speedTag = showBotBadge
     ? ` [BOT ${timeScale}x]`
-    : timeScale !== 1
+    : !liveBotActive && timeScale !== 1
       ? ` [${timeScale}x]`
       : "";
   const timeText = `${baseTime}${speedTag}`;
@@ -1746,7 +1948,7 @@ function updateHud() {
     hudTimeEl.classList.toggle("endless", isEndless);
   }
 
-  const isBotTime = !isEndless && (liveBotActive || timeScale !== 1);
+  const isBotTime = !isEndless && (showBotBadge || (!liveBotActive && timeScale !== 1));
   if (hudCache.timeBot !== isBotTime) {
     hudCache.timeBot = isBotTime;
     hudTimeEl.classList.toggle("bot", isBotTime);
@@ -1881,6 +2083,7 @@ function hideAllModals() {
   startMenuEl.classList.remove("visible");
   compendiumModalEl.classList.remove("visible");
   metaModalEl.classList.remove("visible");
+  if (botModalEl) botModalEl.classList.remove("visible");
   pauseMenuEl.classList.remove("visible");
   settingsModalEl.classList.remove("visible");
   levelUpEl.classList.remove("visible");
@@ -2059,7 +2262,7 @@ function buildPauseSummaryText() {
   const stageTag = info.endlessMode
     ? `∞ Wave`
     : `Stage ${info.index + 1}/${Math.max(1, info.total)}`;
-  const botTag = liveBotActive ? ` • BOT ${timeScale}x` : "";
+  const botTag = liveBotActive && !liveBotHideBadge ? ` • BOT ${timeScale}x` : "";
   return `▸ ${stageTag} • Level ${upgrades.level} • KO ${weapons.kills} • HP ${player.hp}/${player.maxHp}${botTag}`;
 }
 
@@ -2513,6 +2716,26 @@ menuSettingsBtn.addEventListener("click", () => {
   openSettingsModal("menu");
   audio.playUiClick();
 });
+if (menuVersionTagEl) {
+  menuVersionTagEl.addEventListener("click", handleVersionTagTap);
+}
+if (botHideBadgeBtn) {
+  botHideBadgeBtn.addEventListener("click", () => {
+    audio.unlock();
+    botStudioState.hideBadge = !botStudioState.hideBadge;
+    updateBotStudioUi();
+    audio.playUiClick();
+  });
+}
+if (botLaunchBtn) {
+  botLaunchBtn.addEventListener("click", launchBotFromStudio);
+}
+if (botBackBtn) {
+  botBackBtn.addEventListener("click", () => {
+    audio.unlock();
+    closeBotStudioModal();
+  });
+}
 
 metaToggleBtn.addEventListener("click", toggleMetaEnabledUi);
 
@@ -2702,6 +2925,17 @@ window.addEventListener("keydown", (e) => {
     } else if (k === "x") {
       e.preventDefault();
       askMetaRefund();
+    }
+    return;
+  }
+
+  if (gameState === "botstudio") {
+    if (k === "escape" || k === "q") {
+      e.preventDefault();
+      closeBotStudioModal();
+    } else if (k === "enter" || k === " ") {
+      e.preventDefault();
+      launchBotFromStudio();
     }
     return;
   }
@@ -2980,10 +3214,12 @@ window.survivorBot = {
     meta: metaPreset = "none",
     skill = "human_optimal",
     build = "adaptive",
+    hideBadge = false,
     sandbox = true,
   } = {}) {
     liveBot = new SurvivorBot({ skill, build });
     liveBotActive = true;
+    liveBotHideBadge = Boolean(hideBadge);
 
     let mods = null;
     if (metaPreset === "current") {
@@ -3028,6 +3264,7 @@ window.survivorBot = {
   status() {
     return {
       liveBotActive,
+      hideBadge: liveBotHideBadge,
       regressionRunning: Boolean(activeRegressionPromise),
       sandboxRun,
       compendiumSandbox: compendium.isSandbox(),
@@ -3525,6 +3762,7 @@ window.survivorDebug = {
 
 // Alustus
 buildSettingsOptionButtons();
+buildBotStudioButtons();
 applySettings(initialSettings);
 applyMetaToCurrentRun();
 applyPlayerCosmetic();
@@ -3700,6 +3938,7 @@ function loop(now) {
     gameState === "menu" ||
     gameState === "compendium" ||
     gameState === "meta" ||
+    gameState === "botstudio" ||
     (gameState === "settings" && settingsReturnState === "menu");
 
   if (showingMenuBackdrop) {

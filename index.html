@@ -512,7 +512,8 @@
     }
     #start-menu.modal-overlay,
     #meta-modal.modal-overlay,
-    #compendium-modal.modal-overlay {
+    #compendium-modal.modal-overlay,
+    #bot-modal.modal-overlay {
       background: rgba(7, 10, 15, 0.68);
     }
 
@@ -1357,6 +1358,9 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 6px;
     }
+    .seg-row.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
     .seg-btn {
       min-height: 44px;
       padding: 6px 4px;
@@ -1821,7 +1825,7 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SING THEM UNDER // VERSE GRID</span>
-        <span>[v1.1]</span>
+        <span id="menu-version-tag">[v1.1]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
@@ -1949,6 +1953,59 @@
 
         <div class="tui-actions">
           <button class="tui-btn primary" id="meta-back-btn" type="button">▸ [ESC] BACK TO MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Piilotettu Bottistudio (#bot-modal) -->
+  <section id="bot-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="bot-heading">
+    <div class="tui-window ice">
+      <div class="tui-header">
+        <span id="bot-heading">BOT STUDIO // CAPTURE MODE</span>
+        <span>[SANDBOX]</span>
+      </div>
+      <div class="tui-body">
+        <p class="tui-sub">▸ Runs in sandbox mode — never modifies your save, credits, or Compendium.</p>
+
+        <div class="setting-group">
+          <div class="setting-head">
+            <span class="setting-title">BUILD PROFILE</span>
+            <span class="setting-hint">Weapon focus</span>
+          </div>
+          <div class="seg-row cols-2" id="bot-build-group"></div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-head">
+            <span class="setting-title">BOT SKILL</span>
+            <span class="setting-hint">Reaction profile</span>
+          </div>
+          <div class="seg-row" id="bot-skill-group"></div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-head">
+            <span class="setting-title">META UPGRADES</span>
+            <span class="setting-hint">Power level</span>
+          </div>
+          <div class="seg-row" id="bot-meta-group"></div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-head">
+            <span class="setting-title">SPEED &amp; HUD CAPTURE</span>
+            <span class="setting-hint">Clean recording</span>
+          </div>
+          <div class="audio-controls">
+            <div class="seg-row" id="bot-speed-group"></div>
+            <button class="tui-btn primary" id="bot-hide-badge-btn" type="button">▸ HIDE [BOT] BADGE: ON</button>
+          </div>
+        </div>
+
+        <div class="tui-actions">
+          <button class="tui-btn primary" id="bot-launch-btn" type="button">▸ [ENTER] LAUNCH BOT RUN</button>
+          <button class="tui-btn" id="bot-back-btn" type="button">▸ [ESC] BACK TO MAIN MENU</button>
         </div>
       </div>
     </div>
