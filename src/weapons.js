@@ -204,21 +204,56 @@ export class WeaponManager {
 
     const hitX = enemy.x;
     const hitY = enemy.y;
-    const material = enemy.material || "flesh";
+    const audioMat = enemy.material || "flesh";
+    const vfxMat = enemy.vfxMaterial || audioMat;
     const size = enemy.size || 1;
+    const isElite = Boolean(enemy.isElite);
 
     const killed = enemyManager.damageEnemy(enemyIndex, damage, kbX, kbY);
 
-    particles?.spawnWeaponImpact(hitX, hitY, impactStyle, powerScale, colorOverride);
-    particles?.spawnMaterialHit(hitX, hitY, material);
+    if (particles) {
+      particles.spawnWeaponImpact(hitX, hitY, impactStyle, powerScale, colorOverride);
+      particles.spawnMaterialHit(hitX, hitY, vfxMat, kbX, kbY);
+    }
 
     if (killed) {
       this.kills += 1;
       killedEnemies.push(killed);
-      particles?.spawnMaterialDeath(hitX, hitY, material, size);
-      audio?.playKill(material);
+      if (particles) {
+        const kbLen = Math.hypot(kbX, kbY);
+        const dirX = kbLen > 0.001 ? kbX / kbLen : 0;
+        const dirY = kbLen > 0.001 ? kbY / kbLen : 0;
+        particles.spawnMaterialDeath(hitX, hitY, vfxMat, size, dirX, dirY, isElite);
+
+        const evoDef = EVOLUTIONS[impactStyle];
+        const wfx = evoDef?.vfx || WEAPONS[impactStyle]?.vfx || null;
+        if (!killed.isBoss) {
+          const hpBefore = killed.lastHitHpBefore || 0;
+          const applied = killed.lastHitApplied || damage;
+          if (hpBefore > 0 && applied >= hpBefore * 2.0 && kbLen > 0.001) {
+            particles.spawnOverkillSplatter(
+              hitX,
+              hitY,
+              dirX,
+              dirY,
+              wfx?.ramp || "bismuth_prism",
+              vfxMat
+            );
+          } else if (evoDef && wfx?.killBurstPattern) {
+            particles.spawnPattern(wfx.killBurstPattern, hitX, hitY, wfx.ramp || "bismuth_prism", {
+              scale: 1.0,
+              count: 4,
+              dirX,
+              dirY,
+              prio: 6,
+              bgPulse: false,
+            });
+          }
+        }
+      }
+      audio?.playKill(audioMat);
     } else {
-      audio?.playHit(material);
+      audio?.playHit(audioMat);
     }
 
     return killed;
@@ -1205,6 +1240,9 @@ export class WeaponManager {
             continue;
           }
 
+          if (!fading) {
+            grid.setBg(sx, sy, pool.impactStyle === "corrosion_storm" ? "#1d2b08" : "#122407", 1);
+          }
           if (distSq < 0.5625 || (cellHash + bubblePhase) % 7 === 0) {
             grid.setCell(sx, sy, pool.coreCh, fading ? pool.edgeColor : pool.bubbleColor, 2);
           } else {
@@ -1233,7 +1271,12 @@ export class WeaponManager {
         const a = (s / steps) * Math.PI * 2;
         const cosA = Math.cos(a);
         const sinA = Math.sin(a);
-        grid.setCell(wx0 + cosA * wave.radius, wy0 + sinA * wave.radius, wave.ch, wave.color, 7);
+        const wgx = wx0 + cosA * wave.radius;
+        const wgy = wy0 + sinA * wave.radius;
+        grid.setCell(wgx, wgy, wave.ch, wave.color, 7, null, wave.clearProjectiles);
+        if (s % 2 === 0) {
+          grid.setBg(wgx, wgy, wave.clearProjectiles ? "#2b1f05" : "#230b38", 1);
+        }
 
         if (wave.innerCh && wave.radius > 2.2 && s % 2 === 0) {
           const ir = wave.radius - 1.1;

@@ -37,6 +37,37 @@
       touch-action: none;
     }
 
+    /* Hienovarainen jälkikäsittely: vinjetti & valinnaiset CRT-scanlinet (0 ms CPU) */
+    #fx-vignette,
+    #fx-scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+    }
+    #fx-vignette {
+      background: radial-gradient(
+        ellipse 82% 80% at 50% 50%,
+        rgba(3, 6, 12, 0) 64%,
+        rgba(3, 6, 12, 0.22) 86%,
+        rgba(3, 6, 12, 0.42) 100%
+      );
+    }
+    #fx-scanlines {
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.16) 2px,
+        rgba(0, 0, 0, 0.16) 3px
+      );
+      opacity: 0.42;
+    }
+    #fx-vignette.hidden,
+    #fx-scanlines.hidden {
+      display: none;
+    }
+
     /* Ultra-kompakti Unicode-TUI ylä-HUD */
     #hud-wrap {
       position: fixed;
@@ -1819,13 +1850,15 @@
   <div id="perf-overlay" class="hidden" aria-hidden="true"></div>
 
   <canvas id="screen"></canvas>
+  <div id="fx-vignette" aria-hidden="true"></div>
+  <div id="fx-scanlines" class="hidden" aria-hidden="true"></div>
 
   <!-- Aloitusvalikko -->
   <section id="start-menu" class="modal-overlay visible" role="dialog" aria-modal="true" aria-labelledby="menu-heading">
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SING THEM UNDER // VERSE GRID</span>
-        <span id="menu-version-tag">[v1.1]</span>
+        <span id="menu-version-tag">[v1.2]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
@@ -2070,6 +2103,18 @@
 
         <div class="setting-group">
           <div class="setting-head">
+            <span class="setting-title">VFX &amp; POST-FX</span>
+            <span class="setting-hint">Particles, glow &amp; CRT</span>
+          </div>
+          <div class="audio-controls">
+            <div class="seg-row" id="set-vfx-group"></div>
+            <button class="tui-btn primary" id="set-postfx-btn" type="button">▸ GLOW &amp; VIGNETTE: ON</button>
+            <button class="tui-btn" id="set-scanlines-btn" type="button">▸ CRT SCANLINES: OFF</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-head">
             <span class="setting-title">AUDIO &amp; VOLUME</span>
             <span class="setting-hint">Shortcut [M]</span>
           </div>
@@ -2126,7 +2171,7 @@
     <div class="tui-window gold" id="vic-window">
       <div class="tui-header">
         <span id="vic-heading">★ VICTORY // TIMELINE CLEARED</span>
-        <span>[v1.1]</span>
+        <span>[v1.2]</span>
       </div>
       <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">

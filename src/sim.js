@@ -81,6 +81,7 @@ export class GameSimulation {
       this.overdriveTimer = 0;
       this.overdriveMaxDuration = FIELD_ITEMS.overdrive.duration;
       this.overdriveSparkAccum = 0;
+      this.overdriveStreakToggle = false;
 
       this.runBossesDefeated = 0;
       this.runVictoryEarned = false;
@@ -363,7 +364,13 @@ export class GameSimulation {
                   : base.chargeDuration,
               }
             : base;
-          return { ...raw, cfg: effCfg };
+          return {
+            ...raw,
+            vfxMaterial: raw.vfxMaterial || base.vfx?.material || base.material || "flesh",
+            vfxRamp: raw.vfxRamp || base.vfx?.ramp || null,
+            vfxThresholdsHit: raw.vfxThresholdsHit || 0,
+            cfg: effCfg,
+          };
         })
       : [];
     this.enemies.projectiles = Array.isArray(se.projectiles)
@@ -522,7 +529,7 @@ export class GameSimulation {
         const kbY = (dy / len) * (cfg.knockback || 3.5);
         const hitX = enemy.x;
         const hitY = enemy.y;
-        const material = enemy.material || "flesh";
+        const material = enemy.vfxMaterial || enemy.material || "flesh";
         const size = enemy.size || 1;
 
         let dmg = cfg.normalDamage || 260;
@@ -539,7 +546,7 @@ export class GameSimulation {
 
         if (killed) {
           this.weapons.kills += 1;
-          this.particles?.spawnMaterialDeath(hitX, hitY, material, size);
+          this.particles?.spawnMaterialDeath(hitX, hitY, material, size, kbX, kbY, Boolean(enemy.isElite));
           empKilled.push(killed);
         }
       }
@@ -716,6 +723,8 @@ export class GameSimulation {
         this.damageTaken += Math.max(0, before - this.player.hp);
         this.hitsTaken += 1;
         this.audio?.playPlayerHurt();
+        this.particles?.triggerShake(2.2);
+        this.particles?.triggerRimFlash(PALETTE.dangerWarning, 0.55);
         if (this.player.hp <= 0) {
           return true;
         }
@@ -805,6 +814,10 @@ export class GameSimulation {
         if (this.overdriveSparkAccum >= 0.09) {
           this.overdriveSparkAccum = 0;
           this.particles?.spawnOverdriveSpark(this.player.x, this.player.y);
+          this.overdriveStreakToggle = !this.overdriveStreakToggle;
+          if (this.overdriveStreakToggle) {
+            this.particles?.spawnScreenBorderStreaks(this.player.x, this.player.y, cols, rows, "ice_cyan");
+          }
         }
         if (this.overdriveTimer <= 0) {
           this.syncTempBuffs();
@@ -822,12 +835,27 @@ export class GameSimulation {
         rows,
         this.player.x,
         this.player.y,
-        this.audio
+        this.audio,
+        this.particles
       );
       if (waveRes?.spawnCoin) {
         this.pickups.spawnCreditCoinNear(this.player.x, this.player.y);
       }
       const waveEvents = waveRes?.events || [];
+      if (this.particles && this.elapsedTime > 1.0 && waveEvents.length > 0) {
+        for (let wIdx = 0; wIdx < waveEvents.length; wIdx++) {
+          const wev = waveEvents[wIdx];
+          if (wev.kind === "stage" || wev.kind === "boss_stage") {
+            this.particles.spawnStageSweep(
+              this.player.x,
+              this.player.y,
+              cols,
+              rows,
+              wev.vfxSweepRamp || (wev.kind === "boss_stage" ? "solar_gold" : "ice_cyan")
+            );
+          }
+        }
+      }
       const currentBoss = this.enemies.getActiveBoss();
       const bossSpawned =
         currentBoss && currentBoss.id !== prevBossId
@@ -889,13 +917,13 @@ export class GameSimulation {
         fieldItems,
         coinsCollected,
         coinEvents,
-      } = this.pickups.update(dt, this.player, cols, rows);
+      } = this.pickups.update(dt, this.player, cols, rows, this.particles);
 
       if (coinsCollected > 0) {
         this.runCoinsCollected += coinsCollected;
         this.audio?.playCoin();
         for (const c of coinEvents) {
-          this.particles?.spawnPickupEffect(c.x, c.y, "chest");
+          this.particles?.spawnPickupEffect(c.x, c.y, "coin");
         }
         fieldNotices.push({
           text: `¢ CREDIT COIN // +${coinsCollected} ¢`,

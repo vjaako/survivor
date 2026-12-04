@@ -276,7 +276,7 @@ export class PickupManager {
     }
   }
 
-  update(dt, player, cols = 50, rows = 30) {
+  update(dt, player, cols = 50, rows = 30, particles = null) {
     this.pulseTime += dt;
     if (this.healCooldownTimer > 0) {
       this.healCooldownTimer = Math.max(0, this.healCooldownTimer - dt);
@@ -314,6 +314,8 @@ export class PickupManager {
     const pulseAccelDt = FIELD_ITEMS.magnet_pulse.pullAccel * dt;
     const magnetStartSpeed = PICKUP_CONFIG.magnetSpeed;
     const list = this.list;
+    const trailTick = Math.floor(this.pulseTime * 60);
+    let pulsePulledCount = 0;
 
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
@@ -353,6 +355,13 @@ export class PickupManager {
         p.speed += p.pulsePulled ? pulseAccelDt : magnetAccelDt;
         const step = Math.min(dist, p.speed * dt);
         if (dist > 0.001) {
+          if (particles) {
+            if (p.pulsePulled) pulsePulledCount += 1;
+            const stride = p.pulsePulled ? 3 : 6;
+            if ((trailTick + i) % stride === 0) {
+              particles.spawnXpTrail(p.x, p.y, p.value);
+            }
+          }
           p.x += (dx / dist) * step;
           p.y += (dy / dist) * step;
         }
@@ -444,6 +453,14 @@ export class PickupManager {
       }
     }
 
+    if (particles && pulsePulledCount >= 8 && trailTick % 12 === 0) {
+      particles.spawnPattern("spiral_vortex", px, py, "runic_indigo", {
+        scale: 0.9,
+        count: 4,
+        prio: 4,
+      });
+    }
+
     return { xpGained, healed, chestOpened, fieldItems, coinsCollected, coinEvents };
   }
 
@@ -508,8 +525,8 @@ export class PickupManager {
           const coinColor = brightPhase ? p.brightColor : p.color;
           const sparkColor = sparkPhase ? p.brightColor : p.color;
           if (sparkPhase) {
-            grid.setCell(sx - 1, sy, "·", sparkColor, 3);
-            grid.setCell(sx + 1, sy, "·", sparkColor, 3);
+            grid.setCell(sx - 1, sy, "✦", sparkColor, 3);
+            grid.setCell(sx + 1, sy, "✦", sparkColor, 3);
           } else {
             grid.setCell(sx, sy - 1, "·", sparkColor, 3);
             grid.setCell(sx, sy + 1, "·", sparkColor, 3);

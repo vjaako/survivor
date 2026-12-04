@@ -103,6 +103,14 @@ export const SETTINGS_CONFIG = {
   ],
   defaultMaxDpr: 2,
   defaultShowPerf: false,
+  vfxOptions: [
+    { id: "low", label: "LOW", detail: "classic", particleMult: 0.5, maxParticles: 540, maxDecals: 220, shake: false },
+    { id: "high", label: "HIGH", detail: "vivid", particleMult: 1.0, maxParticles: 540, maxDecals: 560, shake: true },
+    { id: "overdrive", label: "OVERDRIVE", detail: "trailer", particleMult: 1.45, maxParticles: 820, maxDecals: 900, shake: true },
+  ],
+  defaultVfxQuality: "high",
+  defaultPostFx: true,
+  defaultScanlines: false,
   defaultVolume: 1.0,
   volumeStep: 0.1,
 };
@@ -2541,3 +2549,261 @@ export const COMPENDIUM_CONFIG = {
     },
   ],
 };
+
+// === VAIHE 12: KOMPOSITIOPOHJAINEN VFX-MOOTTORI & SISÄLTÖGENERAATTORIN VFX-SOPIMUS ===
+// Kaikki VFX-värit on kvantisoitu kiinteisiin portaisiin (<= 40 etualaväriä) GridBufferin 8 atlassivun suojaamiseksi.
+// Semanttinen sääntö: pelaajan aseissa EI käytetä vihollisammusten kirkasta vaarapunaista (#ff3b30 / #ef4444).
+export const VFX_CONFIG = {
+  defaultQuality: "high",
+  maxDecalCapacity: 900,
+  maxWaves: 24,
+  maxSweeps: 4,
+  maxSequences: 6,
+  frameImpactSoftCap: 14,
+  multiKillWindowSec: 0.45,
+  multiKillTiers: [
+    { tier: 1, minKills: 8, cooldown: 1.8, ramp: "ice_cyan", ringRadius: 6.5, shake: 0 },
+    { tier: 2, minKills: 18, cooldown: 2.4, ramp: "plasma_violet", ringRadius: 10.5, shake: 1.6 },
+    { tier: 3, minKills: 32, cooldown: 3.2, ramp: "bismuth_prism", ringRadius: 15.0, shake: 3.0 },
+  ],
+  presets: {
+    low: { particleMult: 0.5, maxParticles: 260, maxDecals: 220, decalLifeMult: 0.65, shakeScale: 0, rimFlash: true },
+    high: { particleMult: 1.0, maxParticles: 540, maxDecals: 560, decalLifeMult: 1.0, shakeScale: 1.0, rimFlash: true },
+    overdrive: { particleMult: 1.45, maxParticles: 820, maxDecals: 900, decalLifeMult: 1.25, shakeScale: 1.35, rimFlash: true },
+  },
+};
+
+// 14 kuratoitua, atlas-turvallista väriporrasta: [hot, bright, mid, dim] + bg (fillRect = 0 atlassolua)
+export const VFX_RAMPS = {
+  ice_cyan:      { id: "ice_cyan",      colors: ["#ffffff", "#99f6e4", "#22d3ee", "#0e7490"], bg: "#08242e", playerSafe: true },
+  electric_arc:  { id: "electric_arc",  colors: ["#ffffff", "#fde047", "#38bdf8", "#1d4ed8"], bg: "#0c1d3d", playerSafe: true },
+  plasma_violet: { id: "plasma_violet", colors: ["#ffffff", "#e879f9", "#c084fc", "#6b21a8"], bg: "#230b38", playerSafe: true },
+  acid_venom:    { id: "acid_venom",    colors: ["#ffffff", "#bef264", "#a3e635", "#4d7c0f"], bg: "#162908", playerSafe: true },
+  solar_gold:    { id: "solar_gold",    colors: ["#ffffff", "#fef08a", "#facc15", "#a16207"], bg: "#2b1f05", playerSafe: true },
+  bismuth_prism: { id: "bismuth_prism", colors: ["#fef08a", "#22d3ee", "#e879f9", "#a3e635"], bg: "#1b1033", playerSafe: true },
+  runic_indigo:  { id: "runic_indigo",  colors: ["#ffffff", "#a5b4fc", "#7cb3ff", "#3730a3"], bg: "#10173b", playerSafe: true },
+  emerald_heal:  { id: "emerald_heal",  colors: ["#ffffff", "#4ade80", "#22c55e", "#15803d"], bg: "#082917", playerSafe: true },
+  frost_prism:   { id: "frost_prism",   colors: ["#ffffff", "#e0f2fe", "#38bdf8", "#0369a1"], bg: "#092036", playerSafe: true },
+  sakura_spark:  { id: "sakura_spark",  colors: ["#ffffff", "#f472b6", "#e879f9", "#86198f"], bg: "#2b0b29", playerSafe: true },
+  teal_echo:     { id: "teal_echo",     colors: ["#ffffff", "#5eead4", "#14b8a6", "#115e59"], bg: "#072624", playerSafe: true },
+  // Vihollis- ja pomovärit (tummat maapärskeet, eivät peitä kirkkaita ●-ammuksia)
+  ichor_crimson: { id: "ichor_crimson", colors: ["#ef4444", "#b91c1c", "#7f1d1d", "#450a0a"], bg: "#21080a", playerSafe: false },
+  ember_amber:   { id: "ember_amber",   colors: ["#fef08a", "#fb923c", "#c2410c", "#7c2d12"], bg: "#291206", playerSafe: false },
+  void_ink:      { id: "void_ink",      colors: ["#f472b6", "#a855f7", "#581c87", "#3b0764"], bg: "#1a082b", playerSafe: false },
+};
+
+// 12 liike- ja kuviofysiikkaa (kompositiopohjainen VFX-moottori)
+export const VFX_PATTERNS = {
+  radial_burst:     { id: "radial_burst",     glyphs: ["*", "✦", "·"] },
+  directional_cone: { id: "directional_cone", glyphs: ["•", "∙", "·", ","] },
+  expanding_ring:   { id: "expanding_ring",   glyphs: ["○", "◌", "◦"] },
+  spiral_vortex:    { id: "spiral_vortex",    glyphs: ["✦", "~", "◦", "·"] },
+  implosion_pull:   { id: "implosion_pull",   glyphs: ["♦", "✦", "·"] },
+  lightning_fork:   { id: "lightning_fork",   glyphs: ["/", "\\", "~", "×", "≈"] },
+  fountain_arc:     { id: "fountain_arc",     glyphs: ["✦", "*", "°", "·"] },
+  cross_star:       { id: "cross_star",       glyphs: ["+", "×", "✦", "★"] },
+  orbit_ribbon:     { id: "orbit_ribbon",     glyphs: ["/", "\\", "◎", "·"] },
+  ground_wave_bg:   { id: "ground_wave_bg",   glyphs: ["░", "▒", "·"] },
+  shatter_shards:   { id: "shatter_shards",   glyphs: ["◢", "◣", "◤", "◥", "×"] },
+  verse_scatter:    { id: "verse_scatter",    glyphs: ["§", "¤", "‡", "◊", "♪", "✦"] },
+};
+
+// 9 materiaaliprofiilia (yhteensopiva vanhojen flesh/armored/energy -nimien kanssa)
+export const VFX_MATERIALS = {
+  flesh: {
+    id: "flesh",
+    ramp: "ichor_crimson",
+    hitPattern: "directional_cone",
+    deathPattern: "radial_burst",
+    decalGlyphs: ["∙", ",", ".", "·"],
+    decalLife: 7.5,
+    decalBg: true,
+    splatterCount: 4,
+  },
+  ichor: {
+    id: "ichor",
+    ramp: "ichor_crimson",
+    hitPattern: "directional_cone",
+    deathPattern: "directional_cone",
+    decalGlyphs: ["•", "∙", ",", "·"],
+    decalLife: 8.5,
+    decalBg: true,
+    splatterCount: 5,
+  },
+  chitin: {
+    id: "chitin",
+    ramp: "ember_amber",
+    hitPattern: "shatter_shards",
+    deathPattern: "shatter_shards",
+    decalGlyphs: ["◢", "◣", ",", "·"],
+    decalLife: 8.0,
+    decalBg: true,
+    splatterCount: 5,
+  },
+  armored: {
+    id: "armored",
+    ramp: "ember_amber",
+    hitPattern: "fountain_arc",
+    deathPattern: "shatter_shards",
+    decalGlyphs: ["░", "▒", ",", "·"],
+    decalLife: 10.0,
+    decalBg: true,
+    splatterCount: 7,
+  },
+  energy: {
+    id: "energy",
+    ramp: "sakura_spark",
+    hitPattern: "lightning_fork",
+    deathPattern: "spiral_vortex",
+    decalGlyphs: ["~", "◦", "·"],
+    decalLife: 6.5,
+    decalBg: true,
+    splatterCount: 5,
+  },
+  crystalline: {
+    id: "crystalline",
+    ramp: "frost_prism",
+    hitPattern: "cross_star",
+    deathPattern: "shatter_shards",
+    decalGlyphs: ["◊", "◢", "·"],
+    decalLife: 8.0,
+    decalBg: true,
+    splatterCount: 6,
+  },
+  void_ink: {
+    id: "void_ink",
+    ramp: "void_ink",
+    hitPattern: "spiral_vortex",
+    deathPattern: "shatter_shards",
+    decalGlyphs: ["░", "∙", "¤", "·"],
+    decalLife: 9.5,
+    decalBg: true,
+    splatterCount: 6,
+  },
+  slime_acid: {
+    id: "slime_acid",
+    ramp: "acid_venom",
+    hitPattern: "fountain_arc",
+    deathPattern: "ground_wave_bg",
+    decalGlyphs: ["°", "░", "·"],
+    decalLife: 9.0,
+    decalBg: true,
+    splatterCount: 6,
+  },
+  ember_ash: {
+    id: "ember_ash",
+    ramp: "ember_amber",
+    hitPattern: "fountain_arc",
+    deathPattern: "cross_star",
+    decalGlyphs: ["▒", "░", "'", "·"],
+    decalLife: 9.0,
+    decalBg: true,
+    splatterCount: 6,
+  },
+  runic_echo: {
+    id: "runic_echo",
+    ramp: "teal_echo",
+    hitPattern: "verse_scatter",
+    deathPattern: "verse_scatter",
+    decalGlyphs: ["§", "◊", "·"],
+    decalLife: 8.5,
+    decalBg: true,
+    splatterCount: 6,
+  },
+};
+
+// Vaihekohtaiset biomisävyt maastolle (drawTerrain) + vaihevaihdon skannausvärit
+export const VFX_STAGE_BIOMES = [
+  { id: "steel_cyan",   dim: "#162333", main: "#22364d", cross: "#1d4e63", sweepRamp: "ice_cyan" },
+  { id: "emerald_mire", dim: "#152622", main: "#1f3a33", cross: "#1f4d3f", sweepRamp: "teal_echo" },
+  { id: "amber_forge",  dim: "#261f18", main: "#3a2e22", cross: "#523b22", sweepRamp: "ember_amber" },
+  { id: "warden_citad", dim: "#291419", main: "#3d1e26", cross: "#59262e", sweepRamp: "solar_gold" },
+  { id: "amethyst_arc", dim: "#1f182e", main: "#2f2447", cross: "#443069", sweepRamp: "plasma_violet" },
+  { id: "frost_rift",   dim: "#142230", main: "#1e354a", cross: "#234a66", sweepRamp: "frost_prism" },
+  { id: "venom_basin",  dim: "#1b2616", main: "#293b1f", cross: "#395224", sweepRamp: "acid_venom" },
+  { id: "vortex_abyss", dim: "#281326", main: "#401c3d", cross: "#5e2458", sweepRamp: "sakura_spark" },
+  { id: "void_shatter", dim: "#1d152b", main: "#2e2045", cross: "#4a2e6e", sweepRamp: "void_ink" },
+  { id: "indigo_storm", dim: "#151c33", main: "#202b4f", cross: "#2e3f73", sweepRamp: "runic_indigo" },
+  { id: "colossus_cor", dim: "#2b1614", main: "#42211d", cross: "#662f1f", sweepRamp: "bismuth_prism" },
+];
+
+// Pakollinen VFX-sopimus (VFX Contract) tuleville sisältölaajennuksille ja sisältögeneraattorille.
+export const VFX_CONTRACT_SPEC = {
+  version: 1,
+  atlasPageBudgetMax: 8,
+  requiredFields: {
+    weapon: ["ramp", "impactPattern", "killBurstPattern", "decalGlyph", "decalBg"],
+    evolution: ["ramp", "impactPattern", "killBurstPattern", "evoScreenPulse", "decalGlyph", "decalBg"],
+    enemy: ["material", "ramp", "hitPattern", "deathPattern", "splatterRadius"],
+    boss: ["material", "ramp", "thresholdPulsePattern", "deathSequence"],
+    stage: ["biomeId", "transitionSweepRamp", "formationWarpRamp"],
+    fieldItem: ["ramp", "pickupPattern", "rimFlash"],
+  },
+  generatorRules: [
+    "Every new weapon/evolution must use a playerSafe ramp (never danger red/orange).",
+    "Every new evolution must have a distinct multi-hue or gold ramp + evoScreenPulse.",
+    "Every major content expansion must introduce at least 1-2 new VFX_RAMPS or VFX_PATTERNS while keeping total atlas pages <= 6.",
+    "Every new 45 s stage must bind a biome terrain tint + transitionSweepRamp.",
+  ],
+};
+
+// Liitetään vfx-sopimuslohkot nykyisiin rekistereihin ilman olemassa olevien lukujen muuttamista
+const DEFAULT_WEAPON_VFX = {
+  pulse:           { ramp: "ice_cyan",      impactPattern: "radial_burst",   killBurstPattern: "cross_star",     decalGlyph: "·", decalBg: false },
+  orbit:           { ramp: "frost_prism",   impactPattern: "orbit_ribbon",   killBurstPattern: "spiral_vortex",  decalGlyph: "◦", decalBg: false },
+  lightning:       { ramp: "electric_arc",  impactPattern: "lightning_fork", killBurstPattern: "lightning_fork", decalGlyph: "~", decalBg: true  },
+  shockwave:       { ramp: "plasma_violet", impactPattern: "ground_wave_bg", killBurstPattern: "expanding_ring", decalGlyph: "░", decalBg: true  },
+  lance:           { ramp: "teal_echo",     impactPattern: "cross_star",     killBurstPattern: "directional_cone", decalGlyph: "═", decalBg: true },
+  acid:            { ramp: "acid_venom",    impactPattern: "fountain_arc",   killBurstPattern: "ground_wave_bg", decalGlyph: "°", decalBg: true  },
+  overload:        { ramp: "solar_gold",    impactPattern: "cross_star",     killBurstPattern: "verse_scatter",  evoScreenPulse: "solar_gold",    decalGlyph: "✦", decalBg: true },
+  plasma_ring:     { ramp: "bismuth_prism", impactPattern: "spiral_vortex",  killBurstPattern: "orbit_ribbon",   evoScreenPulse: "bismuth_prism", decalGlyph: "◌", decalBg: true },
+  thunderstorm:    { ramp: "electric_arc",  impactPattern: "lightning_fork", killBurstPattern: "cross_star",     evoScreenPulse: "electric_arc",  decalGlyph: "≈", decalBg: true },
+  supernova:       { ramp: "bismuth_prism", impactPattern: "expanding_ring", killBurstPattern: "verse_scatter",  evoScreenPulse: "bismuth_prism", decalGlyph: "▒", decalBg: true },
+  annihilator:     { ramp: "solar_gold",    impactPattern: "shatter_shards", killBurstPattern: "cross_star",     evoScreenPulse: "solar_gold",    decalGlyph: "╬", decalBg: true },
+  corrosion_storm: { ramp: "acid_venom",    impactPattern: "ground_wave_bg", killBurstPattern: "fountain_arc",   evoScreenPulse: "acid_venom",    decalGlyph: "§", decalBg: true },
+};
+
+const DEFAULT_ENEMY_VFX = {
+  swarmer:       { material: "ichor",      ramp: "ichor_crimson", hitPattern: "directional_cone", deathPattern: "radial_burst",   splatterRadius: 1.4 },
+  runner:        { material: "ember_ash",  ramp: "ember_amber",   hitPattern: "directional_cone", deathPattern: "fountain_arc",   splatterRadius: 1.8 },
+  tank:          { material: "armored",    ramp: "ember_amber",   hitPattern: "fountain_arc",     deathPattern: "shatter_shards", splatterRadius: 2.6 },
+  shooter:       { material: "energy",     ramp: "sakura_spark",  hitPattern: "lightning_fork",   deathPattern: "spiral_vortex",  splatterRadius: 2.0 },
+  charger:       { material: "chitin",     ramp: "ember_amber",   hitPattern: "shatter_shards",   deathPattern: "directional_cone", splatterRadius: 2.2 },
+  splitter:      { material: "void_ink",   ramp: "void_ink",      hitPattern: "spiral_vortex",    deathPattern: "shatter_shards", splatterRadius: 2.8 },
+  shard:         { material: "void_ink",   ramp: "sakura_spark",  hitPattern: "cross_star",       deathPattern: "radial_burst",   splatterRadius: 1.3 },
+  boss_warden:   { material: "armored",    ramp: "solar_gold",    thresholdPulsePattern: "expanding_ring", deathSequence: "warden_nova",   splatterRadius: 4.5 },
+  boss_vortex:   { material: "energy",     ramp: "sakura_spark",  thresholdPulsePattern: "spiral_vortex",  deathSequence: "vortex_implode", splatterRadius: 4.8 },
+  boss_colossus: { material: "ember_ash",  ramp: "bismuth_prism", thresholdPulsePattern: "shatter_shards", deathSequence: "colossus_cataclysm", splatterRadius: 5.5 },
+};
+
+const DEFAULT_FIELD_VFX = {
+  magnet_pulse: { ramp: "runic_indigo",  pickupPattern: "implosion_pull", rimFlash: true },
+  emp_bomb:     { ramp: "plasma_violet", pickupPattern: "lightning_fork", rimFlash: true },
+  overdrive:    { ramp: "ice_cyan",      pickupPattern: "fountain_arc",   rimFlash: true },
+  heal:         { ramp: "emerald_heal",  pickupPattern: "cross_star",     rimFlash: true },
+};
+
+for (const [id, w] of Object.entries(WEAPONS)) {
+  if (!w.vfx && DEFAULT_WEAPON_VFX[id]) w.vfx = { ...DEFAULT_WEAPON_VFX[id] };
+}
+for (const [id, evo] of Object.entries(EVOLUTIONS)) {
+  if (!evo.vfx && DEFAULT_WEAPON_VFX[id]) evo.vfx = { ...DEFAULT_WEAPON_VFX[id] };
+}
+for (const [id, e] of Object.entries(ENEMY_TYPES)) {
+  if (!e.vfx && DEFAULT_ENEMY_VFX[id]) e.vfx = { ...DEFAULT_ENEMY_VFX[id] };
+}
+for (const [id, item] of Object.entries(FIELD_ITEMS)) {
+  if (!item.vfx && DEFAULT_FIELD_VFX[id]) item.vfx = { ...DEFAULT_FIELD_VFX[id] };
+}
+for (let i = 0; i < WAVE_CONFIG.timeline.length; i++) {
+  const stage = WAVE_CONFIG.timeline[i];
+  const biome = VFX_STAGE_BIOMES[i % VFX_STAGE_BIOMES.length];
+  if (!stage.vfx) {
+    stage.vfx = {
+      biomeId: biome.id,
+      terrainTint: { dim: biome.dim, main: biome.main, cross: biome.cross },
+      transitionSweepRamp: biome.sweepRamp,
+      formationWarpRamp: stage.type === "boss" ? "solar_gold" : biome.sweepRamp,
+    };
+  }
+}

@@ -138,6 +138,11 @@ const setZoomGroupEl = document.getElementById("set-zoom-group");
 const setJoyGroupEl = document.getElementById("set-joy-group");
 const setDprGroupEl = document.getElementById("set-dpr-group");
 const setPerfBtn = document.getElementById("set-perf-btn");
+const setVfxGroupEl = document.getElementById("set-vfx-group");
+const setPostfxBtn = document.getElementById("set-postfx-btn");
+const setScanlinesBtn = document.getElementById("set-scanlines-btn");
+const fxVignetteEl = document.getElementById("fx-vignette");
+const fxScanlinesEl = document.getElementById("fx-scanlines");
 const perfOverlayEl = document.getElementById("perf-overlay");
 const setMuteBtn = document.getElementById("set-mute-btn");
 const setVolDownBtn = document.getElementById("set-vol-down");
@@ -892,6 +897,12 @@ function applySettings(settings) {
   grid.setTargetCols(settings.zoomCols);
   grid.setMaxDpr(settings.maxDpr ?? 2);
   perfOverlayEnabled = Boolean(settings.showPerf);
+  particles.setQuality(settings.vfxQuality || SETTINGS_CONFIG.defaultVfxQuality || "high");
+  const postFxOn = settings.postFx !== false;
+  const scanlinesOn = Boolean(settings.scanlines);
+  grid.setGlowEnabled(postFxOn);
+  if (fxVignetteEl) fxVignetteEl.classList.toggle("hidden", !postFxOn);
+  if (fxScanlinesEl) fxScanlinesEl.classList.toggle("hidden", !scanlinesOn);
   updatePerfOverlayVisibility();
 
   const joyOpt = resolveJoystickOption(settings.joystickRadiusPx);
@@ -1180,6 +1191,24 @@ function buildSettingsOptionButtons() {
       setDprGroupEl.appendChild(btn);
     }
   }
+
+  if (setVfxGroupEl) {
+    setVfxGroupEl.innerHTML = "";
+    for (const opt of SETTINGS_CONFIG.vfxOptions || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "seg-btn";
+      btn.dataset.vfx = opt.id;
+      btn.innerHTML = `<span class="seg-main">${opt.label}</span><span class="seg-sub">${opt.detail}</span>`;
+      btn.addEventListener("click", () => {
+        audio.unlock();
+        const next = storage.updateSettings({ vfxQuality: opt.id });
+        applySettings(next);
+        audio.playUiClick();
+      });
+      setVfxGroupEl.appendChild(btn);
+    }
+  }
 }
 
 function updateSettingsUi() {
@@ -1199,6 +1228,22 @@ function updateSettingsUi() {
   if (setPerfBtn) {
     setPerfBtn.textContent = s.showPerf ? "▸ FPS COUNTER: ON" : "▸ FPS COUNTER: OFF";
     setPerfBtn.classList.toggle("primary", Boolean(s.showPerf));
+  }
+  if (setVfxGroupEl) {
+    const activeVfx = s.vfxQuality || SETTINGS_CONFIG.defaultVfxQuality || "high";
+    for (const btn of setVfxGroupEl.querySelectorAll(".seg-btn")) {
+      btn.classList.toggle("active", btn.dataset.vfx === activeVfx);
+    }
+  }
+  if (setPostfxBtn) {
+    const on = s.postFx !== false;
+    setPostfxBtn.textContent = on ? "▸ GLOW & VIGNETTE: ON" : "▸ GLOW & VIGNETTE: OFF";
+    setPostfxBtn.classList.toggle("primary", on);
+  }
+  if (setScanlinesBtn) {
+    const on = Boolean(s.scanlines);
+    setScanlinesBtn.textContent = on ? "▸ CRT SCANLINES: ON" : "▸ CRT SCANLINES: OFF";
+    setScanlinesBtn.classList.toggle("primary", on);
   }
 
   setMuteBtn.textContent = s.muted ? "▸ [×] AUDIO: MUTED" : "▸ [♪] AUDIO: ON";
@@ -2456,11 +2501,30 @@ function selectUpgrade(index) {
   );
 
   if (choice.id.startsWith("evolution:")) {
+    const evoId = choice.id.slice("evolution:".length);
+    const evoRamp =
+      EVOLUTIONS[evoId]?.vfx?.evoScreenPulse ||
+      EVOLUTIONS[evoId]?.vfx?.ramp ||
+      "bismuth_prism";
     audio.playEvolution();
-    particles.spawnPickupEffect(player.x, player.y, "evolution");
+    particles.spawnEvolutionSpectacle(player.x, player.y, evoRamp);
   } else if (choice.id === "bonus:heal") {
     audio.playHeal();
     particles.spawnPickupEffect(player.x, player.y, "heal");
+  } else if (choice.id.startsWith("weapon:")) {
+    const wId = choice.id.slice("weapon:".length);
+    const wRamp = WEAPONS[wId]?.vfx?.ramp || "ice_cyan";
+    particles.spawnPattern("expanding_ring", player.x, player.y, wRamp, {
+      endRadius: 8.5,
+      speed: 28,
+      prio: 6,
+    });
+    particles.spawnPattern("cross_star", player.x, player.y, wRamp, {
+      scale: 1.1,
+      arms: 4,
+      perArm: 2,
+      prio: 7,
+    });
   }
   updateHud();
 
@@ -2802,6 +2866,24 @@ if (setPerfBtn) {
     audio.playUiClick();
   });
 }
+if (setPostfxBtn) {
+  setPostfxBtn.addEventListener("click", () => {
+    audio.unlock();
+    const cur = storage.getSettings();
+    const next = storage.updateSettings({ postFx: cur.postFx === false });
+    applySettings(next);
+    audio.playUiClick();
+  });
+}
+if (setScanlinesBtn) {
+  setScanlinesBtn.addEventListener("click", () => {
+    audio.unlock();
+    const cur = storage.getSettings();
+    const next = storage.updateSettings({ scanlines: !cur.scanlines });
+    applySettings(next);
+    audio.playUiClick();
+  });
+}
 setVolDownBtn.addEventListener("click", () => adjustVolume(-SETTINGS_CONFIG.volumeStep));
 setVolUpBtn.addEventListener("click", () => adjustVolume(SETTINGS_CONFIG.volumeStep));
 
@@ -3112,7 +3194,7 @@ window.survivorBot = {
     const buildList = Object.keys(BUILD_PROFILES).join(" | ");
     console.info(
       [
-        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.1) ===",
+        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.2) ===",
         "All bot runs are sandbox-isolated and never modify localStorage or Compendium.",
         `Skills: "human_optimal" (200–250 ms human-like) | "superhuman" | "average" | "afk"`,
         `Builds: ${buildList}`,
@@ -3320,6 +3402,57 @@ window.survivorDebug = {
     console.info(`Max DPR set: ${next.maxDpr} (active ${grid.dpr}).`);
     return next.maxDpr;
   },
+  setVfxQuality(quality = "overdrive") {
+    const next = storage.updateSettings({ vfxQuality: quality });
+    applySettings(next);
+    console.info(`VFX quality set: "${next.vfxQuality}" ("low" | "high" | "overdrive").`);
+    return next.vfxQuality;
+  },
+  setPostFx(enabled = true) {
+    const next = storage.updateSettings({ postFx: Boolean(enabled) });
+    applySettings(next);
+    console.info(`Post-FX (Glow & Vignette): ${next.postFx ? "ON" : "OFF"}.`);
+    return next.postFx;
+  },
+  setScanlines(enabled = false) {
+    const next = storage.updateSettings({ scanlines: Boolean(enabled) });
+    applySettings(next);
+    console.info(`CRT Scanlines: ${next.scanlines ? "ON" : "OFF"}.`);
+    return next.scanlines;
+  },
+  vfxStats() {
+    const info = {
+      ...particles.getVfxStats(),
+      atlasGlyphs: grid.lastStats.atlasGlyphs,
+      atlasPages: grid.lastStats.atlasPages,
+      atlasMaxSlots: grid.lastStats.atlasMaxSlots,
+    };
+    console.info("VFX & Atlas:", info);
+    return info;
+  },
+  triggerEvolutionBurst(evoId = "supernova") {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    audio.unlock();
+    const ramp = EVOLUTIONS[evoId]?.vfx?.evoScreenPulse || EVOLUTIONS[evoId]?.vfx?.ramp || "bismuth_prism";
+    audio.playEvolution();
+    particles.spawnEvolutionSpectacle(player.x, player.y, ramp);
+    console.info(`Triggered evolution spectacle ("${evoId}", ramp="${ramp}").`);
+  },
+  triggerMultiKill(tier = 3) {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    particles.spawnMultiKillBurst(player.x, player.y, Math.max(1, Math.min(3, Math.floor(tier || 3))));
+    console.info(`Triggered Multi-Kill Resonance tier ${tier}.`);
+  },
+  triggerBossDeathFx(rampId = "bismuth_prism") {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    particles.spawnBossDeathSequence(player.x, player.y - 4, rampId);
+    console.info(`Triggered Boss Death Supernova (ramp="${rampId}").`);
+  },
+  triggerStageSweep(rampId = "bismuth_prism") {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    particles.spawnStageSweep(player.x, player.y, grid.cols, grid.rows, rampId);
+    console.info(`Triggered Stage Sweep (ramp="${rampId}").`);
+  },
   async pwaStatus() {
     const supported = "serviceWorker" in navigator;
     const reg = supported ? await navigator.serviceWorker.getRegistration() : null;
@@ -3328,7 +3461,7 @@ window.survivorDebug = {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     const info = {
-      version: "v1.1",
+      version: "v1.2",
       standalone,
       swSupported: supported,
       swActive: Boolean(reg?.active),
@@ -3778,7 +3911,12 @@ function handleLiveBotUpgrades(chestOpened) {
     if (choices[idx]) {
       upgrades.applyChoice(choices[idx].id, player, weapons, false);
       if (choices[idx].id.startsWith("evolution:")) {
-        particles.spawnPickupEffect(player.x, player.y, "evolution");
+        const evoId = choices[idx].id.slice("evolution:".length);
+        const evoRamp =
+          EVOLUTIONS[evoId]?.vfx?.evoScreenPulse ||
+          EVOLUTIONS[evoId]?.vfx?.ramp ||
+          "bismuth_prism";
+        particles.spawnEvolutionSpectacle(player.x, player.y, evoRamp);
       }
     }
   }
@@ -3815,12 +3953,25 @@ function recordPerfFrame(now, rawFrameMs, simMs, drawMs) {
   perf.sumSimMs = 0;
   perf.sumDrawMs = 0;
 
+  // Automaattinen FPS-suoja Androidin massaparvissa (leikkaa pikkukipinöitä, säilyttää isot kohtaukset)
+  if (gameState === "playing") {
+    if (perf.avgFrameMs > 24.0) {
+      particles.setPerfThrottle(0.45);
+    } else if (perf.avgFrameMs > 18.5) {
+      particles.setPerfThrottle(0.68);
+    } else if (perf.avgFrameMs < 14.5) {
+      particles.setPerfThrottle(1.0);
+    }
+  } else {
+    particles.setPerfThrottle(1.0);
+  }
+
   if (!perfOverlayEnabled || !perfOverlayEl) return;
 
   const g = grid.lastStats;
-  const modeTag = g.renderMode === "atlas" ? `ATL:${g.atlasGlyphs}` : "BATCH";
+  const modeTag = g.renderMode === "atlas" ? `ATL:${g.atlasGlyphs}(${g.atlasPages}/8)` : "BATCH";
   const line1 = `${Math.round(perf.fps)} FPS │ ${perf.avgFrameMs.toFixed(1)}ms (pk ${perf.peakFrameMs.toFixed(1)}) │ S:${perf.avgSimMs.toFixed(1)} D:${perf.avgDrawMs.toFixed(1)}`;
-  const line2 = `E:${enemies.list.length} P:${enemies.projectiles.length} XP:${pickups.list.length} PT:${particles.list.length} │ C:${g.drawnCells} ${modeTag} dpr:${g.dpr.toFixed(1)}`;
+  const line2 = `E:${enemies.list.length} P:${enemies.projectiles.length} PT:${particles.list.length} DC:${particles.activeDecalCount} │ C:${g.drawnCells} ${modeTag} dpr:${g.dpr.toFixed(1)}`;
   const text = `${line1}\n${line2}`;
   if (perf.lastText !== text) {
     perf.lastText = text;
@@ -3944,15 +4095,23 @@ function loop(now) {
   if (showingMenuBackdrop) {
     menuCamX += frameDt * 1.3;
     menuCamY += frameDt * 0.55;
+    grid.setShake(0, 0);
+    grid.setRimFlash(null, 0);
     grid.clear();
     grid.drawTerrain(menuCamX, menuCamY);
     grid.render();
   } else {
     const camX = player.x;
     const camY = player.y;
+    const camFx =
+      gameState === "playing"
+        ? particles.consumeCameraFx(frameDt)
+        : { shakeX: 0, shakeY: 0, rimColor: null, rimAlpha: 0 };
 
+    grid.setShake(camFx.shakeX, camFx.shakeY);
+    grid.setRimFlash(camFx.rimColor, camFx.rimAlpha);
     grid.clear();
-    grid.drawTerrain(camX, camY);
+    grid.drawTerrain(camX, camY, waves.getCurrentBiomeTint());
     pickups.draw(grid, camX, camY);
     particles.draw(grid, camX, camY);
     enemies.draw(grid, camX, camY);

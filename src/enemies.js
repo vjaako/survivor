@@ -134,6 +134,8 @@ export class EnemyManager {
       color: isElite ? PALETTE.dangerWarning : base.color,
       hpTiers: base.hpTiers || PALETTE.enemyHpTiers,
       material: base.material,
+      vfxMaterial: base.vfx?.material || base.material || "flesh",
+      vfxRamp: base.vfx?.ramp || null,
       size: base.size || 1,
       hitRadius: base.hitRadius || 0.55,
       knockbackResist: isElite
@@ -183,6 +185,7 @@ export class EnemyManager {
       enemy.pullTriggered = false;
       enemy.slamGapAngle = 0;
       enemy.volleyAngle = 0;
+      enemy.vfxThresholdsHit = 0;
     }
 
     return enemy;
@@ -394,6 +397,11 @@ export class EnemyManager {
       }
     }
 
+    const hpBefore = enemy.hp;
+    enemy.lastHitHpBefore = hpBefore;
+    enemy.lastHitApplied = applied;
+    enemy.lastHitDirX = knockbackX;
+    enemy.lastHitDirY = knockbackY;
     enemy.hp -= applied;
     enemy.hitsTaken = (enemy.hitsTaken || 0) + 1;
     if (applied > (enemy.maxSingleHit || 0)) {
@@ -1196,7 +1204,7 @@ export class EnemyManager {
     }
   }
 
-  updateHazardZones(dt, playerX, playerY) {
+  updateHazardZones(dt, playerX, playerY, particles = null) {
     for (let i = this.hazardZones.length - 1; i >= 0; i--) {
       const z = this.hazardZones[i];
       z.timer -= dt;
@@ -1204,6 +1212,14 @@ export class EnemyManager {
         if (z.timer <= 0) {
           z.state = "active";
           z.timer = z.activeDuration;
+          if (particles) {
+            particles.spawnPattern("shatter_shards", z.x, z.y, "ember_amber", {
+              scale: 1.15,
+              count: 7,
+              prio: 6,
+            });
+            particles.triggerShake(1.3);
+          }
         }
       } else if (z.timer <= 0) {
         this.hazardZones.splice(i, 1);
@@ -1252,6 +1268,20 @@ export class EnemyManager {
       const speedMult = this.getSpeedMult(enemy);
 
       if (enemy.isBoss) {
+        if (particles && enemy.hp > 0) {
+          const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
+          const mask = enemy.vfxThresholdsHit || 0;
+          if (hpRatio <= 0.75 && !(mask & 1)) {
+            enemy.vfxThresholdsHit = mask | 1;
+            particles.spawnBossThresholdPulse(enemy.x, enemy.y, 0.75, enemy.vfxRamp || "ember_amber");
+          } else if (hpRatio <= 0.5 && !(mask & 2)) {
+            enemy.vfxThresholdsHit = mask | 2;
+            particles.spawnBossThresholdPulse(enemy.x, enemy.y, 0.5, enemy.vfxRamp || "sakura_spark");
+          } else if (hpRatio <= 0.25 && !(mask & 4)) {
+            enemy.vfxThresholdsHit = mask | 4;
+            particles.spawnBossThresholdPulse(enemy.x, enemy.y, 0.25, "bismuth_prism");
+          }
+        }
         const res = this.updateBoss(enemy, dt, dx, dy, dist, speedMult, particles, audio);
         if (res) {
           playerPullX += res.pullX;
@@ -1271,7 +1301,7 @@ export class EnemyManager {
     this.keepBossClearance();
     this.updateProjectiles(dt, playerX, playerY);
     this.updateHazardRings(dt, playerX, playerY);
-    this.updateHazardZones(dt, playerX, playerY);
+    this.updateHazardZones(dt, playerX, playerY, particles);
     this.pruneDistantEnemies(playerX, playerY);
 
     return { playerPullX, playerPullY };
@@ -1480,8 +1510,14 @@ export class EnemyManager {
         const startX = Math.round(sx - (w - 1) / 2);
         const startY = Math.round(sy - (h - 1) / 2);
 
+        const bossEnraged =
+          enemy.isBoss &&
+          enemy.hp / Math.max(1, enemy.maxHp) <= 0.25 &&
+          Math.floor(this.animTime * 10) % 2 === 0;
         const multiBg = enemy.isBoss
-          ? PALETTE.bossBg
+          ? bossEnraged
+            ? PALETTE.hazardZoneHotBg
+            : PALETTE.bossBg
           : enemy.isElite
             ? PALETTE.eliteBg
             : null;

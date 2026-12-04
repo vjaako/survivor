@@ -25,6 +25,8 @@ export class GridBuffer {
     this.maxDpr = 2;
     this.dpr = 1;
     this.renderMode = "atlas"; // "atlas" | "batched"
+    this.glowEnabled = true;
+    this.glowBlurPx = 0;
 
     this.viewW = 1;
     this.viewH = 1;
@@ -58,6 +60,12 @@ export class GridBuffer {
     this.colPxX = new Int32Array(0);
     this.rowPxY = new Int32Array(0);
 
+    // Visuaaliset kameratehosteet (0-kuorma kun pois päältä, 0 vaikutusta simulaatioon)
+    this.shakeX = 0;
+    this.shakeY = 0;
+    this.rimColor = null;
+    this.rimAlpha = 0;
+
     // Offscreen-glyfiatlas (on-demand, 0 merkkijonoallokaatiota per solu)
     this.atlasSupported = typeof document !== "undefined";
     this.atlasPages = [];
@@ -84,6 +92,7 @@ export class GridBuffer {
       bgCells: 0,
       atlasGlyphs: 0,
       atlasPages: 0,
+      atlasMaxSlots: 0,
     };
 
     if (typeof document !== "undefined" && document.fonts?.ready) {
@@ -116,6 +125,27 @@ export class GridBuffer {
     this.renderMode = next;
     this.lastStats.renderMode = next;
     return next;
+  }
+
+  setGlowEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (next === this.glowEnabled) return next;
+    this.glowEnabled = next;
+    this.resize();
+    return next;
+  }
+
+  setShake(offsetX = 0, offsetY = 0) {
+    const maxPx = 6 * this.dpr;
+    const ox = Math.round(offsetX * this.dpr);
+    const oy = Math.round(offsetY * this.dpr);
+    this.shakeX = Math.max(-maxPx, Math.min(maxPx, ox));
+    this.shakeY = Math.max(-maxPx, Math.min(maxPx, oy));
+  }
+
+  setRimFlash(color = null, alpha = 0) {
+    this.rimColor = color || null;
+    this.rimAlpha = Math.max(0, Math.min(0.85, Number(alpha) || 0));
   }
 
   clearAtlas() {
@@ -156,7 +186,6 @@ export class GridBuffer {
     this.ctx.textBaseline = "top";
     this.ctx.imageSmoothingEnabled = false;
 
-    // Skaalataan solukoko tarkalleen v0.7.6:n kaavalla, jotta cols/rows pysyy muuttumattomana
     const safeCols = Math.max(20, this.targetCols);
     const rawCellW = w / safeCols;
     const maxCellW = 24 * (GRID_CONFIG.targetCols / safeCols);
@@ -193,8 +222,11 @@ export class GridBuffer {
     this.fontRegular = `${this.fontPx}px ${FONT_STACK}`;
     this.fontBold = `700 ${this.fontPx}px ${FONT_STACK}`;
 
-    this.padPxX = Math.max(2, Math.ceil(2 * dpr));
-    this.padPxY = Math.max(1, Math.ceil(1.5 * dpr));
+    const glowPadX = this.glowEnabled ? Math.max(4, Math.ceil(4.5 * dpr)) : 0;
+    const glowPadY = this.glowEnabled ? Math.max(3, Math.ceil(3.5 * dpr)) : 0;
+    this.glowBlurPx = this.glowEnabled ? Math.max(2, Math.round(4.2 * dpr)) : 0;
+    this.padPxX = Math.max(2, Math.ceil(2 * dpr)) + glowPadX;
+    this.padPxY = Math.max(1, Math.ceil(1.5 * dpr)) + glowPadY;
     this.slotW = Math.ceil(this.cellW * dpr) + this.padPxX * 2;
     this.slotH = Math.ceil(this.cellH * dpr) + this.padPxY * 2;
 
@@ -209,7 +241,6 @@ export class GridBuffer {
     this.bgCount = 0;
   }
 
-  // Kirjoittaa solun taustakorostuksen erillisellä prioriteetilla (ei peity tavallisista merkeistä)
   setBg(gx, gy, bgColor, bgPrio = 1) {
     if (!bgColor) return;
     const x = Math.floor(gx);
@@ -227,7 +258,6 @@ export class GridBuffer {
     this.bgPrios[idx] = p;
   }
 
-  // Kirjoittaa merkin ruutuun vain, jos prioriteetti on suurempi tai yhtä suuri
   setCell(gx, gy, ch, color, prio = 1, bgColor = null, bold = false) {
     if (!ch || ch === " ") return;
     const x = Math.floor(gx);
@@ -259,8 +289,8 @@ export class GridBuffer {
     }
   }
 
-  // Piirtää himmeät, maailmakoordinaatteihin lukitut maastomerkit (prio 1)
-  drawTerrain(camX, camY) {
+  // Piirtää himmeät, maailmakoordinaatteihin lukitut maastomerkit (prio 1) + vaihekohtaisen biomisävyn
+  drawTerrain(camX, camY, terrainTint = null) {
     if (!TERRAIN_CONFIG.enabled) return;
 
     const cols = this.cols;
@@ -278,8 +308,9 @@ export class GridBuffer {
     );
     const chars = TERRAIN_CONFIG.chars;
     const charLen = chars.length;
-    const dimColor = PALETTE.terrainDim;
-    const mainColor = PALETTE.terrain;
+    const dimColor = (terrainTint && terrainTint.dim) || PALETTE.terrainDim;
+    const mainColor = (terrainTint && terrainTint.main) || PALETTE.terrain;
+    const crossColor = (terrainTint && terrainTint.cross) || dimColor;
 
     for (let wy = startWy; wy <= endWy; wy++) {
       const sy = centerY + (wy - camY);
@@ -298,6 +329,7 @@ export class GridBuffer {
 
         if (isGridY && wx % step === 0) {
           ch = "+";
+          color = crossColor;
         } else {
           const h = hashCell(wx, wy);
           if (h % 10000 < threshold) {
@@ -359,9 +391,23 @@ export class GridBuffer {
     const page = this.atlasPages[pageIdx];
     const pctx = page.ctx;
 
+    pctx.save();
+    pctx.beginPath();
+    pctx.rect(sx, sy, this.slotW, this.slotH);
+    pctx.clip();
     pctx.font = isBold ? this.fontBold : this.fontRegular;
     pctx.fillStyle = color;
+    if (isBold && this.glowEnabled && this.glowBlurPx > 0) {
+      pctx.shadowColor = color;
+      pctx.shadowBlur = this.glowBlurPx;
+      pctx.shadowOffsetX = 0;
+      pctx.shadowOffsetY = 0;
+      pctx.fillText(ch, sx + this.padPxX, sy + this.padPxY);
+      pctx.shadowBlur = 0;
+      pctx.shadowColor = "transparent";
+    }
     pctx.fillText(ch, sx + this.padPxX, sy + this.padPxY);
+    pctx.restore();
 
     entry = { page: page.canvas, sx, sy };
     charMap.set(ch, entry);
@@ -507,10 +553,27 @@ export class GridBuffer {
     }
   }
 
+  renderRimFlash(ctx) {
+    if (!this.rimColor || this.rimAlpha <= 0.01) return;
+    const borderPx = Math.max(2, Math.round(3 * this.dpr));
+    ctx.save();
+    ctx.globalAlpha = this.rimAlpha;
+    ctx.strokeStyle = this.rimColor;
+    ctx.lineWidth = borderPx * 2;
+    ctx.strokeRect(0, 0, this.pixelW, this.pixelH);
+    ctx.restore();
+  }
+
   render() {
     const ctx = this.ctx;
     ctx.fillStyle = PALETTE.bg;
     ctx.fillRect(0, 0, this.pixelW, this.pixelH);
+
+    const hasShake = this.shakeX !== 0 || this.shakeY !== 0;
+    if (hasShake) {
+      ctx.save();
+      ctx.translate(this.shakeX, this.shakeY);
+    }
 
     this.renderBackgrounds(ctx);
 
@@ -519,6 +582,12 @@ export class GridBuffer {
     } else {
       this.renderBatched(ctx);
     }
+
+    if (hasShake) {
+      ctx.restore();
+    }
+
+    this.renderRimFlash(ctx);
 
     this.lastStats.cols = this.cols;
     this.lastStats.rows = this.rows;
@@ -529,6 +598,7 @@ export class GridBuffer {
     this.lastStats.bgCells = this.bgCount;
     this.lastStats.atlasGlyphs = this.atlasGlyphCount;
     this.lastStats.atlasPages = this.atlasPages.length;
+    this.lastStats.atlasMaxSlots = this.atlasSlotsPerPage * MAX_ATLAS_PAGES;
   }
 
   getStats() {

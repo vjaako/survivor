@@ -1,4 +1,4 @@
-import { WAVE_CONFIG, ENEMY_CONFIG, ENEMY_TYPES, CREDIT_COIN_CONFIG, PALETTE } from "./config.js";
+import { WAVE_CONFIG, ENEMY_CONFIG, ENEMY_TYPES, CREDIT_COIN_CONFIG, PALETTE, VFX_STAGE_BIOMES } from "./config.js";
 
 export class WaveManager {
   constructor() {
@@ -40,6 +40,13 @@ export class WaveManager {
     if (this.activeStage) return this.activeStage;
     const timeline = this.getTimeline();
     return timeline[Math.min(this.stageIndex, Math.max(0, timeline.length - 1))] || null;
+  }
+
+  getCurrentBiomeTint() {
+    const stage = this.getCurrentStage();
+    if (stage?.vfx?.terrainTint) return stage.vfx.terrainTint;
+    const biome = VFX_STAGE_BIOMES[this.stageIndex % VFX_STAGE_BIOMES.length];
+    return biome ? { dim: biome.dim, main: biome.main, cross: biome.cross } : null;
   }
 
   getStageSummary() {
@@ -114,6 +121,15 @@ export class WaveManager {
         batchMax: 4,
         hpScale: bgHpScale,
         weights: cfg.bossBgWeights || { swarmer: 30, runner: 25, charger: 25, shooter: 20 },
+        vfx: (() => {
+          const b = VFX_STAGE_BIOMES[(this.endlessBossIndex * 3 + 3) % VFX_STAGE_BIOMES.length];
+          return {
+            biomeId: b.id,
+            terrainTint: { dim: b.dim, main: b.main, cross: b.cross },
+            transitionSweepRamp: "bismuth_prism",
+            formationWarpRamp: "solar_gold",
+          };
+        })(),
       };
     }
 
@@ -156,6 +172,15 @@ export class WaveManager {
       hpScale,
       weights: cfg.weights,
       formations,
+      vfx: (() => {
+        const b = VFX_STAGE_BIOMES[(waveNum + 2) % VFX_STAGE_BIOMES.length];
+        return {
+          biomeId: b.id,
+          terrainTint: { dim: b.dim, main: b.main, cross: b.cross },
+          transitionSweepRamp: b.sweepRamp,
+          formationWarpRamp: b.sweepRamp,
+        };
+      })(),
     };
   }
 
@@ -221,6 +246,7 @@ export class WaveManager {
           subtitle: stage.subtitle || "",
           color: PALETTE.dangerWarning,
           duration: 3.4,
+          vfxSweepRamp: stage.vfx?.transitionSweepRamp || "solar_gold",
         });
       }
       return;
@@ -254,6 +280,7 @@ export class WaveManager {
         subtitle: stage.subtitle || "",
         color: this.endlessMode ? PALETTE.gold : PALETTE.weaponIce,
         duration: 3.2,
+        vfxSweepRamp: stage.vfx?.transitionSweepRamp || (this.endlessMode ? "bismuth_prism" : "ice_cyan"),
       });
       if (this.stageIndex > 0 || this.endlessMode) {
         audio?.playStageAlert("stage");
@@ -317,18 +344,33 @@ export class WaveManager {
     return true;
   }
 
-  addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, isElite = false) {
-    // Sallitaan pieni +12 jousto katon yli, jotta muodostelman muoto säilyy tunnistettavana
+  addFormationUnit(
+    enemyManager,
+    typeId,
+    x,
+    y,
+    hpScale,
+    playerX,
+    playerY,
+    isElite = false,
+    particles = null,
+    warpRamp = "ember_amber",
+    emitWarp = false
+  ) {
+    // Sallitaan pieni jousto katon yli, jotta muodostelman muoto säilyy tunnistettavana
     if (enemyManager.list.length >= enemyManager.maxEnemies + 90) return false;
     if (!this.canPlaceFormationUnit(enemyManager, x, y, playerX, playerY)) return false;
 
     const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.swarmer;
     enemyManager.list.push(enemyManager.createEnemy(base, x, y, hpScale, { isElite }));
+    if (emitWarp && particles) {
+      particles.spawnFormationWarp(x, y, isElite ? "solar_gold" : warpRamp);
+    }
     return true;
   }
 
   // Muodostelma 1: Piiritysrengas pelaajan ympärille (+ mahdolliset eliittikärjet)
-  spawnRingFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
+  spawnRingFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles = null, warpRamp = "ember_amber") {
     const count = Math.max(8, Math.min(96, comp.count || 14));
     const mainType = comp.main || "swarmer";
     const accentType = comp.accent || null;
@@ -343,7 +385,7 @@ export class WaveManager {
       const typeId = accentType && i % 4 === 0 ? accentType : mainType;
       const x = playerX + Math.cos(a) * radius;
       const y = playerY + Math.sin(a) * radius;
-      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, false)) {
+      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, false, particles, warpRamp, i % 4 === 0)) {
         spawned += 1;
       }
     }
@@ -353,7 +395,7 @@ export class WaveManager {
       const r = Math.max(10.5, radius - 1.0);
       const x = playerX + Math.cos(a) * r;
       const y = playerY + Math.sin(a) * r;
-      if (this.addFormationUnit(enemyManager, eliteType, x, y, hpScale, playerX, playerY, true)) {
+      if (this.addFormationUnit(enemyManager, eliteType, x, y, hpScale, playerX, playerY, true, particles, warpRamp, true)) {
         spawned += 1;
       }
     }
@@ -361,7 +403,7 @@ export class WaveManager {
   }
 
   // Muodostelma 2: Nopea rynnäkköryhmä (V-kiila) yhdeltä sivulta
-  spawnRushFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
+  spawnRushFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles = null, warpRamp = "ember_amber") {
     const count = Math.max(5, Math.min(64, comp.count || 8));
     const mainType = comp.main || "runner";
     const supportType = comp.support || mainType;
@@ -388,7 +430,7 @@ export class WaveManager {
       const y = anchorY + fy * backShift + py * lateralShift;
       const isElite = i < eliteCount;
       const typeId = isElite ? eliteType : i < Math.ceil(count * 0.65) ? mainType : supportType;
-      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, isElite)) {
+      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, isElite, particles, warpRamp, isElite || i % 3 === 0)) {
         spawned += 1;
       }
     }
@@ -396,7 +438,7 @@ export class WaveManager {
   }
 
   // Muodostelma 3: 2x2-tankkien/jakautujien eturintama + ampujat/saattue takana
-  spawnPhalanxFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
+  spawnPhalanxFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles = null, warpRamp = "ember_amber") {
     const frontType = comp.front || "tank";
     const backType = comp.back || "shooter";
     const frontCount = Math.max(2, Math.min(20, comp.frontCount || 3));
@@ -421,7 +463,7 @@ export class WaveManager {
       const x = frontCenterX + px * lateral;
       const y = frontCenterY + py * lateral;
       const isFrontElite = eliteType === frontType && i < eliteCount;
-      if (this.addFormationUnit(enemyManager, frontType, x, y, hpScale, playerX, playerY, isFrontElite)) {
+      if (this.addFormationUnit(enemyManager, frontType, x, y, hpScale, playerX, playerY, isFrontElite, particles, warpRamp, isFrontElite || i % 2 === 0)) {
         spawned += 1;
       }
     }
@@ -437,7 +479,7 @@ export class WaveManager {
       const makeElite = eliteType !== frontType && backElitesPlaced < eliteCount;
       if (makeElite) backElitesPlaced += 1;
       const typeId = makeElite ? eliteType : backType;
-      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, makeElite)) {
+      if (this.addFormationUnit(enemyManager, typeId, x, y, hpScale, playerX, playerY, makeElite, particles, warpRamp, makeElite || i % 3 === 0)) {
         spawned += 1;
       }
     }
@@ -446,7 +488,7 @@ export class WaveManager {
   }
 
   // Muodostelma 4: Ristituli vastakkaisilta sivuilta (tai 4 suunnasta)
-  spawnCrossfireFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp) {
+  spawnCrossfireFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles = null, warpRamp = "ember_amber") {
     const shooterType = comp.shooter || "shooter";
     const escortType = comp.escort || "swarmer";
     const perSide = Math.max(2, Math.min(20, comp.perSide || 3));
@@ -490,7 +532,7 @@ export class WaveManager {
             : i % 2 === 0
               ? shooterType
               : escortType;
-        if (this.addFormationUnit(enemyManager, typeId, sx, sy, hpScale, playerX, playerY, makeElite)) {
+        if (this.addFormationUnit(enemyManager, typeId, sx, sy, hpScale, playerX, playerY, makeElite, particles, warpRamp, makeElite || i % 3 === 0)) {
           spawned += 1;
         }
       }
@@ -500,7 +542,7 @@ export class WaveManager {
       const a = angles[k % angles.length] + 0.28;
       const sx = playerX + Math.cos(a) * 14.5;
       const sy = playerY + Math.sin(a) * 14.5;
-      if (this.addFormationUnit(enemyManager, eliteType, sx, sy, hpScale, playerX, playerY, true)) {
+      if (this.addFormationUnit(enemyManager, eliteType, sx, sy, hpScale, playerX, playerY, true, particles, warpRamp, true)) {
         spawned += 1;
       }
     }
@@ -518,7 +560,8 @@ export class WaveManager {
     hpScale = 1,
     customComposition = null,
     labelOverride = null,
-    audio = null
+    audio = null,
+    particles = null
   ) {
     const def = WAVE_CONFIG.formations[formationId];
     if (!def) return 0;
@@ -528,15 +571,16 @@ export class WaveManager {
       ...(customComposition || {}),
     };
 
+    const warpRamp = this.getCurrentStage()?.vfx?.formationWarpRamp || "ember_amber";
     let count = 0;
     if (formationId === "ring") {
-      count = this.spawnRingFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp);
+      count = this.spawnRingFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles, warpRamp);
     } else if (formationId === "rush") {
-      count = this.spawnRushFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp);
+      count = this.spawnRushFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles, warpRamp);
     } else if (formationId === "phalanx") {
-      count = this.spawnPhalanxFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp);
+      count = this.spawnPhalanxFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles, warpRamp);
     } else if (formationId === "crossfire") {
-      count = this.spawnCrossfireFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp);
+      count = this.spawnCrossfireFormation(enemyManager, cols, rows, playerX, playerY, hpScale, comp, particles, warpRamp);
     }
 
     if (count > 0) {
@@ -549,6 +593,7 @@ export class WaveManager {
         duration: 2.8,
       });
       audio?.playStageAlert("formation");
+      particles?.triggerRimFlash(def.color || PALETTE.dangerOrange, 0.32);
     }
 
     return count;
@@ -654,7 +699,7 @@ export class WaveManager {
     }
   }
 
-  update(dt, elapsedTime, enemyManager, cols, rows, playerX, playerY, audio) {
+  update(dt, elapsedTime, enemyManager, cols, rows, playerX, playerY, audio, particles = null) {
     // Aloitetaan aikajanan ensimmäinen vaihe vasta pelin käynnistyessä
     if (!this.stageAnnounced) {
       this.beginTimelineStage(0, audio, true);
@@ -736,7 +781,8 @@ export class WaveManager {
             stage.hpScale || 1,
             item.composition,
             item.label,
-            audio
+            audio,
+            particles
           );
         }
       }

@@ -144,6 +144,9 @@ export class StorageManager {
         volume: SETTINGS_CONFIG.defaultVolume,
         maxDpr: SETTINGS_CONFIG.defaultMaxDpr ?? 2,
         showPerf: Boolean(SETTINGS_CONFIG.defaultShowPerf),
+        vfxQuality: SETTINGS_CONFIG.defaultVfxQuality || "high",
+        postFx: SETTINGS_CONFIG.defaultPostFx !== false,
+        scanlines: Boolean(SETTINGS_CONFIG.defaultScanlines),
       },
       stats: {
         bestTime: 0,
@@ -211,6 +214,19 @@ export class StorageManager {
           typeof rawSettings.showPerf === "boolean"
             ? rawSettings.showPerf
             : def.settings.showPerf,
+        vfxQuality: (SETTINGS_CONFIG.vfxOptions || []).some(
+          (o) => o.id === rawSettings.vfxQuality
+        )
+          ? rawSettings.vfxQuality
+          : def.settings.vfxQuality,
+        postFx:
+          typeof rawSettings.postFx === "boolean"
+            ? rawSettings.postFx
+            : def.settings.postFx,
+        scanlines:
+          typeof rawSettings.scanlines === "boolean"
+            ? rawSettings.scanlines
+            : def.settings.scanlines,
       },
       stats: (() => {
         const bestTime = clampNumber(rawStats.bestTime, 0, 1e8, 0);
