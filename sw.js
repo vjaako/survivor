@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.2.0";
+const CACHE_VERSION = "v1.3.0";
 const CACHE_NAME = `survivor-unicode-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [
@@ -17,6 +17,7 @@ const PRECACHE_ASSETS = [
   "./src/compendium.js",
   "./src/particles.js",
   "./src/audio.js",
+  "./src/music.js",
   "./src/sim.js",
   "./src/rng.js",
   "./src/player.js",

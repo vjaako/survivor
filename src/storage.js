@@ -142,6 +142,8 @@ export class StorageManager {
         joystickRadiusPx: SETTINGS_CONFIG.defaultJoystickRadiusPx,
         muted: Boolean(AUDIO_CONFIG.defaultMuted),
         volume: SETTINGS_CONFIG.defaultVolume,
+        musicMuted: Boolean(AUDIO_CONFIG.defaultMuted),
+        musicVolume: SETTINGS_CONFIG.defaultMusicVolume ?? 0.7,
         maxDpr: SETTINGS_CONFIG.defaultMaxDpr ?? 2,
         showPerf: Boolean(SETTINGS_CONFIG.defaultShowPerf),
         vfxQuality: SETTINGS_CONFIG.defaultVfxQuality || "high",
@@ -204,6 +206,16 @@ export class StorageManager {
         volume:
           Math.round(clampNumber(rawSettings.volume, 0, 1, def.settings.volume) * 100) /
           100,
+        musicMuted:
+          typeof rawSettings.musicMuted === "boolean"
+            ? rawSettings.musicMuted
+            : typeof rawSettings.muted === "boolean"
+              ? rawSettings.muted
+              : def.settings.musicMuted,
+        musicVolume:
+          Math.round(
+            clampNumber(rawSettings.musicVolume, 0, 1, def.settings.musicVolume) * 100
+          ) / 100,
         maxDpr: snapToOptions(
           SETTINGS_CONFIG.dprOptions,
           "maxDpr",

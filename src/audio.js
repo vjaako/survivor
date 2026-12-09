@@ -1,4 +1,5 @@
 import { AUDIO_CONFIG, SETTINGS_CONFIG } from "./config.js";
+import { MusicEngine } from "./music.js";
 
 export class AudioManager {
   constructor() {
@@ -6,10 +7,21 @@ export class AudioManager {
     this.masterGain = null;
     this.muted = Boolean(AUDIO_CONFIG.defaultMuted);
     this.volume = SETTINGS_CONFIG.defaultVolume;
+    this.musicMuted = Boolean(AUDIO_CONFIG.defaultMuted);
+    this.musicVolume = SETTINGS_CONFIG.defaultMusicVolume ?? 0.7;
     this.unlocked = false;
+    this.appHidden = false;
     this.lastPlayed = new Map();
     this.xpStreak = 0;
     this.lastXpAt = 0;
+
+    this.music = new MusicEngine();
+    this.desiredMusic = {
+      trackId: "menu_stanza",
+      intensity: "ambient",
+      ducked: false,
+      paused: false,
+    };
   }
 
   getEffectiveMasterGain() {
@@ -29,6 +41,39 @@ export class AudioManager {
     }
   }
 
+  syncMusicSettings() {
+    try {
+      this.music.setVolume(this.musicVolume);
+      this.music.setMuted(this.musicMuted);
+      this._syncMusicPlayback(false);
+    } catch {
+      // Virhesuojattu
+    }
+  }
+
+  _syncMusicPlayback(forceImmediate = false) {
+    if (!this.unlocked || !this.ctx) return;
+    const d = this.desiredMusic;
+    const shouldPause = this.appHidden || Boolean(d.paused);
+
+    this.music.attachContext(this.ctx);
+    this.music.setVolume(this.musicVolume);
+    this.music.setMuted(this.musicMuted);
+    this.music.setDucked(Boolean(d.ducked));
+
+    if (!this.music.playing) {
+      if (!shouldPause && !this.musicMuted && this.musicVolume > 0.0001) {
+        this.music.start(d.trackId, d.intensity);
+        this.music.setDucked(Boolean(d.ducked));
+      }
+      return;
+    }
+
+    this.music.setTrack(d.trackId, Boolean(forceImmediate));
+    this.music.setIntensity(d.intensity, Boolean(forceImmediate));
+    this.music.setPaused(shouldPause);
+  }
+
   unlock() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -39,27 +84,39 @@ export class AudioManager {
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.getEffectiveMasterGain();
         this.masterGain.connect(this.ctx.destination);
+        this.music.attachContext(this.ctx);
       }
 
-      if (this.ctx.state === "suspended") {
+      if (!this.appHidden && this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
 
+      const firstUnlock = !this.unlocked;
       this.unlocked = true;
+      if (firstUnlock || !this.music.playing) {
+        this._syncMusicPlayback(firstUnlock);
+      }
       return true;
     } catch {
       return false;
     }
   }
 
-  applySettings({ muted, volume } = {}) {
+  applySettings({ muted, volume, musicMuted, musicVolume } = {}) {
     if (typeof muted === "boolean") {
       this.muted = muted;
     }
     if (typeof volume === "number" && Number.isFinite(volume)) {
       this.volume = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
     }
+    if (typeof musicMuted === "boolean") {
+      this.musicMuted = musicMuted;
+    }
+    if (typeof musicVolume === "number" && Number.isFinite(musicVolume)) {
+      this.musicVolume = Math.max(0, Math.min(1, Math.round(musicVolume * 100) / 100));
+    }
     this.syncMasterGain();
+    this.syncMusicSettings();
   }
 
   setMuted(flag) {
@@ -89,6 +146,88 @@ export class AudioManager {
     return this.volume;
   }
 
+  setMusicMuted(flag) {
+    this.musicMuted = Boolean(flag);
+    this.syncMusicSettings();
+  }
+
+  isMusicMuted() {
+    return this.musicMuted;
+  }
+
+  setMusicVolume(vol) {
+    const num = Number(vol);
+    if (!Number.isFinite(num)) return this.musicVolume;
+    this.musicVolume = Math.max(0, Math.min(1, Math.round(num * 100) / 100));
+    this.syncMusicSettings();
+    return this.musicVolume;
+  }
+
+  getMusicVolume() {
+    return this.musicVolume;
+  }
+
+  isAllMuted() {
+    const sfxOff = this.muted || this.volume <= 0;
+    const musicOff = this.musicMuted || this.musicVolume <= 0;
+    return sfxOff && musicOff;
+  }
+
+  syncMusicState({ trackId, intensity, ducked, paused, immediate = false } = {}) {
+    if (typeof trackId === "string" && trackId) {
+      this.desiredMusic.trackId = trackId;
+    }
+    if (typeof intensity === "string" && intensity) {
+      this.desiredMusic.intensity = intensity;
+    }
+    if (typeof ducked === "boolean") {
+      this.desiredMusic.ducked = ducked;
+    }
+    if (typeof paused === "boolean") {
+      this.desiredMusic.paused = paused;
+    }
+    this._syncMusicPlayback(immediate);
+  }
+
+  setAppHidden(hidden) {
+    const next = Boolean(hidden);
+    if (this.appHidden === next) return;
+    this.appHidden = next;
+    try {
+      if (next) {
+        this.music.setPaused(true);
+        if (this.ctx && this.ctx.state === "running") {
+          this.ctx.suspend().catch(() => {});
+        }
+      } else {
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+        this._syncMusicPlayback(false);
+      }
+    } catch {
+      // Virhesuojattu
+    }
+  }
+
+  getMusicStatus() {
+    const t = this.music.getTrack();
+    return {
+      trackId: this.music.trackId,
+      trackName: t.name,
+      intensity: this.music.intensity,
+      pendingTrackId: this.music.pendingTrackId,
+      pendingIntensity: this.music.pendingIntensity,
+      playing: this.music.playing,
+      paused: this.music.paused,
+      ducked: this.music.ducked,
+      musicMuted: this.musicMuted,
+      musicVolume: this.musicVolume,
+      sfxMuted: this.muted,
+      sfxVolume: this.volume,
+      activeVoices: this.music.activeVoices,
+    };
+  }
   canPlay(key, minGapMs = 45) {
     if (this.muted || this.volume <= 0 || !this.ctx || !this.masterGain) return false;
     if (this.ctx.state === "suspended") return false;

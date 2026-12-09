@@ -148,6 +148,10 @@ const setMuteBtn = document.getElementById("set-mute-btn");
 const setVolDownBtn = document.getElementById("set-vol-down");
 const setVolUpBtn = document.getElementById("set-vol-up");
 const setVolBarEl = document.getElementById("set-vol-bar");
+const setMusicMuteBtn = document.getElementById("set-music-mute-btn");
+const setMusicVolDownBtn = document.getElementById("set-music-vol-down");
+const setMusicVolUpBtn = document.getElementById("set-music-vol-up");
+const setMusicVolBarEl = document.getElementById("set-music-vol-bar");
 const setResetAskBtn = document.getElementById("set-reset-ask-btn");
 const setResetConfirmEl = document.getElementById("set-reset-confirm");
 const setResetYesBtn = document.getElementById("set-reset-yes-btn");
@@ -652,6 +656,7 @@ function resumeSavedRun() {
     openPauseMenu({ skipSave: true });
   }
 
+  syncGameMusic(true);
   audio.playUiClick();
   updateHud();
   return true;
@@ -912,6 +917,8 @@ function applySettings(settings) {
   audio.applySettings({
     muted: settings.muted,
     volume: settings.volume,
+    musicMuted: settings.musicMuted,
+    musicVolume: settings.musicVolume,
   });
 
   updateMuteUi();
@@ -1069,10 +1076,70 @@ function renderNearCompletion(wrapEl, listEl) {
   wrapEl.classList.add("visible");
 }
 
+let preMuteAllMemory = null;
+
 function updateMuteUi() {
-  const muted = audio.isMuted();
-  hudMuteBtn.textContent = muted ? "[×]" : "[♪]";
-  hudMuteBtn.classList.toggle("muted", muted);
+  const allMuted = audio.isAllMuted();
+  hudMuteBtn.textContent = allMuted ? "[×]" : "[♪]";
+  hudMuteBtn.classList.toggle("muted", allMuted);
+}
+
+function syncGameMusic(immediate = false) {
+  const inMenu =
+    gameState === "menu" ||
+    gameState === "compendium" ||
+    gameState === "meta" ||
+    gameState === "botstudio" ||
+    (gameState === "settings" && settingsReturnState === "menu");
+
+  if (inMenu) {
+    audio.syncMusicState({
+      trackId: "menu_stanza",
+      intensity: "ambient",
+      ducked: false,
+      paused: false,
+      immediate,
+    });
+    return;
+  }
+
+  const stageInfo = waves.getStageSummary();
+  const idx = stageInfo.index || 0;
+  const isEndless = Boolean(stageInfo.endlessMode);
+  const trackId = isEndless || idx >= 8 ? "act3_vault" : idx >= 4 ? "act2_loom" : "act1_circuit";
+
+  const isBossPhase =
+    stageInfo.type === "boss" || Boolean(waves.getBannerState(enemies));
+  const isOverdrive = sim.overdriveTimer > 0;
+  const isActIntro =
+    !isEndless &&
+    !isBossPhase &&
+    ((idx === 0 && sim.elapsedTime < 14) ||
+      ((idx === 4 || idx === 8) && (waves.stageTimer || 0) < 10));
+
+  let intensity = "action";
+  if (gameState === "gameover" || gameState === "victory") {
+    intensity = "ambient";
+  } else if (isBossPhase || isOverdrive) {
+    intensity = "high";
+  } else if (isActIntro) {
+    intensity = "ambient";
+  }
+
+  const ducked =
+    gameState === "paused" ||
+    gameState === "levelup" ||
+    gameState === "gameover" ||
+    (gameState === "settings" && settingsReturnState === "paused");
+  const fastBotPause = liveBotActive && timeScale >= 4;
+
+  audio.syncMusicState({
+    trackId,
+    intensity,
+    ducked,
+    paused: fastBotPause,
+    immediate,
+  });
 }
 
 function updateThumbPauseUi() {
@@ -1246,10 +1313,18 @@ function updateSettingsUi() {
     setScanlinesBtn.classList.toggle("primary", on);
   }
 
-  setMuteBtn.textContent = s.muted ? "▸ [×] AUDIO: MUTED" : "▸ [♪] AUDIO: ON";
+  setMuteBtn.textContent = s.muted ? "▸ [×] SFX: MUTED" : "▸ [♪] SFX: ON";
   setMuteBtn.classList.toggle("primary", !s.muted);
   setVolBarEl.textContent = renderVolumeBar(s.volume, s.muted);
   setVolBarEl.classList.toggle("muted", s.muted);
+  if (setMusicMuteBtn) {
+    setMusicMuteBtn.textContent = s.musicMuted ? "▸ [×] MUSIC: MUTED" : "▸ [♪] MUSIC: ON";
+    setMusicMuteBtn.classList.toggle("primary", !s.musicMuted);
+  }
+  if (setMusicVolBarEl) {
+    setMusicVolBarEl.textContent = renderVolumeBar(s.musicVolume, s.musicMuted);
+    setMusicVolBarEl.classList.toggle("muted", s.musicMuted);
+  }
 }
 
 function hideResetConfirmation() {
@@ -2268,6 +2343,7 @@ function startNewRun(opts = null) {
   hideAllModals();
   hudWrapEl.classList.remove("hidden");
   gameState = "playing";
+  syncGameMusic(true);
   updateThumbPauseUi();
   if (!liveBotActive || timeScale < 4) {
     audio.playUiClick();
@@ -2299,6 +2375,7 @@ function openMainMenu({ keepSavedRun = false } = {}) {
   updateMenuStatsUi();
   startMenuEl.classList.add("visible");
   gameState = "menu";
+  syncGameMusic(true);
   updateThumbPauseUi();
 }
 
@@ -2379,8 +2456,43 @@ function closeSettingsModal() {
 
 function toggleMuteAndSave() {
   audio.unlock();
-  const nextMuted = !audio.isMuted();
-  const next = storage.updateSettings({ muted: nextMuted });
+  const cur = storage.getSettings();
+  const allMuted = audio.isAllMuted();
+  let next;
+  if (!allMuted) {
+    preMuteAllMemory = { muted: cur.muted, musicMuted: cur.musicMuted };
+    next = storage.updateSettings({ muted: true, musicMuted: true });
+  } else {
+    const mem = preMuteAllMemory;
+    const restoreSfxMuted = mem ? mem.muted : false;
+    const restoreMusicMuted = mem ? mem.musicMuted : false;
+    const bothStillOff = restoreSfxMuted && restoreMusicMuted;
+    const nextSfxMuted = bothStillOff ? false : restoreSfxMuted;
+    const nextMusicMuted = bothStillOff ? false : restoreMusicMuted;
+    const nextSfxVol = !nextSfxMuted && cur.volume <= 0 ? SETTINGS_CONFIG.defaultVolume : cur.volume;
+    const nextMusicVol = !nextMusicMuted && cur.musicVolume <= 0 ? 0.7 : cur.musicVolume;
+    next = storage.updateSettings({
+      muted: nextSfxMuted,
+      musicMuted: nextMusicMuted,
+      volume: nextSfxVol,
+      musicVolume: nextMusicVol,
+    });
+    preMuteAllMemory = null;
+  }
+  applySettings(next);
+  syncGameMusic(false);
+  if (!next.muted) {
+    audio.playUiClick();
+  }
+}
+
+function toggleSfxMuteAndSave() {
+  audio.unlock();
+  const cur = storage.getSettings();
+  const nextMuted = !cur.muted;
+  const nextVol = !nextMuted && cur.volume <= 0 ? SETTINGS_CONFIG.defaultVolume : cur.volume;
+  const next = storage.updateSettings({ muted: nextMuted, volume: nextVol });
+  preMuteAllMemory = null;
   applySettings(next);
   if (!nextMuted) {
     audio.playUiClick();
@@ -2392,12 +2504,38 @@ function adjustVolume(delta) {
   const current = storage.getSettings();
   const raw = Math.round((current.volume + delta) * 10) / 10;
   const clamped = Math.max(0, Math.min(1, raw));
-  const nextMuted = clamped === 0 ? true : false;
+  const nextMuted = clamped === 0;
   const next = storage.updateSettings({ volume: clamped, muted: nextMuted });
+  preMuteAllMemory = null;
   applySettings(next);
   if (!nextMuted) {
     audio.playUiClick();
   }
+}
+
+function toggleMusicMuteAndSave() {
+  audio.unlock();
+  const cur = storage.getSettings();
+  const nextMuted = !cur.musicMuted;
+  const nextVol = !nextMuted && cur.musicVolume <= 0 ? 0.7 : cur.musicVolume;
+  const next = storage.updateSettings({ musicMuted: nextMuted, musicVolume: nextVol });
+  preMuteAllMemory = null;
+  applySettings(next);
+  syncGameMusic(false);
+  audio.playUiClick();
+}
+
+function adjustMusicVolume(delta) {
+  audio.unlock();
+  const current = storage.getSettings();
+  const raw = Math.round((current.musicVolume + delta) * 10) / 10;
+  const clamped = Math.max(0, Math.min(1, raw));
+  const nextMuted = clamped === 0;
+  const next = storage.updateSettings({ musicVolume: clamped, musicMuted: nextMuted });
+  preMuteAllMemory = null;
+  applySettings(next);
+  syncGameMusic(false);
+  audio.playUiClick();
 }
 
 function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
@@ -2723,6 +2861,7 @@ if (window.visualViewport) {
 }
 
 document.addEventListener("visibilitychange", () => {
+  audio.setAppHidden(document.hidden);
   if (document.hidden) {
     if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
       saveCurrentRunSnapshot();
@@ -2730,14 +2869,21 @@ document.addEventListener("visibilitychange", () => {
     if (gameState === "playing") {
       openPauseMenu({ skipSave: true });
     }
+  } else {
+    syncGameMusic(false);
   }
 });
 
 window.addEventListener("pagehide", () => {
+  audio.setAppHidden(true);
   if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
     saveCurrentRunSnapshot();
   }
 });
+
+window.addEventListener("pointerdown", () => {
+  audio.unlock();
+}, { passive: true });
 
 hudMuteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 hudMuteBtn.addEventListener("click", (e) => {
@@ -2856,7 +3002,7 @@ if (pauseAbandonBtn) {
   pauseAbandonBtn.addEventListener("click", () => handlePauseConfirmAction("abandon"));
 }
 
-setMuteBtn.addEventListener("click", toggleMuteAndSave);
+setMuteBtn.addEventListener("click", toggleSfxMuteAndSave);
 if (setPerfBtn) {
   setPerfBtn.addEventListener("click", () => {
     audio.unlock();
@@ -2886,6 +3032,15 @@ if (setScanlinesBtn) {
 }
 setVolDownBtn.addEventListener("click", () => adjustVolume(-SETTINGS_CONFIG.volumeStep));
 setVolUpBtn.addEventListener("click", () => adjustVolume(SETTINGS_CONFIG.volumeStep));
+if (setMusicMuteBtn) {
+  setMusicMuteBtn.addEventListener("click", toggleMusicMuteAndSave);
+}
+if (setMusicVolDownBtn) {
+  setMusicVolDownBtn.addEventListener("click", () => adjustMusicVolume(-SETTINGS_CONFIG.volumeStep));
+}
+if (setMusicVolUpBtn) {
+  setMusicVolUpBtn.addEventListener("click", () => adjustMusicVolume(SETTINGS_CONFIG.volumeStep));
+}
 
 setResetAskBtn.addEventListener("click", () => {
   audio.unlock();
@@ -3194,7 +3349,7 @@ window.survivorBot = {
     const buildList = Object.keys(BUILD_PROFILES).join(" | ");
     console.info(
       [
-        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.2) ===",
+        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.3) ===",
         "All bot runs are sandbox-isolated and never modify localStorage or Compendium.",
         `Skills: "human_optimal" (200–250 ms human-like) | "superhuman" | "average" | "afk"`,
         `Builds: ${buildList}`,
@@ -3453,6 +3608,16 @@ window.survivorDebug = {
     particles.spawnStageSweep(player.x, player.y, grid.cols, grid.rows, rampId);
     console.info(`Triggered Stage Sweep (ramp="${rampId}").`);
   },
+  musicStatus() {
+    const info = audio.getMusicStatus();
+    console.info("Music:", info);
+    return info;
+  },
+  setMusic(trackId = "act1_circuit", intensity = "action") {
+    audio.unlock();
+    audio.syncMusicState({ trackId, intensity, ducked: false, paused: false, immediate: true });
+    return audio.getMusicStatus();
+  },
   async pwaStatus() {
     const supported = "serviceWorker" in navigator;
     const reg = supported ? await navigator.serviceWorker.getRegistration() : null;
@@ -3461,7 +3626,7 @@ window.survivorDebug = {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     const info = {
-      version: "v1.2",
+      version: "v1.3",
       standalone,
       swSupported: supported,
       swActive: Boolean(reg?.active),
@@ -3901,6 +4066,7 @@ applyMetaToCurrentRun();
 applyPlayerCosmetic();
 updateMenuStatsUi();
 updateHud();
+syncGameMusic(true);
 
 let lastTime = performance.now();
 
@@ -4121,6 +4287,7 @@ function loop(now) {
   }
   const drawMs = performance.now() - drawT0;
 
+  syncGameMusic(false);
   recordPerfFrame(now, rawFrameMs, simMs, drawMs);
   requestAnimationFrame(loop);
 }
