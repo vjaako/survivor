@@ -10,7 +10,6 @@ export class WaveManager {
     this.activeStage = null;
     this.stageTimer = 0;
     this.spawnTimer = 0.5;
-    this.strikeTimer = WAVE_CONFIG.strike?.normalFirstDelay ?? 2.2;
     this.bossCount = 0;
     this.warningTimer = 0;
     this.bossState = "none"; // "none" | "warning" | "active" | "cooldown"
@@ -220,11 +219,6 @@ export class WaveManager {
     this.activeStage = stage;
     this.stageTimer = 0;
     this.spawnTimer = 0.35;
-    const strikeCfg = WAVE_CONFIG.strike;
-    this.strikeTimer =
-      stage.type === "boss"
-        ? strikeCfg?.bossFirstDelay ?? 1.0
-        : strikeCfg?.normalFirstDelay ?? 2.2;
     this.firedFormations.clear();
     this.stageAnnounced = true;
 
@@ -376,7 +370,10 @@ export class WaveManager {
     const accentType = comp.accent || null;
     const eliteCount = Math.max(0, Math.min(24, comp.eliteCount || 0));
     const eliteType = comp.eliteType || accentType || mainType;
-    const radius = Math.max(13.0, Math.min(16.0, Math.min(cols, rows) * 0.46));
+    const radius =
+      typeof comp.radius === "number" && Number.isFinite(comp.radius)
+        ? Math.max(10.0, Math.min(28.0, comp.radius))
+        : Math.max(13.0, Math.min(16.0, Math.min(cols, rows) * 0.46));
     const offset = Math.random() * Math.PI * 2;
     let spawned = 0;
 
@@ -411,7 +408,10 @@ export class WaveManager {
     const eliteType = comp.eliteType || mainType;
 
     const sideAngle = Math.floor(Math.random() * 4) * (Math.PI / 2) + (Math.random() - 0.5) * 0.4;
-    const dist = Math.max(12.0, Math.min(15.8, Math.min(cols, rows) * 0.46));
+    const dist =
+      typeof comp.dist === "number" && Number.isFinite(comp.dist)
+        ? Math.max(10.0, Math.min(28.0, comp.dist))
+        : Math.max(12.0, Math.min(15.8, Math.min(cols, rows) * 0.46));
     const fx = Math.cos(sideAngle);
     const fy = Math.sin(sideAngle);
     const px = -fy;
@@ -447,7 +447,10 @@ export class WaveManager {
     const eliteType = comp.eliteType || backType;
 
     const sideAngle = Math.floor(Math.random() * 4) * (Math.PI / 2);
-    const dist = Math.max(12.5, Math.min(16.0, Math.min(cols, rows) * 0.47));
+    const dist =
+      typeof comp.dist === "number" && Number.isFinite(comp.dist)
+        ? Math.max(10.0, Math.min(28.0, comp.dist))
+        : Math.max(12.5, Math.min(16.0, Math.min(cols, rows) * 0.47));
     const fx = Math.cos(sideAngle);
     const fy = Math.sin(sideAngle);
     const px = -fy;
@@ -514,7 +517,10 @@ export class WaveManager {
 
       const isHoriz = Math.abs(fx) > 0.5;
       const halfSpan = isHoriz ? cols / 2 : rows / 2;
-      const dist = Math.max(12.5, Math.min(17.5, halfSpan * 0.85));
+      const dist =
+        typeof comp.dist === "number" && Number.isFinite(comp.dist)
+          ? Math.max(10.0, Math.min(28.0, comp.dist))
+          : Math.max(12.5, Math.min(17.5, halfSpan * 0.85));
       const baseX = playerX + fx * dist;
       const baseY = playerY + fy * dist;
 
@@ -802,33 +808,6 @@ export class WaveManager {
       }
     }
 
-    // --- 2B. SEKTORILUKITUS (rytmikäs telegrafoitu vaaravyöhyke) ---
-    const strikeCfg = WAVE_CONFIG.strike;
-    const strikeAllowed =
-      strikeCfg?.enabled &&
-      (stage.type !== "boss" || this.bossState === "active");
-    if (strikeAllowed) {
-      this.strikeTimer -= dt;
-      if (this.strikeTimer <= 0) {
-        const isBossStrike = stage.type === "boss";
-        this.strikeTimer = isBossStrike
-          ? strikeCfg.bossInterval || 2.4
-          : strikeCfg.normalInterval || 3.7;
-        enemyManager.spawnHazardZone(playerX, playerY, {
-          radius: isBossStrike ? strikeCfg.bossRadius || 1.95 : strikeCfg.radius || 1.85,
-          windupDuration: isBossStrike
-            ? strikeCfg.bossWindupDuration || strikeCfg.windupDuration || 1.4
-            : strikeCfg.windupDuration || 1.5,
-          activeDuration: strikeCfg.activeDuration || 0.24,
-          damagePct: isBossStrike
-            ? strikeCfg.bossDamagePct || strikeCfg.damagePct || 0.5
-            : strikeCfg.damagePct || 0.35,
-          minDamage: strikeCfg.minDamage || 2,
-          isBossStrike,
-        });
-      }
-    }
-
     // --- 3. TAUSTASPAWN (pomojakson aikana rauhoitettu ja rajattu) ---
     const isBossFight = Boolean(activeBoss) || stage.type === "boss";
     const bossCap = ENEMY_CONFIG.maxEnemiesDuringBoss ?? enemyManager.maxEnemies;
@@ -840,7 +819,11 @@ export class WaveManager {
       return { events: this.drainEvents(), spawnCoin };
     }
 
-    const baseInterval = stage.spawnInterval || 1.2;
+    const stageDur = Math.max(1, stage.duration || WAVE_CONFIG.normalStageDuration || 45);
+    const stageProg = Math.max(0, Math.min(1, this.stageTimer / stageDur));
+    const startInterval = stage.spawnInterval || 1.2;
+    const endInterval = stage.spawnIntervalEnd ?? startInterval;
+    const baseInterval = startInterval + (endInterval - startInterval) * stageProg;
     const effectiveInterval =
       stage.type === "boss"
         ? baseInterval
@@ -851,12 +834,30 @@ export class WaveManager {
     this.spawnTimer += dt;
     if (this.spawnTimer >= effectiveInterval) {
       this.spawnTimer = 0;
-      const minB = stage.batchMin || 1;
-      let maxB = stage.batchMax || minB;
-      if (isBossFight && WAVE_CONFIG.bossBatchMax) {
-        maxB = Math.min(maxB, WAVE_CONFIG.bossBatchMax);
+      const hasBatchRamp =
+        stage.batchMinEnd !== undefined || stage.batchMaxEnd !== undefined;
+      let count;
+      if (hasBatchRamp) {
+        const startMinB = stage.batchMin || 1;
+        const endMinB = stage.batchMinEnd ?? startMinB;
+        const startMaxB = stage.batchMax || startMinB;
+        let endMaxB = stage.batchMaxEnd ?? startMaxB;
+        let curMinB = startMinB + (endMinB - startMinB) * stageProg;
+        let curMaxB = startMaxB + (endMaxB - startMaxB) * stageProg;
+        if (isBossFight && WAVE_CONFIG.bossBatchMax) {
+          curMinB = Math.min(curMinB, WAVE_CONFIG.bossBatchMax);
+          curMaxB = Math.min(curMaxB, WAVE_CONFIG.bossBatchMax);
+        }
+        const hi = Math.max(curMinB, curMaxB);
+        count = Math.max(1, Math.round(curMinB + Math.random() * (hi - curMinB)));
+      } else {
+        const minB = stage.batchMin || 1;
+        let maxB = stage.batchMax || minB;
+        if (isBossFight && WAVE_CONFIG.bossBatchMax) {
+          maxB = Math.min(maxB, WAVE_CONFIG.bossBatchMax);
+        }
+        count = minB + Math.floor(Math.random() * (Math.max(minB, maxB) - minB + 1));
       }
-      const count = minB + Math.floor(Math.random() * (Math.max(minB, maxB) - minB + 1));
 
       for (let i = 0; i < count; i++) {
         if (enemyManager.list.length >= effectiveCap) break;
@@ -891,11 +892,16 @@ export class WaveManager {
 
     const activeBoss = enemyManager.getActiveBoss();
     if (activeBoss) {
+      const shieldPylons = activeBoss.shieldActive
+        ? enemyManager.countPylonsForBoss(activeBoss.id)
+        : 0;
       return {
         mode: "boss",
         bossName: activeBoss.name || fallbackName,
         hp: Math.max(0, Math.ceil(activeBoss.hp)),
         maxHp: Math.max(1, Math.ceil(activeBoss.maxHp)),
+        shieldPylons,
+        stunned: activeBoss.aiState === "stunned",
       };
     }
 

@@ -1977,9 +1977,15 @@ function updateBossHud() {
   }
 
   const widthStr = isWarning ? "100%" : quantizeWidth(banner.hp / Math.max(1, banner.maxHp));
+  const stateTag =
+    banner.shieldPylons > 0
+      ? ` [SHIELD ╫×${banner.shieldPylons}]`
+      : banner.stunned
+        ? " [STUNNED 1.5x]"
+        : "";
   const label = isWarning
     ? `▲ WARNING // ${banner.bossName} INCOMING [${banner.timeLeft.toFixed(1)}s] ▲`
-    : `[BOSS] ${banner.bossName}  HP ${banner.hp}/${banner.maxHp}`;
+    : `[BOSS] ${banner.bossName}${stateTag}  HP ${banner.hp}/${banner.maxHp}`;
 
   if (hudCache.bossWidth !== widthStr) {
     hudCache.bossWidth = widthStr;

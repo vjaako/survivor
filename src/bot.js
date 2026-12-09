@@ -317,7 +317,6 @@ export class SurvivorBot {
     this.telegraphSeenAt = new Map();
     this.projSeenAt = new WeakMap();
     this.ringSeenAt = new WeakMap();
-    this.zoneSeenAt = new WeakMap();
   }
 
   rand() {
@@ -346,6 +345,9 @@ export class SurvivorBot {
 
     let visibleBoss = null;
     let bossEdgeDir = null;
+    let nearestPylon = null;
+    let nearestPylonDist = Infinity;
+    let pylonEdgeDir = null;
     let nearestEnemy = null;
     let nearestEnemyDist = Infinity;
     let visibleEnemyCount = 0;
@@ -359,6 +361,9 @@ export class SurvivorBot {
         if (e.isBoss) {
           const len = Math.max(0.001, Math.hypot(dx, dy));
           bossEdgeDir = { x: dx / len, y: dy / len };
+        } else if (e.type === "shield_pylon") {
+          const len = Math.max(0.001, Math.hypot(dx, dy));
+          pylonEdgeDir = { x: dx / len, y: dy / len };
         }
         continue;
       }
@@ -379,6 +384,10 @@ export class SurvivorBot {
 
       const dist = Math.hypot(dx, dy);
       if (e.isBoss) visibleBoss = e;
+      if (e.type === "shield_pylon" && dist < nearestPylonDist) {
+        nearestPylonDist = dist;
+        nearestPylon = e;
+      }
       if (dist < nearestEnemyDist) {
         nearestEnemyDist = dist;
         nearestEnemy = e;
@@ -415,14 +424,15 @@ export class SurvivorBot {
               weight: e.isBoss ? 260 : 165,
             });
           } else if (e.aiState === "pulse_windup") {
-            for (let arm = 0; arm < 4; arm++) {
-              const a = e.crossAngle + (arm * Math.PI) / 2;
+            const arms = e.cfg?.crossArms || 6;
+            for (let arm = 0; arm < arms; arm++) {
+              const a = e.crossAngle + (arm * Math.PI * 2) / arms;
               telegraphs.push({
                 kind: "line",
                 x1: e.x,
                 y1: e.y,
-                x2: e.x + Math.cos(a) * 14,
-                y2: e.y + Math.sin(a) * 14,
+                x2: e.x + Math.cos(a) * 16,
+                y2: e.y + Math.sin(a) * 16,
                 width: 1.85,
                 weight: 185,
               });
@@ -491,23 +501,6 @@ export class SurvivorBot {
       }
     }
 
-    const zones = [];
-    for (const z of sim.enemies.hazardZones || []) {
-      const intersectsScreen =
-        Math.abs(z.x - px) <= halfW + z.radius + 1 &&
-        Math.abs(z.y - py) <= halfH + z.radius + 1;
-      if (!intersectsScreen) continue;
-
-      let zSeen = this.zoneSeenAt.get(z);
-      if (zSeen === undefined) {
-        zSeen = now;
-        this.zoneSeenAt.set(z, zSeen);
-      }
-      if (now - zSeen >= delay) {
-        zones.push(z);
-      }
-    }
-
     let visibleChest = null;
     let chestEdgeDir = null;
     const visibleFieldItems = [];
@@ -565,10 +558,11 @@ export class SurvivorBot {
       nearestEnemyDist,
       nearProjs,
       rings,
-      zones,
       telegraphs,
       visibleBoss,
       bossEdgeDir,
+      nearestPylon,
+      pylonEdgeDir,
       visibleChest,
       chestEdgeDir,
       visibleFieldItems,
@@ -713,27 +707,6 @@ export class SurvivorBot {
       }
     }
 
-    for (let i = 0; i < (ctx.zones || []).length; i++) {
-      const z = ctx.zones[i];
-      const safeR = (z.radius || 1.9) + 0.95;
-      const dNow = Math.hypot(ctx.px - z.x, ctx.py - z.y);
-      const d0 = Math.hypot(p0x - z.x, p0y - z.y);
-      const d1 = Math.hypot(p1x - z.x, p1y - z.y);
-      const d2 = Math.hypot(p2x - z.x, p2y - z.y);
-      const urgent = z.state === "active" ? 2.8 : z.timer <= 0.95 ? 2.2 : 1.4;
-
-      const dMin = Math.min(d0, d1);
-      if (dMin < safeR) {
-        score -= (safeR - dMin) * 260 * urgent * dodgeScale;
-      }
-      if (d2 < safeR) {
-        score -= (safeR - d2) * 160 * urgent * dodgeScale;
-      }
-      if (dNow < safeR + 0.4 && d2 > dNow) {
-        score += (d2 - dNow) * 145 * urgent * dodgeScale;
-      }
-    }
-
     for (let i = 0; i < ctx.telegraphs.length; i++) {
       const t = ctx.telegraphs[i];
       if (t.kind === "line") {
@@ -771,7 +744,18 @@ export class SurvivorBot {
       }
     }
 
-    if (ctx.visibleBoss) {
+    if (ctx.nearestPylon) {
+      const py = ctx.nearestPylon;
+      const curD = Math.hypot(ctx.px - py.x, ctx.py - py.y);
+      const nextD = Math.hypot(p2x - py.x, p2y - py.y);
+      if (curD > 7.5 && nextD < curD) {
+        score += (curD - nextD) * 24;
+      } else if (curD < 3.6 && nextD > curD) {
+        score += (nextD - curD) * 12;
+      }
+    } else if (ctx.pylonEdgeDir) {
+      score += (dirX * ctx.pylonEdgeDir.x + dirY * ctx.pylonEdgeDir.y) * 22;
+    } else if (ctx.visibleBoss) {
       const b = ctx.visibleBoss;
       const curD = Math.hypot(ctx.px - b.x, ctx.py - b.y);
       const nextD = Math.hypot(p2x - b.x, p2y - b.y);

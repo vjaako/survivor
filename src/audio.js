@@ -765,6 +765,44 @@ export class AudioManager {
     }
   }
 
+  playShieldUp() {
+    if (!this.canPlay("boss:shield_up", 300)) return;
+    const notes = [293.66, 440.0, 587.33];
+    notes.forEach((n, idx) => {
+      this.tone({
+        type: "triangle",
+        startFreq: n,
+        endFreq: n * 1.06,
+        duration: 0.14,
+        volume: 0.22,
+        delay: idx * 0.06,
+      });
+    });
+  }
+
+  playShieldBreak() {
+    if (!this.canPlay("boss:shield_break", 300)) return;
+    this.tone({
+      type: "triangle",
+      startFreq: 180,
+      endFreq: 42,
+      duration: 0.28,
+      volume: 0.34,
+    });
+    const notes = [880.0, 659.25, 1046.5];
+    notes.forEach((n, idx) => {
+      this.tone({
+        type: "sine",
+        startFreq: n,
+        endFreq: n * 1.08,
+        duration: 0.12,
+        volume: 0.2,
+        delay: idx * 0.045,
+      });
+    });
+    this.noiseBurst({ duration: 0.18, volume: 0.2, filterFreq: 2200 });
+  }
+
   playBossAttack(kind = "radial") {
     const minGap = kind === "spiral" ? 110 : 200;
     if (!this.canPlay(`boss:atk:${kind}`, minGap)) return;

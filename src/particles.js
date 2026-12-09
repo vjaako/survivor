@@ -489,11 +489,11 @@ export class ParticleManager {
     }
   }
 
-  // KERROS 1A: Datavetoinen, värikäs ase-/evoluutio-osumapurkaus
+  // KERROS 1A: Datavetoinen, värikäs ase-/evoluutio-osumapurkaus (prio 5 — ei peitä vihollisia)
   spawnWeaponImpact(x, y, impactStyle = "pulse", powerScale = 1, colorOverride = null) {
     this._frameImpactCount += 1;
-    const crowded = this._frameImpactCount > (VFX_CONFIG.frameImpactSoftCap || 14);
-    const scale = Math.max(0.8, Math.min(2.2, powerScale)) * (crowded ? 0.6 : 1.0);
+    const crowded = this._frameImpactCount > (VFX_CONFIG.frameImpactSoftCap || 8);
+    const scale = Math.max(0.75, Math.min(1.8, powerScale)) * (crowded ? 0.55 : 1.0);
 
     const vfx = resolveWeaponVfx(impactStyle);
     const rampId = vfx?.ramp || "ice_cyan";
@@ -505,34 +505,36 @@ export class ParticleManager {
     this.addParticle({
       x,
       y,
-      life: isEvo ? 0.16 : 0.12,
-      prio: 7,
-      bold: isEvo,
+      life: isEvo ? 0.13 : 0.1,
+      prio: 5,
+      bold: false,
       stages: [
-        { ch: isEvo ? (EVOLUTIONS[impactStyle]?.icon || "✦") : (WEAPONS[impactStyle]?.icon || "×"), color: PALETTE.hitFlash },
-        { ch: "✦", color: colorOverride || ramp.colors[1] },
+        { ch: isEvo ? (EVOLUTIONS[impactStyle]?.icon || "✦") : (WEAPONS[impactStyle]?.icon || "×"), color: colorOverride || ramp.colors[1] },
+        { ch: "·", color: ramp.colors[2] },
       ],
     });
 
-    this.spawnPattern(pattern, x, y, rampId, {
-      scale,
-      count: crowded ? 2 : Math.round((isEvo ? 5 : 3) + scale * 1.2),
-      colorOverride: colorOverride || ramp.colors[0],
-      prio: 7,
-      settlePrio: 2,
-      bgPulse: isEvo && !crowded,
-    });
+    if (!crowded) {
+      this.spawnPattern(pattern, x, y, rampId, {
+        scale,
+        count: Math.round((isEvo ? 3 : 2) + scale * 0.6),
+        colorOverride: colorOverride || ramp.colors[1],
+        prio: 5,
+        settlePrio: 2,
+        bgPulse: false,
+      });
+    }
 
-    // Kevyt asejälki maahan (sähköarpi, happopisara, prismakipinä)
-    if (vfx && !crowded && Math.random() < (isEvo ? 0.55 : 0.28)) {
+    // Kevyt asejälki maahan (ilman taustaruutua)
+    if (vfx && !crowded && Math.random() < (isEvo ? 0.35 : 0.16)) {
       this.addDecal(
         x + (Math.random() - 0.5) * 0.8,
         y + (Math.random() - 0.5) * 0.8,
         vfx.decalGlyph || "·",
-        ramp.colors[2],
         ramp.colors[3],
-        vfx.decalBg ? ramp.bg : "",
-        isEvo ? 5.5 : 3.8
+        PALETTE.terrainDim,
+        "",
+        isEvo ? 4.0 : 2.8
       );
     }
   }
@@ -566,16 +568,18 @@ export class ParticleManager {
     });
   }
 
-  // KERROS 2A: Vihollisen materiaalireaktio osumassa (9 profiilia)
+  // KERROS 2A: Vihollisen materiaalireaktio osumassa (hillitty, prio 4)
   spawnMaterialHit(x, y, material = "flesh", dirX = 0, dirY = 0) {
-    if (this._frameImpactCount > (VFX_CONFIG.frameImpactSoftCap || 14) + 6) return;
+    if (this._frameImpactCount > (VFX_CONFIG.frameImpactSoftCap || 8)) return;
     const mat = getMaterial(material);
+    const ramp = getRamp(mat.ramp);
     this.spawnPattern(mat.hitPattern, x, y, mat.ramp, {
-      scale: 0.72,
-      count: 2,
+      scale: 0.65,
+      count: 1,
       dirX,
       dirY,
-      prio: 6,
+      colorOverride: ramp.colors[2],
+      prio: 4,
       settlePrio: 1,
       bgPulse: false,
     });
@@ -595,38 +599,46 @@ export class ParticleManager {
     // Multi-Kill Resonance -laskuri
     this._recordVisualKill(x, y);
 
-    // Kuolemakuvio
-    const scale = (mult === 2 ? 1.45 : 1.0) * (isElite ? 1.25 : 1.0);
+    // Kuolemakuvio (prio 5 — ei koskaan peitä eläviä vihollisia tai ammuksia)
+    const ramp = getRamp(mat.ramp);
+    const scale = (mult === 2 ? 1.3 : 0.9) * (isElite ? 1.2 : 1.0);
     this.spawnPattern(mat.deathPattern, x, y, mat.ramp, {
       scale,
-      count: Math.round((isElite ? 7 : 4) * mult),
+      count: Math.round((isElite ? 5 : 3) * mult),
       dirX,
       dirY,
-      prio: 7,
+      colorOverride: isElite || mult === 2 ? ramp.colors[1] : ramp.colors[2],
+      prio: 5,
       settlePrio: 1,
+      bgPulse: false,
     });
 
-    // Maapärskekerros (DecalPool, prio 1 + bgPrio 1)
+    // Maapärskekerros: 1x1-perusvihollisilla ilman taustaruutua (säilyttää kontrastin)
+    const useDecalBg = Boolean(mat.decalBg && (mult >= 2 || isElite));
+    const decalCount = Math.max(
+      2,
+      Math.round(mat.splatterCount * (mult === 2 ? 1.1 : 0.55))
+    );
     this.spawnDecalCluster(
       x,
       y,
       mat.ramp,
       mat.decalGlyphs,
-      Math.round(mat.splatterCount * (mult === 2 ? 1.6 : 1.0)),
-      mult === 2 ? 2.5 : 1.5,
-      mat.decalBg,
+      decalCount,
+      mult === 2 ? 2.2 : 1.4,
+      useDecalBg,
       dirX,
       dirY,
-      mat.decalLife
+      mat.decalLife * (mult >= 2 || isElite ? 0.85 : 0.65)
     );
 
     // Eliitin tai 2x2-vihollisen lisäspektaakkeli
     if (isElite || mult === 2) {
       this.spawnPattern("cross_star", x, y, isElite ? "solar_gold" : mat.ramp, {
-        scale: 1.15,
+        scale: 1.05,
         arms: 4,
-        perArm: 2,
-        prio: 7,
+        perArm: 1,
+        prio: 5,
       });
       if (isElite) {
         this.triggerShake(1.4);
@@ -638,12 +650,12 @@ export class ParticleManager {
   spawnOverkillSplatter(x, y, dirX, dirY, rampId = "bismuth_prism", material = "flesh") {
     const mat = getMaterial(material);
     this.spawnPattern("directional_cone", x, y, rampId, {
-      scale: 1.45,
-      count: 9,
+      scale: 1.2,
+      count: 5,
       dirX,
       dirY,
-      spread: 0.72,
-      prio: 7,
+      spread: 0.68,
+      prio: 5,
       settlePrio: 1,
     });
     this.spawnDecalCluster(
@@ -651,12 +663,12 @@ export class ParticleManager {
       y + dirY * 1.4,
       mat.ramp,
       mat.decalGlyphs,
-      6,
-      3.4,
-      true,
+      3,
+      2.6,
+      false,
       dirX,
       dirY,
-      mat.decalLife + 2.0
+      mat.decalLife * 0.75
     );
   }
 
@@ -700,17 +712,17 @@ export class ParticleManager {
       color: ramp.colors[1],
       innerCh: "·",
       innerColor: ramp.colors[2],
-      bgColor: ramp.bg,
+      bgColor: null,
       bgPrio: 1,
-      prio: 5,
-      stepDensity: 1.35,
+      prio: 4,
+      stepDensity: 1.15,
     });
 
     if (tier >= 2) {
       this.spawnPattern("verse_scatter", x, y, cfg.ramp, {
-        scale: 1.0 + tier * 0.25,
-        count: tier >= 3 ? 12 : 7,
-        prio: 7,
+        scale: 0.95 + tier * 0.2,
+        count: tier >= 3 ? 8 : 5,
+        prio: 5,
       });
     }
     if (tier >= 3) {
@@ -803,9 +815,9 @@ export class ParticleManager {
   spawnBossTelegraph(x, y, style = "default") {
     if (style === "charger") {
       this.spawnPattern("implosion_pull", x, y, "ember_amber", {
-        radius: 1.8,
-        count: 5,
-        prio: 7,
+        radius: 1.6,
+        count: 3,
+        prio: 5,
         glyphs: ["!", "·"],
       });
       return;

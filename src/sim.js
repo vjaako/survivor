@@ -196,7 +196,6 @@ export class GameSimulation {
           : null,
         stageTimer: this.waves.stageTimer,
         spawnTimer: this.waves.spawnTimer,
-        strikeTimer: this.waves.strikeTimer,
         bossCount: this.waves.bossCount,
         warningTimer: this.waves.warningTimer,
         bossState: this.waves.bossState,
@@ -219,7 +218,6 @@ export class GameSimulation {
         list: enemyList,
         projectiles: this.enemies.projectiles.map((p) => ({ ...p })),
         hazardRings: this.enemies.hazardRings.map((r) => ({ ...r })),
-        hazardZones: this.enemies.hazardZones.map((z) => ({ ...z })),
       },
       weapons: {
         timers: { ...this.weapons.timers },
@@ -320,7 +318,6 @@ export class GameSimulation {
     this.waves.activeStage = sw.activeStage ? JSON.parse(JSON.stringify(sw.activeStage)) : null;
     this.waves.stageTimer = Math.max(0, Number(sw.stageTimer) || 0);
     this.waves.spawnTimer = Math.max(0, Number(sw.spawnTimer) || 0);
-    this.waves.strikeTimer = Math.max(0, Number(sw.strikeTimer) || 0);
     this.waves.bossCount = Math.max(0, Math.floor(Number(sw.bossCount) || 0));
     this.waves.warningTimer = Math.max(0, Number(sw.warningTimer) || 0);
     this.waves.bossState = sw.bossState || "none";
@@ -378,9 +375,6 @@ export class GameSimulation {
       : [];
     this.enemies.hazardRings = Array.isArray(se.hazardRings)
       ? se.hazardRings.map((r) => ({ ...r }))
-      : [];
-    this.enemies.hazardZones = Array.isArray(se.hazardZones)
-      ? se.hazardZones.map((z) => ({ ...z }))
       : [];
 
     // 6. Aseiden ajastimet & aktiiviset ammukset/kentät
@@ -766,27 +760,6 @@ export class GameSimulation {
           if (applyDamage(ring.damage || 1)) {
             return { damaged: true, gameOver: true };
           }
-        }
-      }
-    }
-
-    // 4. Sektorilukitukset (telegrafoidut kohdistusiskut)
-    const zones = this.enemies.hazardZones || [];
-    for (const z of zones) {
-      if (z.state !== "active" || z.hitPlayer) continue;
-      const dist = Math.hypot(this.player.x - z.x, this.player.y - z.y);
-      if (dist <= (z.radius || 2.15) + 0.35) {
-        const dmg = Math.max(
-          z.minDamage || 2,
-          Math.ceil((this.player.maxHp || 5) * (z.damagePct || 0.35))
-        );
-        const hitsBefore = this.hitsTaken;
-        const dead = applyDamage(dmg);
-        if (this.hitsTaken > hitsBefore) {
-          z.hitPlayer = true;
-        }
-        if (dead) {
-          return { damaged: true, gameOver: true };
         }
       }
     }
