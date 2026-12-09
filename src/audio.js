@@ -14,6 +14,9 @@ export class AudioManager {
     this.lastPlayed = new Map();
     this.xpStreak = 0;
     this.lastXpAt = 0;
+    this.noiseBuffer = null;
+    this.activeSfxVoices = 0;
+    this.maxSfxVoices = 28;
 
     this.music = new MusicEngine();
     this.desiredMusic = {
@@ -84,6 +87,7 @@ export class AudioManager {
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.getEffectiveMasterGain();
         this.masterGain.connect(this.ctx.destination);
+        this._ensureNoiseBuffer();
         this.music.attachContext(this.ctx);
       }
 
@@ -226,6 +230,7 @@ export class AudioManager {
       sfxMuted: this.muted,
       sfxVolume: this.volume,
       activeVoices: this.music.activeVoices,
+      activeSfxVoices: this.activeSfxVoices,
     };
   }
   canPlay(key, minGapMs = 45) {
@@ -239,6 +244,42 @@ export class AudioManager {
     return true;
   }
 
+  _ensureNoiseBuffer() {
+    if (this.noiseBuffer || !this.ctx) return this.noiseBuffer;
+    const sr = this.ctx.sampleRate;
+    const len = Math.max(256, Math.floor(sr * 1.0));
+    const buf = this.ctx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    let seed = 0x53465831;
+    for (let i = 0; i < len; i++) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      data[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+    }
+    this.noiseBuffer = buf;
+    return buf;
+  }
+
+  _registerSfxVoice(primarySource, nodeList) {
+    this.activeSfxVoices += 1;
+    let cleaned = false;
+    primarySource.onended = () => {
+      if (cleaned) return;
+      cleaned = true;
+      primarySource.onended = null;
+      this.activeSfxVoices = Math.max(0, this.activeSfxVoices - 1);
+      for (let i = 0; i < nodeList.length; i++) {
+        try {
+          nodeList[i].disconnect();
+        } catch {
+          // Safe cleanup
+        }
+      }
+      nodeList.length = 0;
+    };
+  }
+
   tone({
     type = "triangle",
     startFreq = 440,
@@ -247,6 +288,7 @@ export class AudioManager {
     volume = 0.25,
     delay = 0,
   }) {
+    if (this.activeSfxVoices >= this.maxSfxVoices) return;
     try {
       const t0 = this.ctx.currentTime + delay;
       const t1 = t0 + Math.max(0.015, duration);
@@ -264,6 +306,7 @@ export class AudioManager {
       osc.connect(gain);
       gain.connect(this.masterGain);
 
+      this._registerSfxVoice(osc, [osc, gain]);
       osc.start(t0);
       osc.stop(t1 + 0.01);
     } catch {
@@ -272,14 +315,11 @@ export class AudioManager {
   }
 
   noiseBurst({ duration = 0.06, volume = 0.14, filterFreq = 1800, delay = 0 }) {
+    if (this.activeSfxVoices >= this.maxSfxVoices) return;
     try {
-      const sampleRate = this.ctx.sampleRate;
-      const frameCount = Math.max(64, Math.floor(sampleRate * duration));
-      const buffer = this.ctx.createBuffer(1, frameCount, sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < frameCount; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
+      const buffer = this._ensureNoiseBuffer();
+      if (!buffer) return;
+      const dur = Math.max(0.02, Math.min(0.92, duration));
 
       const src = this.ctx.createBufferSource();
       src.buffer = buffer;
@@ -291,16 +331,19 @@ export class AudioManager {
 
       const gain = this.ctx.createGain();
       const t0 = this.ctx.currentTime + delay;
-      const t1 = t0 + duration;
-      gain.gain.setValueAtTime(volume, t0);
+      const t1 = t0 + dur;
+      gain.gain.setValueAtTime(Math.max(0.001, volume), t0);
       gain.gain.exponentialRampToValueAtTime(0.0001, t1);
 
       src.connect(filter);
       filter.connect(gain);
       gain.connect(this.masterGain);
 
-      src.start(t0);
-      src.stop(t1 + 0.01);
+      const maxOffset = Math.max(0, buffer.duration - dur - 0.02);
+      const offset = maxOffset > 0 ? Math.random() * maxOffset : 0;
+
+      this._registerSfxVoice(src, [src, filter, gain]);
+      src.start(t0, offset, dur + 0.01);
     } catch {
       // Virhesuojattu
     }

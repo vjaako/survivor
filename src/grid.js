@@ -75,6 +75,7 @@ export class GridBuffer {
     this.atlasSlotsPerRow = 1;
     this.atlasSlotsPerPage = 1;
     this.atlasNextSlot = 0;
+    this._atlasKey = "";
 
     // Väribatchatun fillText-tilan uudelleenkäytettävät puskurit
     this.batchNormal = new Map();
@@ -230,7 +231,11 @@ export class GridBuffer {
     this.slotW = Math.ceil(this.cellW * dpr) + this.padPxX * 2;
     this.slotH = Math.ceil(this.cellH * dpr) + this.padPxY * 2;
 
-    this.clearAtlas();
+    const nextAtlasKey = `${this.fontPx}|${this.glowEnabled ? 1 : 0}|${this.glowBlurPx}|${this.slotW}|${this.slotH}`;
+    if (nextAtlasKey !== this._atlasKey || this.atlasPages.length === 0) {
+      this._atlasKey = nextAtlasKey;
+      this.clearAtlas();
+    }
     this.clear();
   }
 
@@ -454,6 +459,8 @@ export class GridBuffer {
     const chars = this.chars;
     const colors = this.colors;
     const bolds = this.bolds;
+    let fbBold = -1;
+    let fbColor = "";
 
     for (let k = 0; k < count; k++) {
       const idx = usedIndices[k];
@@ -477,8 +484,15 @@ export class GridBuffer {
           slotH
         );
       } else {
-        ctx.font = isBold ? this.fontBold : this.fontRegular;
-        ctx.fillStyle = color;
+        const bNum = isBold ? 1 : 0;
+        if (fbBold !== bNum) {
+          ctx.font = isBold ? this.fontBold : this.fontRegular;
+          fbBold = bNum;
+        }
+        if (fbColor !== color) {
+          ctx.fillStyle = color;
+          fbColor = color;
+        }
         ctx.fillText(ch, colPxX[x], rowPxY[y]);
       }
     }

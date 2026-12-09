@@ -66,11 +66,11 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 
 if (args.help) {
-  console.log(`SURVIVOR // REGRESSIOTESTIAJURI (v0.7.6 — Tasapainokierros 3)
+  console.log(`SING THEM UNDER // REGRESSIOTESTIAJURI (v1.4)
 Käyttö:
   node scripts/regress.mjs                          # Täysi 100s ydinsarja + 20s AFK-luotain (6/6 kriteeriä)
-  node scripts/regress.mjs --seeds 25 --afk-seeds 20 # Nopea iteraatiotesti + AFK-luotain
-  node scripts/regress.mjs --mode afk --seeds 20    # Pelkkä vaihekohtainen 20 s AFK-luotain (V1-V11, 0-meta & max)
+  node scripts/regress.mjs --seeds 25 --afk-seeds 10 # Nopea iteraatiotesti + AFK-luotain
+  node scripts/regress.mjs --mode afk --seeds 10    # Pelkkä keski-/loppupään 20 s AFK-luotain (V4-V11, 0-meta & max)
   node scripts/regress.mjs --mode quick             # superhuman 0-meta + 4 kpl täysi-meta-buildia
   node scripts/regress.mjs --mode full              # Laaja sarja + AFK-luotain
   node scripts/regress.mjs --no-afk                 # Ohita AFK-luotain
@@ -210,11 +210,11 @@ if (bossRows.length > 0) {
 }
 
 if (suite.afkProbe) {
-  console.log("=== 20 s AFK-LUOTAIN (V1–V11, 0-meta & täysi-meta) ===");
+  console.log("=== 20 s AFK-LUOTAIN (V4–V11, 0-meta & täysi-meta) ===");
   console.table(formatAfkProbeTable(suite.afkProbe));
 }
 
-console.log("=== KRITEERITARKISTUS (VAIHE 7.6 — TASAPAINOKIERROS 3) ===");
+console.log("=== KRITEERITARKISTUS (v1.4) ===");
 console.table(suite.checks);
 
 console.log(

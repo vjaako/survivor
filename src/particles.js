@@ -31,9 +31,11 @@ function resolveWeaponVfx(impactStyle) {
 export class ParticleManager {
   constructor() {
     this.list = [];
+    this._pool = [];
     this.waves = [];
     this.sweeps = [];
     this.sequences = [];
+    this._camFx = { shakeX: 0, shakeY: 0, rimColor: null, rimAlpha: 0 };
 
     this.quality = VFX_CONFIG.defaultQuality || "high";
     this.perfThrottle = 1.0;
@@ -77,8 +79,8 @@ export class ParticleManager {
     this.preset = preset;
     this.maxParticles = preset.maxParticles;
     this.maxDecals = Math.min(DECAL_CAP, preset.maxDecals);
-    if (this.list.length > this.maxParticles) {
-      this.list.length = this.maxParticles;
+    while (this.list.length > this.maxParticles) {
+      this._pool.push(this.list.pop());
       this.overwriteCursor = 0;
     }
     return this.quality;
@@ -94,7 +96,10 @@ export class ParticleManager {
   }
 
   reset() {
-    this.list = [];
+    for (let i = 0; i < this.list.length; i++) {
+      this._pool.push(this.list[i]);
+    }
+    this.list.length = 0;
     this.waves = [];
     this.sweeps = [];
     this.sequences = [];
@@ -145,52 +150,76 @@ export class ParticleManager {
         this.rimColor = null;
       }
     }
-    return { shakeX, shakeY, rimColor, rimAlpha };
+    const out = this._camFx;
+    out.shakeX = shakeX;
+    out.shakeY = shakeY;
+    out.rimColor = rimColor;
+    out.rimAlpha = rimAlpha;
+    return out;
   }
 
-  addParticle(p) {
+  _spawn(
+    x, y, vx, vy, ax, ay, swirl, drag, life,
+    prio, settlePrio, bold, bgColor, bgPrio,
+    s0ch, s0col, s1ch, s1col, s2ch, s2col, sLen
+  ) {
     const list = this.list;
     const len = list.length;
+    let slot;
     if (len >= this.maxParticles) {
       const idx = this.overwriteCursor % len;
       this.overwriteCursor = idx + 1;
-      const slot = list[idx];
-      slot.x = p.x;
-      slot.y = p.y;
-      slot.vx = p.vx || 0;
-      slot.vy = p.vy || 0;
-      slot.ax = p.ax || 0;
-      slot.ay = p.ay || 0;
-      slot.swirl = p.swirl || 0;
-      slot.drag = p.drag ?? 6.0;
-      slot.life = p.life;
-      slot.maxLife = p.life;
-      slot.stages = p.stages;
-      slot.prio = p.prio ?? 7;
-      slot.settlePrio = p.settlePrio ?? null;
-      slot.bold = !!p.bold;
-      slot.bgColor = p.bgColor || null;
-      slot.bgPrio = p.bgPrio ?? 1;
-      return;
+      slot = list[idx];
+    } else if (this._pool.length > 0) {
+      slot = this._pool.pop();
+      list.push(slot);
+    } else {
+      slot = {};
+      list.push(slot);
     }
-    list.push({
-      x: p.x,
-      y: p.y,
-      vx: p.vx || 0,
-      vy: p.vy || 0,
-      ax: p.ax || 0,
-      ay: p.ay || 0,
-      swirl: p.swirl || 0,
-      drag: p.drag ?? 6.0,
-      life: p.life,
-      maxLife: p.life,
-      stages: p.stages,
-      prio: p.prio ?? 7,
-      settlePrio: p.settlePrio ?? null,
-      bold: !!p.bold,
-      bgColor: p.bgColor || null,
-      bgPrio: p.bgPrio ?? 1,
-    });
+    slot.x = x;
+    slot.y = y;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.ax = ax;
+    slot.ay = ay;
+    slot.swirl = swirl;
+    slot.drag = drag;
+    slot.life = life;
+    slot.maxLife = life;
+    slot.prio = prio;
+    slot.settlePrio = settlePrio;
+    slot.bold = bold;
+    slot.bgColor = bgColor;
+    slot.bgPrio = bgPrio;
+    slot.s0ch = s0ch;
+    slot.s0col = s0col;
+    slot.s1ch = s1ch;
+    slot.s1col = s1col;
+    slot.s2ch = s2ch;
+    slot.s2col = s2col;
+    slot.sLen = sLen;
+  }
+
+  addParticle(p) {
+    const st = p.stages;
+    const sLen = st && st.length > 0 ? (st.length > 3 ? 3 : st.length) : 1;
+    const s0 = st?.[0];
+    const s1 = st?.[1] || s0;
+    const s2 = st?.[2] || s1;
+    this._spawn(
+      p.x, p.y,
+      p.vx || 0, p.vy || 0,
+      p.ax || 0, p.ay || 0,
+      p.swirl || 0, p.drag ?? 6.0,
+      p.life,
+      p.prio ?? 7, p.settlePrio ?? null,
+      !!p.bold, p.bgColor || null, p.bgPrio ?? 1,
+      s0?.ch || "·", s0?.color || PALETTE.weaponIce,
+      s1?.ch || "·", s1?.color || PALETTE.weaponIce,
+      s2?.ch || "·", s2?.color || PALETTE.weaponIce,
+      sLen
+    );
   }
 
   // O(1) maapärske / polttoarpi / riimujälki (prio 1 + valinnainen tumma bgPrio 1)
@@ -199,6 +228,7 @@ export class ParticleManager {
     if (cap <= 0) return;
     const idx = this.decalCursor % cap;
     this.decalCursor = idx + 1;
+    const wasDead = this.decalLife[idx] <= 0;
     const scaledLife = life * (this.preset?.decalLifeMult ?? 1.0);
     this.decalX[idx] = x;
     this.decalY[idx] = y;
@@ -208,6 +238,7 @@ export class ParticleManager {
     this.decalColor[idx] = color || PALETTE.terrain;
     this.decalFadeColor[idx] = fadeColor || PALETTE.terrainDim;
     this.decalBg[idx] = bgColor || "";
+    if (wasDead && scaledLife > 0) this.activeDecalCount += 1;
   }
 
   spawnDecalCluster(x, y, rampId, glyphs, count = 4, radius = 1.6, useBg = true, dirX = 0, dirY = 0, life = 7.5) {
@@ -294,28 +325,22 @@ export class ParticleManager {
       return;
     }
 
+    const gLen = glyphs.length;
     if (patternId === "implosion_pull") {
       const startR = opts.radius ?? 5.2 * scale;
       const count = this._scaleCount(opts.count ?? 10, 4);
+      const sw = opts.swirl ?? 1.4;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * TWO_PI + Math.random() * 0.25;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
         const r = startR * (0.75 + Math.random() * 0.35);
         const spd = (r / 0.34) * (0.9 + Math.random() * 0.2);
-        this.addParticle({
-          x: x + Math.cos(a) * r,
-          y: y + Math.sin(a) * r,
-          vx: -Math.cos(a) * spd,
-          vy: -Math.sin(a) * spd,
-          swirl: opts.swirl ?? 1.4,
-          drag: 1.5,
-          life: 0.34,
-          prio,
-          stages: [
-            { ch: glyphs[i % glyphs.length], color: c0 },
-            { ch: glyphs[(i + 1) % glyphs.length], color: c1 },
-            { ch: "·", color: c2 },
-          ],
-        });
+        this._spawn(
+          x + cosA * r, y + sinA * r, -cosA * spd, -sinA * spd,
+          0, 0, sw, 1.5, 0.34, prio, null, false, null, 1,
+          glyphs[i % gLen], c0, glyphs[(i + 1) % gLen], c1, "·", c2, 3
+        );
       }
       return;
     }
@@ -323,28 +348,18 @@ export class ParticleManager {
     if (patternId === "directional_cone") {
       const dirX = opts.dirX || 0;
       const dirY = opts.dirY || 0;
-      const hasDir = Math.hypot(dirX, dirY) > 0.01;
+      const hasDir = dirX * dirX + dirY * dirY > 0.0001;
       const baseA = hasDir ? Math.atan2(dirY, dirX) : Math.random() * TWO_PI;
       const spread = opts.spread ?? 0.95;
       const count = this._scaleCount(opts.count ?? Math.round(5 * scale), 2);
       for (let i = 0; i < count; i++) {
         const a = baseA + (Math.random() - 0.5) * spread;
         const spd = (5.0 + Math.random() * 9.0) * scale;
-        this.addParticle({
-          x,
-          y,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          drag: 7.5,
-          life: 0.22 + Math.random() * 0.16,
-          prio,
-          settlePrio: 1,
-          stages: [
-            { ch: glyphs[i % glyphs.length], color: c0 },
-            { ch: glyphs[(i + 1) % glyphs.length], color: c1 },
-            { ch: "·", color: c3 },
-          ],
-        });
+        this._spawn(
+          x, y, Math.cos(a) * spd, Math.sin(a) * spd,
+          0, 0, 0, 7.5, 0.22 + Math.random() * 0.16, prio, 1, false, null, 1,
+          glyphs[i % gLen], c0, glyphs[(i + 1) % gLen], c1, "·", c3, 3
+        );
       }
       return;
     }
@@ -354,22 +369,11 @@ export class ParticleManager {
       for (let i = 0; i < count; i++) {
         const a = (i / count) * TWO_PI + Math.random() * 0.2;
         const spd = (4.5 + Math.random() * 5.0) * scale;
-        this.addParticle({
-          x,
-          y,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          swirl: 4.2 * (i % 2 === 0 ? 1 : -1),
-          drag: 4.5,
-          life: 0.28 + Math.random() * 0.14,
-          prio,
-          settlePrio,
-          stages: [
-            { ch: glyphs[i % glyphs.length], color: c0 },
-            { ch: glyphs[(i + 1) % glyphs.length], color: c1 },
-            { ch: "·", color: c2 },
-          ],
-        });
+        this._spawn(
+          x, y, Math.cos(a) * spd, Math.sin(a) * spd,
+          0, 0, 4.2 * (i % 2 === 0 ? 1 : -1), 4.5, 0.28 + Math.random() * 0.14, prio, settlePrio, false, null, 1,
+          glyphs[i % gLen], c0, glyphs[(i + 1) % gLen], c1, "·", c2, 3
+        );
       }
       return;
     }
@@ -379,22 +383,11 @@ export class ParticleManager {
       for (let i = 0; i < count; i++) {
         const vx = (Math.random() - 0.5) * 9.5 * scale;
         const vy = -(4.5 + Math.random() * 6.5) * scale;
-        this.addParticle({
-          x,
-          y,
-          vx,
-          vy,
-          ay: 24.0,
-          drag: 2.2,
-          life: 0.3 + Math.random() * 0.15,
-          prio,
-          settlePrio: 1,
-          stages: [
-            { ch: glyphs[i % glyphs.length], color: c0 },
-            { ch: glyphs[(i + 1) % glyphs.length], color: c1 },
-            { ch: "·", color: c3 },
-          ],
-        });
+        this._spawn(
+          x, y, vx, vy,
+          0, 24.0, 0, 2.2, 0.3 + Math.random() * 0.15, prio, 1, false, null, 1,
+          glyphs[i % gLen], c0, glyphs[(i + 1) % gLen], c1, "·", c3, 3
+        );
       }
       return;
     }
@@ -403,36 +396,21 @@ export class ParticleManager {
       const arms = opts.arms ?? 4;
       const perArm = this._scaleCount(opts.perArm ?? 2, 1);
       const offset = opts.angleOffset ?? (Math.random() < 0.5 ? 0 : Math.PI / 4);
-      this.addParticle({
-        x,
-        y,
-        life: 0.16,
-        prio,
-        bold: true,
-        stages: [
-          { ch: glyphs[3] || "★", color: c0 },
-          { ch: glyphs[2] || "✦", color: c1 },
-        ],
-      });
+      this._spawn(
+        x, y, 0, 0, 0, 0, 0, 6.0, 0.16, prio, null, true, null, 1,
+        glyphs[3] || "★", c0, glyphs[2] || "✦", c1, "·", c1, 2
+      );
       for (let arm = 0; arm < arms; arm++) {
         const a = offset + (arm / arms) * TWO_PI;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
         for (let k = 0; k < perArm; k++) {
           const spd = (4.5 + k * 4.2) * scale;
-          this.addParticle({
-            x,
-            y,
-            vx: Math.cos(a) * spd,
-            vy: Math.sin(a) * spd,
-            drag: 7.0,
-            life: 0.22 + k * 0.06,
-            prio,
-            settlePrio,
-            stages: [
-              { ch: glyphs[k % glyphs.length], color: c0 },
-              { ch: glyphs[(k + 1) % glyphs.length], color: c1 },
-              { ch: "·", color: c2 },
-            ],
-          });
+          this._spawn(
+            x, y, cosA * spd, sinA * spd,
+            0, 0, 0, 7.0, 0.22 + k * 0.06, prio, settlePrio, false, null, 1,
+            glyphs[k % gLen], c0, glyphs[(k + 1) % gLen], c1, "·", c2, 3
+          );
         }
       }
       return;
@@ -444,48 +422,29 @@ export class ParticleManager {
       for (let i = 0; i < count; i++) {
         const a = (i / count) * TWO_PI + (Math.random() - 0.5) * 0.45;
         const spd = (5.0 + Math.random() * (isVerse ? 7.5 : 6.5)) * scale;
-        const ch = glyphs[i % glyphs.length];
-        this.addParticle({
-          x,
-          y,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          drag: isVerse ? 4.2 : 6.5,
-          life: (isVerse ? 0.38 : 0.28) + Math.random() * 0.16,
-          prio,
-          bold: isVerse && i % 2 === 0,
-          settlePrio: 1,
-          stages: [
-            { ch, color: c0 },
-            { ch, color: i % 2 === 0 ? c1 : c2 },
-            { ch: "·", color: c3 },
-          ],
-        });
+        const ch = glyphs[i % gLen];
+        this._spawn(
+          x, y, Math.cos(a) * spd, Math.sin(a) * spd,
+          0, 0, 0, isVerse ? 4.2 : 6.5, (isVerse ? 0.38 : 0.28) + Math.random() * 0.16,
+          prio, 1, isVerse && i % 2 === 0, null, 1,
+          ch, c0, ch, i % 2 === 0 ? c1 : c2, "·", c3, 3
+        );
       }
       return;
     }
 
     // Oletus: radial_burst / lightning_fork / orbit_ribbon
     const count = this._scaleCount(opts.count ?? Math.round(4 * scale), 2);
+    const drag = patternId === "orbit_ribbon" ? 9.0 : 7.8;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * TWO_PI + Math.random() * 0.5;
       const spd = (4.5 + Math.random() * 6.5) * scale;
-      const ch = glyphs[i % glyphs.length];
-      this.addParticle({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        drag: patternId === "orbit_ribbon" ? 9.0 : 7.8,
-        life: 0.16 + Math.random() * 0.12,
-        prio,
-        settlePrio,
-        stages: [
-          { ch, color: c0 },
-          { ch: glyphs[(i + 1) % glyphs.length], color: c1 },
-          { ch: "·", color: c2 },
-        ],
-      });
+      const ch = glyphs[i % gLen];
+      this._spawn(
+        x, y, Math.cos(a) * spd, Math.sin(a) * spd,
+        0, 0, 0, drag, 0.16 + Math.random() * 0.12, prio, settlePrio, false, null, 1,
+        ch, c0, glyphs[(i + 1) % gLen], c1, "·", c2, 3
+      );
     }
   }
 
@@ -502,17 +461,13 @@ export class ParticleManager {
     const ramp = getRamp(rampId);
 
     // Ydin-välähdys
-    this.addParticle({
-      x,
-      y,
-      life: isEvo ? 0.13 : 0.1,
-      prio: 5,
-      bold: false,
-      stages: [
-        { ch: isEvo ? (EVOLUTIONS[impactStyle]?.icon || "✦") : (WEAPONS[impactStyle]?.icon || "×"), color: colorOverride || ramp.colors[1] },
-        { ch: "·", color: ramp.colors[2] },
-      ],
-    });
+    this._spawn(
+      x, y, 0, 0, 0, 0, 0, 6.0, isEvo ? 0.13 : 0.1, 5, null, false, null, 1,
+      isEvo ? (EVOLUTIONS[impactStyle]?.icon || "✦") : (WEAPONS[impactStyle]?.icon || "×"),
+      colorOverride || ramp.colors[1],
+      "·", ramp.colors[2],
+      "·", ramp.colors[2], 2
+    );
 
     if (!crowded) {
       this.spawnPattern(pattern, x, y, rampId, {
@@ -556,16 +511,10 @@ export class ParticleManager {
         : impactStyle === "acid" || impactStyle === "corrosion_storm"
           ? ":"
           : "·";
-    this.addParticle({
-      x,
-      y,
-      life: 0.18,
-      prio: 1,
-      stages: [
-        { ch, color: PALETTE.missDim },
-        { ch: "·", color: PALETTE.terrain },
-      ],
-    });
+    this._spawn(
+      x, y, 0, 0, 0, 0, 0, 6.0, 0.18, 1, null, false, null, 1,
+      ch, PALETTE.missDim, "·", PALETTE.terrain, "·", PALETTE.terrain, 2
+    );
   }
 
   // KERROS 2A: Vihollisen materiaalireaktio osumassa (hillitty, prio 4)
@@ -1093,16 +1042,11 @@ export class ParticleManager {
     const ox = (Math.random() - 0.5) * 1.6;
     const oy = (Math.random() - 0.5) * 1.6;
     const prism = Math.random() < 0.4;
-    this.addParticle({
-      x: x + ox,
-      y: y + oy,
-      life: 0.24,
-      prio: 3,
-      stages: [
-        { ch: prism ? "✦" : "»", color: prism ? "#22d3ee" : PALETTE.weaponSpark },
-        { ch: "·", color: prism ? "#e879f9" : PALETTE.weaponIce },
-      ],
-    });
+    this._spawn(
+      x + ox, y + oy, 0, 0, 0, 0, 0, 6.0, 0.24, 3, null, false, null, 1,
+      prism ? "✦" : "»", prism ? "#22d3ee" : PALETTE.weaponSpark,
+      "·", prism ? "#e879f9" : PALETTE.weaponIce, "·", PALETTE.weaponIce, 2
+    );
   }
 
   spawnCoinPickup(x, y) {
@@ -1131,15 +1075,9 @@ export class ParticleManager {
 
   spawnXpTrail(x, y, value = 1) {
     if (this.quality === "low" && Math.random() < 0.6) return;
-    this.addParticle({
-      x,
-      y,
-      life: 0.14,
-      prio: 3,
-      stages: [
-        { ch: value >= 3 ? "∙" : "·", color: value >= 8 ? PALETTE.xpLarge : PALETTE.xpSmall },
-      ],
-    });
+    const ch = value >= 3 ? "∙" : "·";
+    const col = value >= 8 ? PALETTE.xpLarge : PALETTE.xpSmall;
+    this._spawn(x, y, 0, 0, 0, 0, 0, 6.0, 0.14, 3, null, false, null, 1, ch, col, ch, col, ch, col, 1);
   }
 
   spawnEvolutionSpectacle(x, y, evoRampId = "bismuth_prism") {
@@ -1379,37 +1317,40 @@ export class ParticleManager {
     }
 
     // 4. Maapärskeet (DecalPool)
-    const dCap = this.maxDecals;
-    const dLife = this.decalLife;
-    const dX = this.decalX;
-    const dY = this.decalY;
     const despawnSq = this.despawnRadius * this.despawnRadius;
-    let activeDecals = 0;
-    for (let i = 0; i < dCap; i++) {
-      const l = dLife[i];
-      if (l <= 0) continue;
-      const next = l - dt;
-      if (next <= 0) {
-        dLife[i] = 0;
-        continue;
+    if (this.activeDecalCount > 0) {
+      const dCap = this.maxDecals;
+      const dLife = this.decalLife;
+      const dX = this.decalX;
+      const dY = this.decalY;
+      let activeDecals = 0;
+      for (let i = 0; i < dCap; i++) {
+        const l = dLife[i];
+        if (l <= 0) continue;
+        const next = l - dt;
+        if (next <= 0) {
+          dLife[i] = 0;
+          continue;
+        }
+        const dx = dX[i] - playerX;
+        const dy = dY[i] - playerY;
+        if (dx * dx + dy * dy > despawnSq) {
+          dLife[i] = 0;
+          continue;
+        }
+        dLife[i] = next;
+        activeDecals += 1;
       }
-      const dx = dX[i] - playerX;
-      const dy = dY[i] - playerY;
-      if (dx * dx + dy * dy > despawnSq) {
-        dLife[i] = 0;
-        continue;
-      }
-      dLife[i] = next;
-      activeDecals += 1;
+      this.activeDecalCount = activeDecals;
     }
-    this.activeDecalCount = activeDecals;
 
-    // 5. Partikkelit
+    // 5. Partikkelit (kierrätetään _pool-altaaseen -> 0 GC)
     const list = this.list;
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
       p.life -= dt;
       if (p.life <= 0) {
+        this._pool.push(p);
         const lastIdx = list.length - 1;
         if (i !== lastIdx) list[i] = list[lastIdx];
         list.pop();
@@ -1441,6 +1382,7 @@ export class ParticleManager {
       const dx = p.x - playerX;
       const dy = p.y - playerY;
       if (dx * dx + dy * dy > despawnSq) {
+        this._pool.push(p);
         const lastIdx = list.length - 1;
         if (i !== lastIdx) list[i] = list[lastIdx];
         list.pop();
@@ -1455,29 +1397,31 @@ export class ParticleManager {
     const centerY = rows >> 1;
 
     // 1. Maapärskekerros (prio 1 + tumma bgPrio 1 — ei koskaan peitä hahmoja tai ●-ammuksia)
-    const dCap = this.maxDecals;
-    const dLife = this.decalLife;
-    const dMax = this.decalMaxLife;
-    const dX = this.decalX;
-    const dY = this.decalY;
-    const dCh = this.decalCh;
-    const dColor = this.decalColor;
-    const dFade = this.decalFadeColor;
-    const dBg = this.decalBg;
+    if (this.activeDecalCount > 0) {
+      const dCap = this.maxDecals;
+      const dLife = this.decalLife;
+      const dMax = this.decalMaxLife;
+      const dX = this.decalX;
+      const dY = this.decalY;
+      const dCh = this.decalCh;
+      const dColor = this.decalColor;
+      const dFade = this.decalFadeColor;
+      const dBg = this.decalBg;
 
-    for (let i = 0; i < dCap; i++) {
-      const l = dLife[i];
-      if (l <= 0) continue;
-      const sx = centerX + (dX[i] - camX);
-      const sy = centerY + (dY[i] - camY);
-      if (sx < 0 || sx >= cols || sy < 0 || sy >= rows) continue;
+      for (let i = 0; i < dCap; i++) {
+        const l = dLife[i];
+        if (l <= 0) continue;
+        const sx = centerX + (dX[i] - camX);
+        const sy = centerY + (dY[i] - camY);
+        if (sx < 0 || sx >= cols || sy < 0 || sy >= rows) continue;
 
-      const prog = 1 - l / Math.max(0.01, dMax[i]);
-      const col = prog < 0.62 ? dColor[i] : dFade[i];
-      const ch = prog < 0.72 ? dCh[i] : "·";
-      grid.setCell(sx, sy, ch, col, 1);
-      if (prog < 0.55 && dBg[i]) {
-        grid.setBg(sx, sy, dBg[i], 1);
+        const prog = 1 - l / Math.max(0.01, dMax[i]);
+        const col = prog < 0.62 ? dColor[i] : dFade[i];
+        const ch = prog < 0.72 ? dCh[i] : "·";
+        grid.setCell(sx, sy, ch, col, 1);
+        if (prog < 0.55 && dBg[i]) {
+          grid.setBg(sx, sy, dBg[i], 1);
+        }
       }
     }
 
@@ -1554,15 +1498,14 @@ export class ParticleManager {
       if (sx < -1 || sx >= cols + 1 || sy < -1 || sy >= rows + 1) continue;
 
       const progress = 1 - p.life / Math.max(0.001, p.maxLife);
-      const stageIdx = Math.min(
-        p.stages.length - 1,
-        Math.max(0, Math.floor(progress * p.stages.length))
-      );
-      const stage = p.stages[stageIdx];
+      const stageIdx =
+        p.sLen <= 1 ? 0 : Math.min(p.sLen - 1, Math.max(0, Math.floor(progress * p.sLen)));
+      const ch = stageIdx === 0 ? p.s0ch : stageIdx === 1 ? p.s1ch : p.s2ch;
+      const color = stageIdx === 0 ? p.s0col : stageIdx === 1 ? p.s1col : p.s2col;
       const prio =
         p.settlePrio !== null && progress > 0.55 ? p.settlePrio : p.prio;
 
-      grid.setCell(sx, sy, stage.ch, stage.color, prio, null, p.bold && progress < 0.45);
+      grid.setCell(sx, sy, ch, color, prio, null, p.bold && progress < 0.45);
       if (p.bgColor && progress < 0.45) {
         grid.setBg(sx, sy, p.bgColor, p.bgPrio);
       }

@@ -131,6 +131,7 @@ export class StorageManager {
     this.storageKey = STORAGE_CONFIG.key;
     this.runStorageKey = STORAGE_CONFIG.runKey || "survivor_unicode_run_v1";
     this.storageAvailable = true;
+    this.dirty = false;
     this.data = this.load();
   }
 
@@ -292,6 +293,7 @@ export class StorageManager {
   }
 
   save() {
+    this.dirty = false;
     try {
       window.localStorage.setItem(this.storageKey, JSON.stringify(this.data));
       this.storageAvailable = true;
@@ -300,6 +302,11 @@ export class StorageManager {
       this.storageAvailable = false;
       return false;
     }
+  }
+
+  flush() {
+    if (!this.dirty) return false;
+    return this.save();
   }
 
   getSettings() {
@@ -337,13 +344,14 @@ export class StorageManager {
     return this.getMeta();
   }
 
-  addCurrency(amount) {
+  addCurrency(amount, deferSave = false) {
     const gain = Math.max(0, Math.floor(Number(amount) || 0));
     if (gain <= 0) return this.data.meta.currency;
     this.data.meta.currency = Math.floor(
       clampNumber(this.data.meta.currency + gain, 0, 1e12, this.data.meta.currency)
     );
-    this.save();
+    if (deferSave) this.dirty = true;
+    else this.save();
     return this.data.meta.currency;
   }
 
@@ -435,7 +443,7 @@ export class StorageManager {
     const prev = this.data.compendium.counters[key] || 0;
     const next = clampNumber(prev + inc, 0, 1e12, prev);
     this.data.compendium.counters[key] = next;
-    this.save();
+    this.dirty = true;
     return next;
   }
 
@@ -445,7 +453,7 @@ export class StorageManager {
     const prev = this.data.compendium.counters[key] || 0;
     if (candidate <= prev) return prev;
     this.data.compendium.counters[key] = candidate;
-    this.save();
+    this.dirty = true;
     return candidate;
   }
 
@@ -491,6 +499,7 @@ export class StorageManager {
     runKills = 0,
     runStageIndex = -1,
     runClearedTimeline = false,
+    deferSave = false,
   } = {}) {
     const stats = this.data.stats;
     const safeRunTime = Math.max(0, Number(runTime) || 0);
@@ -520,7 +529,8 @@ export class StorageManager {
       stats.bestTimelineCleared = true;
     }
 
-    this.save();
+    if (deferSave) this.dirty = true;
+    else this.save();
     return {
       isNewBestTime,
       stats: this.getStats(),

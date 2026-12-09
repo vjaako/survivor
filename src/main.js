@@ -277,6 +277,9 @@ const perf = {
   peakFrameMs: 16.7,
   avgSimMs: 0,
   avgDrawMs: 0,
+  frameSaveMs: 0,
+  spikes: [],
+  lastSpike: null,
   lastText: "",
   lastLevel: "",
 };
@@ -501,9 +504,45 @@ function handlePauseConfirmAction(action) {
   }, PAUSE_CONFIRM_MS);
 }
 
+let bgSaveHandle = null;
+let bgSaveUsesIdle = false;
+
+function cancelBackgroundSave() {
+  if (bgSaveHandle === null) return;
+  if (bgSaveUsesIdle && typeof cancelIdleCallback === "function") {
+    cancelIdleCallback(bgSaveHandle);
+  } else {
+    clearTimeout(bgSaveHandle);
+  }
+  bgSaveHandle = null;
+  bgSaveUsesIdle = false;
+}
+
+function scheduleBackgroundSave() {
+  if (!runActive || sandboxRun || liveBotActive || player.hp <= 0) return;
+  cancelBackgroundSave();
+  const runSave = () => {
+    bgSaveHandle = null;
+    bgSaveUsesIdle = false;
+    if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
+      saveCurrentRunSnapshot();
+    }
+  };
+  if (typeof requestIdleCallback === "function") {
+    bgSaveUsesIdle = true;
+    bgSaveHandle = requestIdleCallback(runSave, { timeout: 600 });
+  } else {
+    bgSaveUsesIdle = false;
+    bgSaveHandle = setTimeout(runSave, 60);
+  }
+}
+
 function saveCurrentRunSnapshot() {
+  cancelBackgroundSave();
   if (!runActive || sandboxRun || liveBotActive || player.hp <= 0) return false;
-  commitRunProgress();
+  const saveT0 = performance.now();
+  commitRunProgress({ deferSave: true });
+  storage.flush();
 
   let pendingModal = null;
   if (gameState === "levelup" && currentChoices.length > 0) {
@@ -549,6 +588,8 @@ function saveCurrentRunSnapshot() {
     },
     pendingModal,
   });
+  perf.frameSaveMs += performance.now() - saveT0;
+  return true;
 }
 
 function saveAndExitToMenu() {
@@ -662,7 +703,9 @@ function resumeSavedRun() {
   return true;
 }
 
+let cachedCampaignLayout = null;
 function getCampaignLayout() {
+  if (cachedCampaignLayout) return cachedCampaignLayout;
   const timeline = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
   let totalDuration = 0;
   let bossNum = 0;
@@ -687,7 +730,12 @@ function getCampaignLayout() {
   for (const st of stages) {
     st.endRatio = st.endSec / safeTotal;
   }
-  return { stages, totalDuration: safeTotal };
+  cachedCampaignLayout = {
+    stages,
+    bossStages: stages.filter((s) => s.isBoss),
+    totalDuration: safeTotal,
+  };
+  return cachedCampaignLayout;
 }
 
 function getRunCampaignRatio() {
@@ -1032,7 +1080,9 @@ function handleCompendiumUnlocks(unlockedList, { playInModal = false } = {}) {
     audio.playAchievement();
   }
 
-  updateMenuStatsUi();
+  if (gameState === "menu") {
+    updateMenuStatsUi();
+  }
   if (gameState === "compendium") {
     renderCompendiumModal();
   }
@@ -1084,6 +1134,7 @@ function updateMuteUi() {
   hudMuteBtn.classList.toggle("muted", allMuted);
 }
 
+let lastMusicSyncKey = "";
 function syncGameMusic(immediate = false) {
   const inMenu =
     gameState === "menu" ||
@@ -1092,52 +1143,60 @@ function syncGameMusic(immediate = false) {
     gameState === "botstudio" ||
     (gameState === "settings" && settingsReturnState === "menu");
 
+  let trackId;
+  let intensity;
+  let ducked;
+  let paused;
+
   if (inMenu) {
-    audio.syncMusicState({
-      trackId: "menu_stanza",
-      intensity: "ambient",
-      ducked: false,
-      paused: false,
-      immediate,
-    });
-    return;
+    trackId = "menu_stanza";
+    intensity = "ambient";
+    ducked = false;
+    paused = false;
+  } else {
+    const idx = waves.stageIndex || 0;
+    const isEndless = Boolean(waves.endlessMode);
+    trackId = isEndless || idx >= 8 ? "act3_vault" : idx >= 4 ? "act2_loom" : "act1_circuit";
+
+    const curStage = waves.getCurrentStage();
+    const isBossPhase =
+      curStage?.type === "boss" ||
+      waves.bossState === "warning" ||
+      waves.bossState === "active" ||
+      Boolean(enemies.getActiveBoss());
+    const isOverdrive = sim.overdriveTimer > 0;
+    const isActIntro =
+      !isEndless &&
+      !isBossPhase &&
+      ((idx === 0 && sim.elapsedTime < 14) ||
+        ((idx === 4 || idx === 8) && (waves.stageTimer || 0) < 10));
+
+    intensity = "action";
+    if (gameState === "gameover" || gameState === "victory") {
+      intensity = "ambient";
+    } else if (isBossPhase || isOverdrive) {
+      intensity = "high";
+    } else if (isActIntro) {
+      intensity = "ambient";
+    }
+
+    ducked =
+      gameState === "paused" ||
+      gameState === "levelup" ||
+      gameState === "gameover" ||
+      (gameState === "settings" && settingsReturnState === "paused");
+    paused = liveBotActive && timeScale >= 4;
   }
 
-  const stageInfo = waves.getStageSummary();
-  const idx = stageInfo.index || 0;
-  const isEndless = Boolean(stageInfo.endlessMode);
-  const trackId = isEndless || idx >= 8 ? "act3_vault" : idx >= 4 ? "act2_loom" : "act1_circuit";
-
-  const isBossPhase =
-    stageInfo.type === "boss" || Boolean(waves.getBannerState(enemies));
-  const isOverdrive = sim.overdriveTimer > 0;
-  const isActIntro =
-    !isEndless &&
-    !isBossPhase &&
-    ((idx === 0 && sim.elapsedTime < 14) ||
-      ((idx === 4 || idx === 8) && (waves.stageTimer || 0) < 10));
-
-  let intensity = "action";
-  if (gameState === "gameover" || gameState === "victory") {
-    intensity = "ambient";
-  } else if (isBossPhase || isOverdrive) {
-    intensity = "high";
-  } else if (isActIntro) {
-    intensity = "ambient";
-  }
-
-  const ducked =
-    gameState === "paused" ||
-    gameState === "levelup" ||
-    gameState === "gameover" ||
-    (gameState === "settings" && settingsReturnState === "paused");
-  const fastBotPause = liveBotActive && timeScale >= 4;
+  const syncKey = `${trackId}|${intensity}|${ducked ? 1 : 0}|${paused ? 1 : 0}`;
+  if (!immediate && syncKey === lastMusicSyncKey) return;
+  lastMusicSyncKey = syncKey;
 
   audio.syncMusicState({
     trackId,
     intensity,
     ducked,
-    paused: fastBotPause,
+    paused,
     immediate,
   });
 }
@@ -1850,10 +1909,16 @@ function consumeWaveEvents(events) {
 }
 
 function updateWeaponHud() {
-  const active = weapons.getActiveWeapons();
-  const key = active.map((w) => `${w.id}:${w.level}:${w.evolved ? 1 : 0}`).join("|");
+  let key = "";
+  const lvls = upgrades.weaponLevels;
+  const evos = upgrades.evolutions;
+  for (const id in lvls) {
+    const lv = lvls[id];
+    if (lv > 0) key += `${id}:${lv}:${evos[id] ? 1 : 0}|`;
+  }
   if (key === lastWeaponHudKey) return;
   lastWeaponHudKey = key;
+  const active = weapons.getActiveWeapons();
 
   hudWeaponsEl.innerHTML = active
     .map((w) => {
@@ -2126,14 +2191,10 @@ function updateProgressHud() {
   }
 
   // Pomomerkit kampanjajanalla (piilotetaan Endless-tilassa)
-  const bossStages = layout.stages.filter((s) => s.isBoss);
+  const bossStages = layout.bossStages;
   const currentStageIdx = waves.stageIndex || 0;
   const clearedAll = Boolean(waves.completedTimeline || isEndless);
-  const bossKey = isEndless
-    ? "endless"
-    : bossStages
-        .map((b) => `${b.index}:${clearedAll || currentStageIdx > b.index ? 1 : 0}`)
-        .join("|");
+  const bossKey = isEndless ? -1 : clearedAll ? 999 : currentStageIdx;
 
   if (hudCache.progBossKey !== bossKey && progressBossPipsEl) {
     hudCache.progBossKey = bossKey;
@@ -2218,7 +2279,7 @@ function hideAllModals() {
   gameOverEl.classList.remove("visible");
 }
 
-function commitRunProgress() {
+function commitRunProgress({ deferSave = false } = {}) {
   if (!runActive || sandboxRun) {
     const mods = liveBotMetaOverride || meta.getModifiers();
     const simulatedTotal =
@@ -2257,6 +2318,7 @@ function commitRunProgress() {
     runKills: weapons.kills,
     runStageIndex: waves.stageIndex || 0,
     runClearedTimeline: Boolean(waves.completedTimeline || sim.runVictoryEarned),
+    deferSave: true,
   });
 
   const creditCalc = meta.calculateRunCredits({
@@ -2268,11 +2330,18 @@ function commitRunProgress() {
   const totalRunCredits = creditCalc.total + (sim.runCoinsCollected || 0);
   const creditsDelta = Math.max(0, totalRunCredits - runAwardedCredits);
   if (creditsDelta > 0) {
-    storage.addCurrency(creditsDelta);
+    storage.addCurrency(creditsDelta, true);
     runAwardedCredits += creditsDelta;
   }
+  if (!deferSave) {
+    const t0 = performance.now();
+    storage.flush();
+    perf.frameSaveMs += performance.now() - t0;
+  }
 
-  updateMenuStatsUi();
+  if (gameState === "menu" || gameState === "compendium" || gameState === "meta") {
+    updateMenuStatsUi();
+  }
   return {
     ...result,
     creditsDelta,
@@ -2302,6 +2371,8 @@ function resetWorldState(metaModsOverride = null) {
   runSavedTime = 0;
   runSavedKills = 0;
   runSavedBosses = 0;
+  perf.spikes.length = 0;
+  perf.lastSpike = null;
 
   const activeMods = metaModsOverride || meta.getModifiers();
   sim.reset(activeMods);
@@ -2324,6 +2395,7 @@ function startNewRun(opts = null) {
     liveBotMetaLabel = null;
   }
 
+  cancelBackgroundSave();
   sandboxRun = isSandbox;
   const prevStats = storage.getStats();
   runBaselineBestTime = prevStats.bestTime || 0;
@@ -2358,6 +2430,7 @@ function startNewRun(opts = null) {
 }
 
 function openMainMenu({ keepSavedRun = false } = {}) {
+  cancelBackgroundSave();
   if (runActive && !sandboxRun) {
     commitRunProgress();
   }
@@ -2762,6 +2835,7 @@ function triggerGameOver() {
     stopLiveBot({ resetSpeed: true, restoreMeta: false });
   }
 
+  cancelBackgroundSave();
   gameState = "gameover";
   clearInputs();
   updateThumbPauseUi();
@@ -2869,6 +2943,7 @@ if (window.visualViewport) {
 document.addEventListener("visibilitychange", () => {
   audio.setAppHidden(document.hidden);
   if (document.hidden) {
+    storage.flush();
     if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
       saveCurrentRunSnapshot();
     }
@@ -2882,6 +2957,7 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("pagehide", () => {
   audio.setAppHidden(true);
+  storage.flush();
   if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
     saveCurrentRunSnapshot();
   }
@@ -3355,7 +3431,7 @@ window.survivorBot = {
     const buildList = Object.keys(BUILD_PROFILES).join(" | ");
     console.info(
       [
-        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.3) ===",
+        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.4) ===",
         "All bot runs are sandbox-isolated and never modify localStorage or Compendium.",
         `Skills: "human_optimal" (200–250 ms human-like) | "superhuman" | "average" | "afk"`,
         `Builds: ${buildList}`,
@@ -3535,6 +3611,14 @@ window.survivorDebug = {
     console.info(`FPS counter: ${target ? "ON" : "OFF"}.`);
     return target;
   },
+  perfSpikes() {
+    if (perf.spikes.length === 0) {
+      console.info("No >35 ms spikes recorded in this run.");
+      return [];
+    }
+    console.table(perf.spikes);
+    return perf.spikes;
+  },
   perfStats() {
     const g = grid.getStats();
     const info = {
@@ -3632,7 +3716,7 @@ window.survivorDebug = {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     const info = {
-      version: "v1.3",
+      version: "v1.4",
       standalone,
       swSupported: supported,
       swActive: Boolean(reg?.active),
@@ -4144,7 +4228,11 @@ function recordPerfFrame(now, rawFrameMs, simMs, drawMs) {
   const modeTag = g.renderMode === "atlas" ? `ATL:${g.atlasGlyphs}(${g.atlasPages}/8)` : "BATCH";
   const line1 = `${Math.round(perf.fps)} FPS │ ${perf.avgFrameMs.toFixed(1)}ms (pk ${perf.peakFrameMs.toFixed(1)}) │ S:${perf.avgSimMs.toFixed(1)} D:${perf.avgDrawMs.toFixed(1)}`;
   const line2 = `E:${enemies.list.length} P:${enemies.projectiles.length} PT:${particles.list.length} DC:${particles.activeDecalCount} │ C:${g.drawnCells} ${modeTag} dpr:${g.dpr.toFixed(1)}`;
-  const text = `${line1}\n${line2}`;
+  const sp = perf.lastSpike;
+  const line3 = sp
+    ? `\nSPK ${sp.ms.toFixed(0)}ms @${sp.at} │ S:${sp.simMs.toFixed(1)} D:${sp.drawMs.toFixed(1)} H:${sp.hudMs.toFixed(1)} IO:${sp.saveMs.toFixed(1)} O:${sp.otherMs.toFixed(1)} B:${sp.baked}`
+    : "";
+  const text = `${line1}\n${line2}${line3}`;
   if (perf.lastText !== text) {
     perf.lastText = text;
     perfOverlayEl.textContent = text;
@@ -4164,6 +4252,7 @@ function loop(now) {
   lastTime = now;
 
   let simMs = 0;
+  let hudMs = 0;
   if (gameState === "playing") {
     const simT0 = performance.now();
 
@@ -4214,7 +4303,7 @@ function loop(now) {
       if (tick.waveEvents.length > 0) {
         consumeWaveEvents(tick.waveEvents);
         if (tick.waveEvents.some((ev) => ev.kind === "stage" || ev.kind === "boss_stage")) {
-          saveCurrentRunSnapshot();
+          scheduleBackgroundSave();
         }
       }
       if (tick.fieldNotices.length > 0) {
@@ -4222,9 +4311,9 @@ function loop(now) {
         showFieldNotice(last.text, last.color, last.duration, last.itemId);
       }
       if (tick.bossKilled || tick.coinsCollected > 0) {
-        commitRunProgress();
+        commitRunProgress({ deferSave: true });
         if (tick.bossKilled) {
-          saveCurrentRunSnapshot();
+          scheduleBackgroundSave();
         }
       }
       if (tick.victoryBossName) {
@@ -4251,11 +4340,14 @@ function loop(now) {
     }
 
     simMs = performance.now() - simT0;
+    const hudT0 = performance.now();
     updateHud();
+    hudMs = performance.now() - hudT0;
   } else {
     simAccumulator = 0;
   }
 
+  const atlasBefore = grid.atlasGlyphCount;
   const drawT0 = performance.now();
   const showingMenuBackdrop =
     gameState === "menu" ||
@@ -4292,7 +4384,35 @@ function loop(now) {
     grid.render();
   }
   const drawMs = performance.now() - drawT0;
+  const atlasBaked = grid.atlasGlyphCount - atlasBefore;
 
+  if (
+    gameState === "playing" &&
+    sim.elapsedTime > 1.0 &&
+    rawFrameMs >= 35 &&
+    rawFrameMs < 1500
+  ) {
+    const otherMs = Math.max(0, rawFrameMs - (simMs + drawMs + hudMs));
+    const spike = {
+      at: formatTime(sim.elapsedTime),
+      stage: (waves.stageIndex || 0) + 1,
+      ms: Math.round(rawFrameMs * 10) / 10,
+      simMs: Math.round(simMs * 10) / 10,
+      drawMs: Math.round(drawMs * 10) / 10,
+      hudMs: Math.round(hudMs * 10) / 10,
+      saveMs: Math.round(perf.frameSaveMs * 10) / 10,
+      otherMs: Math.round(otherMs * 10) / 10,
+      baked: atlasBaked,
+      enemies: enemies.list.length,
+      particles: particles.list.length,
+      audioVoices: audio.music.activeVoices + audio.activeSfxVoices,
+    };
+    perf.lastSpike = spike;
+    perf.spikes.push(spike);
+    if (perf.spikes.length > 25) perf.spikes.shift();
+  }
+
+  perf.frameSaveMs = 0;
   syncGameMusic(false);
   recordPerfFrame(now, rawFrameMs, simMs, drawMs);
   requestAnimationFrame(loop);

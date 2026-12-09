@@ -208,6 +208,9 @@ export class MusicEngine {
     this.activeVoices = 0;
     this.maxVoices = 44;
     this._playheadQueue = [];
+    this._starting = false;
+    this._lastTrackSyncKey = "";
+    this._lastMasterState = null;
 
     this.layerMutes = {
       pad: false,
@@ -413,6 +416,7 @@ export class MusicEngine {
     primarySource.onended = () => {
       if (cleaned) return;
       cleaned = true;
+      primarySource.onended = null;
       this.activeVoices = Math.max(0, this.activeVoices - 1);
       for (let i = 0; i < nodeList.length; i++) {
         try {
@@ -421,6 +425,7 @@ export class MusicEngine {
           // Safe cleanup
         }
       }
+      nodeList.length = 0;
     };
   }
 
@@ -449,9 +454,14 @@ export class MusicEngine {
     return this._playheadQueue[0];
   }
 
-  _syncTrackParams() {
+  _syncTrackParams(force = false) {
     if (!this.initialized) return;
     const t = this.getTrack();
+    const bpm = this.getEffectiveBpm();
+    const syncKey = `${t.id}:${bpm}`;
+    if (!force && syncKey === this._lastTrackSyncKey) return;
+    this._lastTrackSyncKey = syncKey;
+
     const stepDur = this.getStepDuration();
     const dt = Math.min(1.2, Math.max(0.08, stepDur * (t.delayTimeSteps || 3)));
     const now = this.ctx.currentTime;
@@ -477,31 +487,50 @@ export class MusicEngine {
     const targetDuckGain = this.ducked ? 0.34 : 1.0;
     const targetDuckFreq = this.ducked ? 680 : 18000;
 
-    if (immediate) {
-      this.nodes.masterGain.gain.setValueAtTime(targetMaster, now);
-      this.nodes.duckGain.gain.setValueAtTime(targetDuckGain, now);
-      this.nodes.duckFilter.frequency.setValueAtTime(targetDuckFreq, now);
-    } else {
-      this.nodes.masterGain.gain.setTargetAtTime(targetMaster, now, 0.06);
-      this.nodes.duckGain.gain.setTargetAtTime(targetDuckGain, now, 0.08);
-      this.nodes.duckFilter.frequency.setTargetAtTime(targetDuckFreq, now, 0.08);
+    const prev = this._lastMasterState;
+    if (immediate || !prev || Math.abs(prev.master - targetMaster) > 1e-5) {
+      if (immediate) {
+        this.nodes.masterGain.gain.setValueAtTime(targetMaster, now);
+      } else {
+        this.nodes.masterGain.gain.setTargetAtTime(targetMaster, now, 0.06);
+      }
+    }
+    if (immediate || !prev || Math.abs(prev.duckGain - targetDuckGain) > 1e-5) {
+      if (immediate) {
+        this.nodes.duckGain.gain.setValueAtTime(targetDuckGain, now);
+      } else {
+        this.nodes.duckGain.gain.setTargetAtTime(targetDuckGain, now, 0.08);
+      }
+    }
+    if (immediate || !prev || Math.abs(prev.duckFreq - targetDuckFreq) > 1e-3) {
+      if (immediate) {
+        this.nodes.duckFilter.frequency.setValueAtTime(targetDuckFreq, now);
+      } else {
+        this.nodes.duckFilter.frequency.setTargetAtTime(targetDuckFreq, now, 0.08);
+      }
     }
 
+    const prevMutes = prev?.mutes || {};
+    const nextMutes = {};
     for (const [k, bus] of Object.entries(this.nodes.buses)) {
-      bus.gain.setTargetAtTime(this.layerMutes[k] ? 0.0001 : 1.0, now, 0.025);
+      const m = Boolean(this.layerMutes[k]);
+      nextMutes[k] = m;
+      if (immediate || prevMutes[k] !== m) {
+        bus.gain.setTargetAtTime(m ? 0.0001 : 1.0, now, 0.025);
+      }
     }
+
+    this._lastMasterState = {
+      master: targetMaster,
+      duckGain: targetDuckGain,
+      duckFreq: targetDuckFreq,
+      mutes: nextMutes,
+    };
   }
 
   async start(trackId = null, intensity = null) {
     this.init();
     if (!this.initialized) return;
-    if (this.ctx.state === "suspended") {
-      try {
-        await this.ctx.resume();
-      } catch {
-        // Ignore browser autoplay block until next gesture
-      }
-    }
     if (trackId && TRACK_REGISTRY[trackId]) {
       this.trackId = trackId;
       this.bpmOverride = null;
@@ -511,19 +540,33 @@ export class MusicEngine {
       this.intensity = intensity;
       this.pendingIntensity = null;
     }
+    if (this._starting) return;
+    this._starting = true;
+    try {
+      if (this.ctx.state === "suspended") {
+        try {
+          await this.ctx.resume();
+        } catch {
+          // Ignore browser autoplay block until next gesture
+        }
+      }
 
-    this.paused = false;
-    this.stepIndex = 0;
-    this._playheadQueue = [];
-    this.nextNoteTime = this.ctx.currentTime + 0.06;
+      this.paused = false;
+      this.stepIndex = 0;
+      this._playheadQueue = [];
+      this.nextNoteTime = this.ctx.currentTime + 0.06;
 
-    if (!this.playing) {
-      this.playing = true;
-      this.schedulerTimer = setInterval(() => this._scheduler(), this.lookaheadMs);
+      if (!this.playing) {
+        this.playing = true;
+        if (this.schedulerTimer) clearInterval(this.schedulerTimer);
+        this.schedulerTimer = setInterval(() => this._scheduler(), this.lookaheadMs);
+      }
+
+      this._syncTrackParams();
+      this._applyMasterParams(false);
+    } finally {
+      this._starting = false;
     }
-
-    this._syncTrackParams();
-    this._applyMasterParams(false);
   }
 
   stop() {
@@ -571,8 +614,10 @@ export class MusicEngine {
   setVolume(v) {
     const num = Number(v);
     if (!Number.isFinite(num)) return;
+    const clamped = Math.max(0, Math.min(1, num));
+    if (Math.abs(clamped - this.volume) < 1e-4) return;
     const wasAudible = this.isAudible();
-    this.volume = Math.max(0, Math.min(1, num));
+    this.volume = clamped;
     if (!wasAudible && this.isAudible() && this.playing && this.initialized) {
       this.nextNoteTime = this.ctx.currentTime + 0.06;
     }

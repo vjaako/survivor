@@ -192,7 +192,7 @@ export class GameSimulation {
       waves: {
         stageIndex: this.waves.stageIndex,
         activeStage: this.waves.activeStage
-          ? JSON.parse(JSON.stringify(this.waves.activeStage))
+          ? { ...this.waves.activeStage }
           : null,
         stageTimer: this.waves.stageTimer,
         spawnTimer: this.waves.spawnTimer,
@@ -489,11 +489,17 @@ export class GameSimulation {
       const radius = Math.max(cfg.minRadius || 22, screenDiagHalf + (cfg.radiusPadding || 4));
 
       let clearedProj = 0;
-      for (let i = this.enemies.projectiles.length - 1; i >= 0; i--) {
-        const p = this.enemies.projectiles[i];
-        if (Math.hypot(p.x - originX, p.y - originY) <= radius) {
+      const radiusSq = radius * radius;
+      const eProjs = this.enemies.projectiles;
+      for (let i = eProjs.length - 1; i >= 0; i--) {
+        const p = eProjs[i];
+        const pdx = p.x - originX;
+        const pdy = p.y - originY;
+        if (pdx * pdx + pdy * pdy <= radiusSq) {
           this.particles?.spawnProjectileClear(p.x, p.y);
-          this.enemies.projectiles.splice(i, 1);
+          const last = eProjs.length - 1;
+          if (i !== last) eProjs[i] = eProjs[last];
+          eProjs.pop();
           clearedProj += 1;
         }
       }
@@ -726,11 +732,19 @@ export class GameSimulation {
       return false;
     };
 
+    const px = this.player.x;
+    const py = this.player.y;
+    const baseContactR = PLAYER_CONFIG.contactRadius;
+
     // 1. Viholliskosketus (tukee 1x1, 2x2 ja 3x3 kokoja)
-    for (const enemy of this.enemies.list) {
-      const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
-      const dist = Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y);
-      if (dist <= PLAYER_CONFIG.contactRadius + extraR) {
+    const eList = this.enemies.list;
+    for (let i = 0; i < eList.length; i++) {
+      const enemy = eList[i];
+      const extraR = (enemy.hitRadius || 0.55) > 0.55 ? (enemy.hitRadius - 0.55) : 0;
+      const hitR = baseContactR + extraR;
+      const dx = enemy.x - px;
+      const dy = enemy.y - py;
+      if (dx * dx + dy * dy <= hitR * hitR) {
         if (applyDamage(enemy.damage || 1)) {
           return { damaged: true, gameOver: true };
         }
@@ -738,11 +752,17 @@ export class GameSimulation {
     }
 
     // 2. Vihollisammukset (Ampuja ja Pomot)
-    const projHitR = PLAYER_CONFIG.contactRadius * 0.85;
-    for (let i = this.enemies.projectiles.length - 1; i >= 0; i--) {
-      const p = this.enemies.projectiles[i];
-      if (Math.hypot(p.x - this.player.x, p.y - this.player.y) <= projHitR) {
-        this.enemies.projectiles.splice(i, 1);
+    const projHitR = baseContactR * 0.85;
+    const projHitRSq = projHitR * projHitR;
+    const eProjs = this.enemies.projectiles;
+    for (let i = eProjs.length - 1; i >= 0; i--) {
+      const p = eProjs[i];
+      const dx = p.x - px;
+      const dy = p.y - py;
+      if (dx * dx + dy * dy <= projHitRSq) {
+        const last = eProjs.length - 1;
+        if (i !== last) eProjs[i] = eProjs[last];
+        eProjs.pop();
         if (applyDamage(p.damage || 1)) {
           return { damaged: true, gameOver: true };
         }

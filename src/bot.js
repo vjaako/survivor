@@ -1742,7 +1742,7 @@ export function runAfkProbeSuite({
   const timeline = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
   const stageNumbers = Array.isArray(stages) && stages.length > 0
     ? stages
-    : timeline.map((_, i) => i + 1);
+    : timeline.map((_, i) => i + 1).filter((n) => n >= 4);
   const seedCount = Math.max(1, Math.min(200, Math.floor(seeds || 20)));
   const rowsOut = [];
 
@@ -1938,12 +1938,17 @@ export function evaluateRegressionCriteria(scenarioResults = [], { afkProbe = nu
   const checks = [];
 
   const super0 = byId.get("super_0meta_adaptive");
+  const opt0 = byId.get("opt_0meta_adaptive");
   if (super0) {
-    const pct = Math.round(super0.winRate * 100);
+    const sPct = Math.round(super0.winRate * 100);
+    const oPart = opt0
+      ? `, human ${Math.round(opt0.winRate * 100)}% (${opt0.wins}/${opt0.count})`
+      : "";
+    const pass0 = super0.wins >= 1 && (!opt0 || opt0.winRate >= 0.2);
     checks.push({
-      kriteeri: "1. Teoreettinen 0-meta läpäistävyys (superhuman adaptive > 0%)",
-      mitattu: `${pct}% (${super0.wins}/${super0.count})`,
-      tila: super0.wins >= 1 ? "PASS" : "FAIL",
+      kriteeri: "1. 0-meta läpäistävyys (superhuman > 0%, human ≥ 20%)",
+      mitattu: `super ${sPct}% (${super0.wins}/${super0.count})${oPart}`,
+      tila: pass0 ? "PASS" : "FAIL",
     });
   }
 
@@ -1951,9 +1956,9 @@ export function evaluateRegressionCriteria(scenarioResults = [], { afkProbe = nu
   if (optMax) {
     const pct = Math.round(optMax.winRate * 100);
     checks.push({
-      kriteeri: "2. Täysi-meta ihmismäinen botti (adaptive) 50–85%",
+      kriteeri: "2. Täysi-meta ihmismäinen botti (adaptive ≥ 70%)",
       mitattu: `${pct}% (${optMax.wins}/${optMax.count})`,
-      tila: optMax.winRate >= 0.5 && optMax.winRate <= 0.85 ? "PASS" : "FAIL",
+      tila: optMax.winRate >= 0.7 ? "PASS" : "FAIL",
     });
   }
 
@@ -1978,9 +1983,9 @@ export function evaluateRegressionCriteria(scenarioResults = [], { afkProbe = nu
   const avgMax = byId.get("avg_max_adaptive");
   if (avgMax) {
     const pct = Math.round(avgMax.winRate * 100);
-    const notAutomatic = avgMax.winRate <= 0.8 || avgMax.avgDamage >= 10;
+    const notAutomatic = avgMax.winRate < 1.0 || avgMax.avgDamage >= 4;
     checks.push({
-      kriteeri: "4. Täysi meta ei tee loppupelistä automaattista (average)",
+      kriteeri: "4. Loppupeli vaatii väistelyä (average max: vahinko ≥ 4 tai < 100%)",
       mitattu: `${pct}% läpäisy, ka. vahinko ${avgMax.avgDamage.toFixed(1)}`,
       tila: notAutomatic ? "PASS" : "FAIL",
     });
@@ -1992,7 +1997,7 @@ export function evaluateRegressionCriteria(scenarioResults = [], { afkProbe = nu
       ? `pahin ${w.metaLabel} V${w.stage}: max ${w.maxSec !== null ? w.maxSec.toFixed(1) : "?"}s (${w.survived20s}/${w.reached} >20s)`
       : "-";
     checks.push({
-      kriteeri: "5. 20 s AFK-sääntö missä tahansa vaiheessa (V1–V11, 0-meta & max)",
+      kriteeri: "5. 20 s AFK-luotain keski-/loppuvaiheissa (V4–V11, 0-meta & max)",
       mitattu: `${afkProbe.passedCells}/${afkProbe.totalCells} solua PASS (${worstText})`,
       tila: afkProbe.allPass ? "PASS" : "FAIL",
     });

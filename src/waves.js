@@ -100,10 +100,13 @@ export class WaveManager {
 
     if (isBoss) {
       const order = cfg.bossOrder || ["boss_warden", "boss_vortex", "boss_colossus"];
-      const bossType = order[this.endlessBossIndex % order.length];
+      const idx = this.endlessBossIndex;
+      const bossType = order[idx % order.length];
       const bossDef = ENEMY_TYPES[bossType] || ENEMY_TYPES.boss_warden;
-      const bossHpScale = cfg.baseBossHpScale + this.endlessBossIndex * cfg.bossHpScalePerBoss;
+      const typeNorm = cfg.bossBaseScaleByType?.[bossType] ?? 1.0;
+      const bossHpScale = typeNorm * (cfg.baseBossHpScale + idx * cfg.bossHpScalePerBoss);
       const bgHpScale = cfg.baseHpScale + waveNum * cfg.hpScalePerWave;
+      const bossSpawnInterval = Math.max(0.45, 0.62 - idx * 0.03);
       this.endlessBossIndex += 1;
 
       return {
@@ -114,12 +117,12 @@ export class WaveManager {
         subtitle: "Endless mode • Fell the boss for a chest",
         bossType,
         bossHpScale,
-        escorts: ["tank", "charger", "shooter", "splitter"],
-        spawnInterval: 0.48,
-        batchMin: 2,
-        batchMax: 4,
+        escorts: ["tank", "charger", "shooter", "splitter", "charger", "shooter"],
+        spawnInterval: bossSpawnInterval,
+        batchMin: 1,
+        batchMax: idx >= 3 ? 2 : 1,
         hpScale: bgHpScale,
-        weights: cfg.bossBgWeights || { swarmer: 30, runner: 25, charger: 25, shooter: 20 },
+        weights: cfg.bossBgWeights || { swarmer: 30, runner: 26, charger: 26, shooter: 18 },
         vfx: (() => {
           const b = VFX_STAGE_BIOMES[(this.endlessBossIndex * 3 + 3) % VFX_STAGE_BIOMES.length];
           return {
@@ -139,10 +142,12 @@ export class WaveManager {
     const f2Def = WAVE_CONFIG.formations[f2Id];
 
     const hpScale = cfg.baseHpScale + waveNum * cfg.hpScalePerWave;
+    const minInterval = cfg.minSpawnInterval || 0.11;
     const spawnInterval = Math.max(
-      cfg.minSpawnInterval || 0.48,
-      (cfg.baseSpawnInterval || 0.82) - waveNum * (cfg.spawnIntervalDecay || 0.03)
+      minInterval,
+      (cfg.baseSpawnInterval || 0.19) - waveNum * (cfg.spawnIntervalDecay || 0.007)
     );
+    const spawnIntervalEnd = Math.max(minInterval, spawnInterval - 0.03);
 
     const formations = [
       {
@@ -166,8 +171,9 @@ export class WaveManager {
       title: `∞ ENDLESS WAVE ${waveNum}`,
       subtitle: `${f1Def?.name || f1Id} & ${f2Def?.name || f2Id} • Foes ×${hpScale.toFixed(1)}`,
       spawnInterval,
-      batchMin: 2,
-      batchMax: Math.min(5, 3 + Math.floor(waveNum / 4)),
+      spawnIntervalEnd,
+      batchMin: waveNum >= 6 ? 2 : 1,
+      batchMax: Math.min(4, 2 + Math.floor(waveNum / 5)),
       hpScale,
       weights: cfg.weights,
       formations,
@@ -184,33 +190,48 @@ export class WaveManager {
   }
 
   buildEndlessFormationComp(formationId, seed) {
+    const tier = Math.max(0, Math.floor((seed - 1) / 2));
+    const elites = Math.min(7, 2 + Math.floor(seed / 2));
+
     if (formationId === "ring") {
       return {
         main: seed % 2 === 0 ? "runner" : "swarmer",
         accent: seed % 3 === 0 ? "splitter" : "charger",
-        count: Math.min(80, 56 + seed),
+        count: Math.min(44, 26 + tier * 2),
+        radius: 23,
+        eliteCount: elites,
+        eliteType: seed % 2 === 0 ? "charger" : "runner",
       };
     }
     if (formationId === "rush") {
       return {
         main: seed % 2 === 0 ? "charger" : "runner",
         support: "runner",
-        count: Math.min(48, 32 + seed),
+        count: Math.min(28, 16 + tier * 2),
+        dist: 22,
+        eliteCount: elites,
+        eliteType: "charger",
       };
     }
     if (formationId === "phalanx") {
       return {
         front: seed % 2 === 0 ? "tank" : "splitter",
         back: "shooter",
-        frontCount: 12,
-        backCount: 24,
+        frontCount: Math.min(8, 4 + Math.floor(tier / 2)),
+        backCount: Math.min(10, 6 + Math.floor(tier / 2)),
+        dist: 22,
+        eliteCount: Math.min(5, 2 + Math.floor(tier / 2)),
+        eliteType: "shooter",
       };
     }
     return {
       shooter: "shooter",
       escort: seed % 2 === 0 ? "charger" : "runner",
-      perSide: 12,
+      perSide: Math.min(6, 3 + Math.floor(tier / 2)),
+      dist: 21,
       fourWay: true,
+      eliteCount: Math.min(5, 2 + Math.floor(tier / 2)),
+      eliteType: "shooter",
     };
   }
 
