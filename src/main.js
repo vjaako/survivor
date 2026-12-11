@@ -1149,27 +1149,31 @@ function syncGameMusic(immediate = false) {
   let paused;
 
   if (inMenu) {
-    trackId = "menu_stanza";
+    trackId = WAVE_CONFIG.menuTrackId || "menu_stanza";
     intensity = "ambient";
     ducked = false;
     paused = false;
   } else {
-    const idx = waves.stageIndex || 0;
-    const isEndless = Boolean(waves.endlessMode);
-    trackId = isEndless || idx >= 8 ? "act3_vault" : idx >= 4 ? "act2_loom" : "act1_circuit";
-
     const curStage = waves.getCurrentStage();
+    const isEndless = Boolean(waves.endlessMode);
+    trackId =
+      curStage?.trackId ||
+      (isEndless ? WAVE_CONFIG.endless?.trackId : null) ||
+      WAVE_CONFIG.defaultTrackId ||
+      "act1_circuit";
+
     const isBossPhase =
       curStage?.type === "boss" ||
       waves.bossState === "warning" ||
       waves.bossState === "active" ||
       Boolean(enemies.getActiveBoss());
     const isOverdrive = sim.overdriveTimer > 0;
+    const introSec = Number(curStage?.trackIntroSec) || 0;
     const isActIntro =
       !isEndless &&
       !isBossPhase &&
-      ((idx === 0 && sim.elapsedTime < 14) ||
-        ((idx === 4 || idx === 8) && (waves.stageTimer || 0) < 10));
+      introSec > 0 &&
+      (waves.stageTimer || 0) < introSec;
 
     intensity = "action";
     if (gameState === "gameover" || gameState === "victory") {
@@ -4448,5 +4452,209 @@ function registerServiceWorker() {
   }
 }
 
-registerServiceWorker();
-requestAnimationFrame(loop);
+// ---------- 60 FPS MARKKINOINTIKAAPPAUSKOUKKU (?capture=1) ----------
+const CAPTURE_MODE = new URLSearchParams(location.search).get("capture") === "1";
+let captureGodMode = false;
+let captureHidePause = true;
+
+function renderCaptureFrame(dtForCam = FIXED_DT) {
+  const showingMenuBackdrop =
+    gameState === "menu" ||
+    gameState === "compendium" ||
+    gameState === "meta" ||
+    gameState === "botstudio" ||
+    (gameState === "settings" && settingsReturnState === "menu");
+
+  if (showingMenuBackdrop) {
+    menuCamX += dtForCam * 1.3;
+    menuCamY += dtForCam * 0.55;
+    grid.setShake(0, 0);
+    grid.setRimFlash(null, 0);
+    grid.clear();
+    grid.drawTerrain(menuCamX, menuCamY);
+    grid.render();
+  } else {
+    const camX = player.x;
+    const camY = player.y;
+    const camFx =
+      gameState === "playing"
+        ? particles.consumeCameraFx(dtForCam)
+        : { shakeX: 0, shakeY: 0, rimColor: null, rimAlpha: 0 };
+    grid.setShake(camFx.shakeX, camFx.shakeY);
+    grid.setRimFlash(camFx.rimColor, camFx.rimAlpha);
+    grid.clear();
+    grid.drawTerrain(camX, camY, waves.getCurrentBiomeTint());
+    pickups.draw(grid, camX, camY);
+    particles.draw(grid, camX, camY);
+    enemies.draw(grid, camX, camY);
+    weapons.draw(grid, camX, camY, player.x, player.y);
+    player.draw(grid, camX, camY);
+    grid.render();
+  }
+}
+
+function captureStepOnce(consumeCamFx) {
+  if (gameState !== "playing") return { status: gameState };
+
+  if (fieldNotice) {
+    fieldNotice.timer -= FIXED_DT;
+    if (fieldNotice.timer <= 0) fieldNotice = null;
+  }
+  if (stageNotice) {
+    stageNotice.timer -= FIXED_DT;
+    if (stageNotice.timer <= 0) stageNotice = null;
+  }
+  if (achNotice) {
+    achNotice.timer -= FIXED_DT;
+    if (achNotice.timer <= 0) {
+      achNotice = null;
+      pumpAchievementQueue();
+    }
+  }
+
+  const move = liveBotActive
+    ? liveBot.getMoveVector(sim, FIXED_DT, grid.cols, grid.rows)
+    : getMoveVector();
+  const tick = sim.step(FIXED_DT, move.x, move.y, grid.cols, grid.rows);
+
+  if (captureGodMode && player.hp < 2) {
+    player.hp = 2;
+    tick.gameOver = false;
+  }
+
+  if (tick.waveEvents.length > 0) consumeWaveEvents(tick.waveEvents);
+  if (tick.fieldNotices.length > 0) {
+    const last = tick.fieldNotices[tick.fieldNotices.length - 1];
+    showFieldNotice(last.text, last.color, last.duration, last.itemId);
+  }
+  if (tick.chestOpened || tick.levelUpReady) {
+    handleLiveBotUpgrades(tick.chestOpened);
+  }
+  if (consumeCamFx) {
+    particles.consumeCameraFx(FIXED_DT);
+  }
+  if (tick.victoryBossName) {
+    triggerVictoryModal(tick.victoryBossName);
+    return { status: "victory" };
+  }
+  if (tick.gameOver) {
+    triggerGameOver();
+    return { status: "gameover" };
+  }
+  return { status: "playing" };
+}
+
+function syncCaptureCleanHud() {
+  if (captureHidePause && thumbPauseBtn) {
+    thumbPauseBtn.classList.add("hidden");
+    hudCache.thumbPauseVisible = false;
+  }
+}
+
+if (CAPTURE_MODE) {
+  window.survivorCapture = {
+    configure({ vfxQuality = "overdrive", postFx = true, scanlines = false, zoomCols = 50, maxDpr = 2, hidePause = true } = {}) {
+      captureHidePause = Boolean(hidePause);
+      applySettings({
+        ...storage.getSettings(),
+        vfxQuality,
+        postFx: Boolean(postFx),
+        scanlines: Boolean(scanlines),
+        zoomCols,
+        maxDpr,
+        showPerf: false,
+        muted: true,
+        musicMuted: true,
+      });
+      particles.setPerfThrottle(1.0);
+      grid.resize();
+      renderCaptureFrame(0);
+      return this.getState();
+    },
+
+    startBotRun({ build = "pulse_orbit", skill = "superhuman", meta: metaPreset = "full", godMode = true } = {}) {
+      captureGodMode = Boolean(godMode);
+      window.survivorBot.startLive({
+        timeScale: 1,
+        meta: metaPreset,
+        skill,
+        build,
+        hideBadge: true,
+        sandbox: true,
+      });
+      sim.setAudio(null);
+      particles.setPerfThrottle(1.0);
+      updateHud();
+      syncCaptureCleanHud();
+      renderCaptureFrame(0);
+      return this.getState();
+    },
+
+    fastForwardUntil({ stageIndex = 0, stageTimer = 0, maxSimSec = 90 } = {}) {
+      const maxSteps = Math.max(1, Math.ceil(maxSimSec / FIXED_DT));
+      let reason = "timeout";
+      for (let i = 0; i < maxSteps; i++) {
+        if (
+          waves.stageIndex > stageIndex ||
+          (waves.stageIndex === stageIndex && (waves.stageTimer || 0) >= stageTimer)
+        ) {
+          reason = "reached";
+          break;
+        }
+        const res = captureStepOnce(true);
+        if (res.status !== "playing") {
+          reason = res.status;
+          break;
+        }
+      }
+      updateHud();
+      syncCaptureCleanHud();
+      renderCaptureFrame(0);
+      return { reason, ...this.getState() };
+    },
+
+    stepAndRender(frames = 1) {
+      const n = Math.max(1, Math.floor(frames));
+      let lastStatus = gameState;
+      for (let i = 0; i < n; i++) {
+        const res = captureStepOnce(i < n - 1);
+        lastStatus = res.status;
+        if (res.status !== "playing") break;
+      }
+      updateHud();
+      syncCaptureCleanHud();
+      renderCaptureFrame(FIXED_DT);
+      return { status: lastStatus, elapsedTime: sim.elapsedTime, stageIndex: waves.stageIndex || 0 };
+    },
+
+    renderOnly() {
+      updateHud();
+      syncCaptureCleanHud();
+      renderCaptureFrame(0);
+      return this.getState();
+    },
+
+    getState() {
+      const boss = enemies.getActiveBoss();
+      return {
+        gameState,
+        elapsedTime: sim.elapsedTime,
+        stageIndex: waves.stageIndex || 0,
+        stageTimer: waves.stageTimer || 0,
+        level: upgrades.level,
+        kills: weapons.kills,
+        hp: player.hp,
+        maxHp: player.maxHp,
+        enemies: enemies.list.length,
+        hasBoss: Boolean(boss),
+        bossName: boss ? boss.name : null,
+        evolutions: Object.values(upgrades.evolutions),
+      };
+    },
+  };
+
+  renderCaptureFrame(0);
+} else {
+  registerServiceWorker();
+  requestAnimationFrame(loop);
+}

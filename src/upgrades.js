@@ -1,4 +1,4 @@
-import { WEAPONS, PASSIVES, EVOLUTIONS, XP_CONFIG, PALETTE } from "./config.js";
+import { WEAPONS, PASSIVES, EVOLUTIONS, XP_CONFIG, LOADOUT_CONFIG, PALETTE } from "./config.js";
 
 const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
 
@@ -64,10 +64,36 @@ export class UpgradeManager {
   }
 
   calcXpToNext(level) {
-    return Math.floor(
-      XP_CONFIG.baseXp +
-        (level - 1) * XP_CONFIG.xpPerLevel * Math.pow(XP_CONFIG.xpScale, Math.max(0, level - 2))
-    );
+    const lv = Math.max(1, Math.floor(level || 1));
+    const midStart = XP_CONFIG.midStartLevel ?? 16;
+    const linStart = XP_CONFIG.linearStartLevel ?? 31;
+
+    const calcTier1 = (n) =>
+      Math.floor(
+        XP_CONFIG.baseXp +
+          (n - 1) * XP_CONFIG.xpPerLevel * Math.pow(XP_CONFIG.xpScale, Math.max(0, n - 2))
+      );
+
+    if (lv < midStart) {
+      return calcTier1(lv);
+    }
+
+    const anchorMid = calcTier1(midStart - 1);
+    const midStep = XP_CONFIG.midStep ?? 215;
+    const midGrowth = XP_CONFIG.midStepGrowth ?? 12;
+
+    const calcTier2 = (n) => {
+      const d = n - (midStart - 1);
+      return Math.floor(anchorMid + d * midStep + ((d * (d - 1)) / 2) * midGrowth);
+    };
+
+    if (lv < linStart) {
+      return calcTier2(lv);
+    }
+
+    const anchorLin = calcTier2(linStart - 1);
+    const linStep = XP_CONFIG.linearStep ?? 385;
+    return Math.floor(anchorLin + (lv - (linStart - 1)) * linStep);
   }
 
   addXp(amount, applyMultiplier = true) {
@@ -161,15 +187,46 @@ export class UpgradeManager {
     };
   }
 
+  getOwnedWeaponCount() {
+    let count = 0;
+    for (const weaponId of Object.keys(WEAPONS)) {
+      if ((this.weaponLevels[weaponId] || 0) > 0 || Boolean(this.evolutions[weaponId])) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  getOwnedPassiveCount() {
+    let count = 0;
+    for (const passiveId of Object.keys(PASSIVES)) {
+      if ((this.passiveLevels[passiveId] || 0) > 0) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  canAddNewWeapon() {
+    return this.getOwnedWeaponCount() < (LOADOUT_CONFIG.maxWeapons ?? 6);
+  }
+
+  canAddNewPassive() {
+    return this.getOwnedPassiveCount() < (LOADOUT_CONFIG.maxPassives ?? 6);
+  }
+
   buildPools() {
     const ownedWeaponPool = [];
     const newWeaponPool = [];
     const passivePool = [];
+    const allowNewWeapons = this.canAddNewWeapon();
+    const allowNewPassives = this.canAddNewPassive();
 
     for (const weaponCfg of Object.values(WEAPONS)) {
       if (this.evolutions[weaponCfg.id]) continue;
 
       const currentLv = this.weaponLevels[weaponCfg.id] || 0;
+      if (currentLv === 0 && !allowNewWeapons) continue;
       if (currentLv < weaponCfg.maxLevel) {
         const nextLv = currentLv + 1;
         const nextStats = weaponCfg.levels[nextLv - 1];
@@ -213,6 +270,7 @@ export class UpgradeManager {
 
     for (const passive of Object.values(PASSIVES)) {
       const currentLv = this.passiveLevels[passive.id] || 0;
+      if (currentLv === 0 && !allowNewPassives) continue;
       if (currentLv < passive.maxLevel) {
         const nextLv = currentLv + 1;
         const evo = this.getEvolutionForPassive(passive.id);

@@ -1,6 +1,16 @@
 // Keskitetty säätö- ja väripalettitiedosto.
 // Muokkaa numeroita täällä — muutokset tulevat heti voimaan selainpäivityksellä (F5).
 
+// Tuotemallin lippu: "free" (Book I: 11 vaihetta / 3 pomoa + Endless) | "full" (Books I–III: 33 vaihetta / 9 pomoa)
+export const EDITION = "free";
+export const IS_FULL_EDITION = EDITION === "full";
+
+// Kierroskohtainen varustepaikkakatto (estää korttipoolin laimenemisen 7+ aseen/passiivin laajennuksessa)
+export const LOADOUT_CONFIG = {
+  maxWeapons: 6,
+  maxPassives: 6,
+};
+
 export const PALETTE = {
   // Tausta, maasto & hillitty maahuti (matala kontrasti, prio 1)
   bg: "#0d1117",
@@ -489,6 +499,8 @@ export const WAVE_CONFIG = {
   bossSpawnIntervalMult: 2.2,
   bossBatchMax: 4,
   bossType: "boss_warden",
+  menuTrackId: "menu_stanza",
+  defaultTrackId: "act1_circuit",
 
   formations: {
     ring: {
@@ -522,6 +534,8 @@ export const WAVE_CONFIG = {
       id: "stage_1_swarmers",
       type: "normal",
       duration: 45,
+      trackId: "act1_circuit",
+      trackIntroSec: 14,
       title: "SWARMERS",
       subtitle: "First wave • Clear the grid and gather XP",
       spawnInterval: 1.15,
@@ -543,6 +557,7 @@ export const WAVE_CONFIG = {
       id: "stage_2_runners",
       type: "normal",
       duration: 45,
+      trackId: "act1_circuit",
       title: "NEW THREAT // RUNNERS",
       subtitle: "Fast runners (r) & assault wedges",
       spawnInterval: 0.5,
@@ -570,6 +585,7 @@ export const WAVE_CONFIG = {
       id: "stage_3_tanks",
       type: "normal",
       duration: 45,
+      trackId: "act1_circuit",
       title: "NEW THREAT // TANKS",
       subtitle: "2x2 armored tanks & siege waves",
       spawnInterval: 0.36,
@@ -597,6 +613,7 @@ export const WAVE_CONFIG = {
       id: "boss_1_warden",
       type: "boss",
       duration: 75,
+      trackId: "act1_circuit",
       title: "BOSS STAGE // IRON WARDEN",
       subtitle: "Fell the 3x3 Iron Warden to advance",
       bossType: "boss_warden",
@@ -612,6 +629,8 @@ export const WAVE_CONFIG = {
       id: "stage_4_shooters",
       type: "normal",
       duration: 45,
+      trackId: "act2_loom",
+      trackIntroSec: 10,
       title: "NEW THREAT // SHOOTERS",
       subtitle: "Ranged shooters (s) & crossfire pincer",
       spawnInterval: 0.33,
@@ -639,6 +658,7 @@ export const WAVE_CONFIG = {
       id: "stage_5_chargers",
       type: "normal",
       duration: 45,
+      trackId: "act2_loom",
       title: "NEW THREAT // CHARGERS",
       subtitle: "Dashing chargers (c) & rush wedges",
       spawnInterval: 0.29,
@@ -666,6 +686,7 @@ export const WAVE_CONFIG = {
       id: "stage_6_phalanx",
       type: "normal",
       duration: 45,
+      trackId: "act2_loom",
       title: "CHALLENGE // ARMOR PHALANX",
       subtitle: "Tank wall + shooters & siege wave",
       spawnInterval: 0.26,
@@ -693,6 +714,7 @@ export const WAVE_CONFIG = {
       id: "boss_2_vortex",
       type: "boss",
       duration: 75,
+      trackId: "act2_loom",
       title: "BOSS STAGE // PULSE VORTEX",
       subtitle: "Dodge spirals and gravity pulse",
       bossType: "boss_vortex",
@@ -708,6 +730,8 @@ export const WAVE_CONFIG = {
       id: "stage_7_splitters",
       type: "normal",
       duration: 45,
+      trackId: "act3_vault",
+      trackIntroSec: 10,
       title: "NEW THREAT // SPLITTERS",
       subtitle: "2x2 Splitters shatter into fast shards",
       spawnInterval: 0.24,
@@ -735,6 +759,7 @@ export const WAVE_CONFIG = {
       id: "stage_8_gauntlet",
       type: "normal",
       duration: 45,
+      trackId: "act3_vault",
       title: "FINAL ASSAULT // FULL PINCER",
       subtitle: "4-way crossfire & shard encirclement",
       spawnInterval: 0.21,
@@ -762,6 +787,7 @@ export const WAVE_CONFIG = {
       id: "boss_3_colossus",
       type: "boss",
       duration: 75,
+      trackId: "act3_vault",
       title: "FINAL BOSS // CORE COLOSSUS",
       subtitle: "Find the gap in the shock ring and fell the colossus",
       bossType: "boss_colossus",
@@ -776,6 +802,7 @@ export const WAVE_CONFIG = {
   ],
 
   endless: {
+    trackId: "act3_vault",
     normalDuration: 45,
     bossDuration: 75,
     wavesPerBoss: 2,
@@ -1770,10 +1797,16 @@ export const CREDIT_COIN_CONFIG = {
   despawnRadius: 95.0,
 };
 
+// 3-portainen XP-käyrä: Lv 1–15 identtinen v1.4:n kanssa, Lv 16–30 loivennettu, Lv 31+ lineaarinen.
 export const XP_CONFIG = {
   baseXp: 14,
   xpPerLevel: 16.0,
   xpScale: 1.135,
+  midStartLevel: 16,
+  midStep: 215,
+  midStepGrowth: 12,
+  linearStartLevel: 31,
+  linearStep: 385,
 };
 
 // Roguelite-metaprogressio (valinnainen apu taitoseinien ylittämiseen, laskeva hyöty steps-taulukoilla).
