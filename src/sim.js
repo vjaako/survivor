@@ -478,7 +478,7 @@ export class GameSimulation {
     }
 
     this.enemies.spawnSplitChildren(dead, this.particles, this.audio);
-    this.pickups.maybeDropFromEnemy(dead.x, dead.y, dead, this.player);
+    this.pickups.maybeDropFromEnemy(dead.x, dead.y, dead, this.player, this.particles);
     return { wasBoss, victory, bossName };
   }
 
@@ -832,7 +832,7 @@ export class GameSimulation {
         this.particles
       );
       if (waveRes?.spawnCoin) {
-        this.pickups.spawnCreditCoinNear(this.player.x, this.player.y);
+        this.pickups.spawnCreditCoinNear(this.player.x, this.player.y, this.particles);
       }
       const waveEvents = waveRes?.events || [];
       if (this.particles && this.elapsedTime > 1.0 && waveEvents.length > 0) {

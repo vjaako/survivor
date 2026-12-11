@@ -157,6 +157,14 @@ const setResetConfirmEl = document.getElementById("set-reset-confirm");
 const setResetYesBtn = document.getElementById("set-reset-yes-btn");
 const setResetNoBtn = document.getElementById("set-reset-no-btn");
 const setFeedbackEl = document.getElementById("set-feedback");
+const setExportBtn = document.getElementById("set-export-btn");
+const setImportBtn = document.getElementById("set-import-btn");
+const setSaveCodeEl = document.getElementById("set-save-code");
+const setImportConfirmEl = document.getElementById("set-import-confirm");
+const setImportWarnEl = document.getElementById("set-import-warn");
+const setImportYesBtn = document.getElementById("set-import-yes-btn");
+const setImportNoBtn = document.getElementById("set-import-no-btn");
+const setBackupFeedbackEl = document.getElementById("set-backup-feedback");
 const settingsBackBtn = document.getElementById("settings-back-btn");
 
 // Level Up & Pomoarkku
@@ -1395,6 +1403,46 @@ function hideResetConfirmation() {
   setResetAskBtn.style.display = "";
 }
 
+let pendingImportCode = "";
+
+function hideImportConfirmation() {
+  pendingImportCode = "";
+  if (setImportConfirmEl) setImportConfirmEl.classList.remove("visible");
+}
+
+function setBackupFeedback(message, isError = false) {
+  if (!setBackupFeedbackEl) return;
+  setBackupFeedbackEl.textContent = message || "";
+  setBackupFeedbackEl.classList.toggle("error", Boolean(isError));
+}
+
+function applyImportedSaveCode(code) {
+  const res = storage.importSaveCode(code);
+  if (!res.ok) {
+    return res;
+  }
+  applySettings(storage.getSettings());
+  applyMetaToCurrentRun();
+  applyPlayerCosmetic();
+  if (runActive) {
+    runSavedTime = sim.elapsedTime;
+    runSavedKills = weapons.kills;
+    runSavedBosses = sim.runBossesDefeated;
+    runAwardedCredits =
+      meta.calculateRunCredits({
+        runTime: sim.elapsedTime,
+        runKills: weapons.kills,
+        runBosses: sim.runBossesDefeated,
+        victory: sim.runVictoryEarned,
+      }).total + (sim.runCoinsCollected || 0);
+    runReportedCredits = runAwardedCredits;
+    lastModalCreditsGain = 0;
+  }
+  updateMenuStatsUi();
+  updateHud();
+  return res;
+}
+
 function hideMetaRefundConfirmation() {
   metaRefundConfirmEl.classList.remove("visible");
   metaRefundAskBtn.style.display = "";
@@ -2505,7 +2553,10 @@ function openSettingsModal(returnState) {
   clearInputs();
   hideAllModals();
   hideResetConfirmation();
+  hideImportConfirmation();
   setFeedbackEl.textContent = "";
+  setBackupFeedback("");
+  if (setSaveCodeEl) setSaveCodeEl.value = "";
   updateSettingsUi();
 
   settingsModalEl.classList.add("visible");
@@ -2517,7 +2568,10 @@ function closeSettingsModal() {
   if (gameState !== "settings") return;
   settingsModalEl.classList.remove("visible");
   hideResetConfirmation();
+  hideImportConfirmation();
   setFeedbackEl.textContent = "";
+  setBackupFeedback("");
+  if (setSaveCodeEl) setSaveCodeEl.value = "";
 
   if (settingsReturnState === "paused") {
     pauseTimeTagEl.textContent = waves.endlessMode
@@ -2969,6 +3023,7 @@ window.addEventListener("pagehide", () => {
 
 window.addEventListener("pointerdown", () => {
   audio.unlock();
+  clearGamepadFocus();
 }, { passive: true });
 
 hudMuteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -3165,6 +3220,95 @@ setResetYesBtn.addEventListener("click", () => {
   audio.playUiClick();
 });
 
+if (setExportBtn) {
+  setExportBtn.addEventListener("click", () => {
+    audio.unlock();
+    hideImportConfirmation();
+    hideResetConfirmation();
+    const code = storage.exportSaveCode();
+    if (setSaveCodeEl) {
+      setSaveCodeEl.value = code;
+      setSaveCodeEl.focus();
+      setSaveCodeEl.select();
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard
+        .writeText(code)
+        .then(() => {
+          setBackupFeedback(`✓ Backup code copied to clipboard (${code.length} chars).`, false);
+        })
+        .catch(() => {
+          setBackupFeedback(`✓ Backup code ready — copy from the box above (${code.length} chars).`, false);
+        });
+    } else {
+      let copied = false;
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+      setBackupFeedback(
+        copied
+          ? `✓ Backup code copied (${code.length} chars).`
+          : `✓ Backup code ready — copy from the box above (${code.length} chars).`,
+        false
+      );
+    }
+    audio.playUiClick();
+  });
+}
+
+if (setImportBtn) {
+  setImportBtn.addEventListener("click", () => {
+    audio.unlock();
+    hideResetConfirmation();
+    const raw = setSaveCodeEl ? setSaveCodeEl.value : "";
+    const check = storage.validateSaveCode(raw);
+    if (!check.ok) {
+      hideImportConfirmation();
+      audio.playUiError();
+      setBackupFeedback(`▲ ${check.error}`, true);
+      return;
+    }
+    pendingImportCode = raw;
+    const s = check.summary;
+    const sym = META_CONFIG.currencySymbol || "¢";
+    if (setImportWarnEl) {
+      setImportWarnEl.textContent = `▲ Overwrite save with backup? (${sym} ${s.currency} • Meta ${s.metaLevels} • ${s.totalRuns} runs • Best ${formatTime(s.bestTime)} • ${s.unlockedCount} deeds)`;
+    }
+    if (setImportConfirmEl) {
+      setImportConfirmEl.classList.add("visible");
+    }
+    setBackupFeedback("");
+    audio.playUiClick();
+  });
+}
+
+if (setImportNoBtn) {
+  setImportNoBtn.addEventListener("click", () => {
+    audio.unlock();
+    hideImportConfirmation();
+    audio.playUiClick();
+  });
+}
+
+if (setImportYesBtn) {
+  setImportYesBtn.addEventListener("click", () => {
+    audio.unlock();
+    const code = pendingImportCode || (setSaveCodeEl ? setSaveCodeEl.value : "");
+    const res = applyImportedSaveCode(code);
+    hideImportConfirmation();
+    if (!res.ok) {
+      audio.playUiError();
+      setBackupFeedback(`▲ ${res.error}`, true);
+      return;
+    }
+    if (setSaveCodeEl) setSaveCodeEl.value = "";
+    audio.playMetaBuy();
+    setBackupFeedback("✓ Backup imported! Stats, credits, meta, compendium & settings restored.", false);
+  });
+}
+
 settingsBackBtn.addEventListener("click", () => {
   audio.unlock();
   closeSettingsModal();
@@ -3196,6 +3340,14 @@ goMenuBtn.addEventListener("click", () => {
 
 window.addEventListener("keydown", (e) => {
   audio.unlock();
+  clearGamepadFocus();
+  const targetTag = e.target && e.target.tagName;
+  if (targetTag === "INPUT" || targetTag === "TEXTAREA") {
+    if (e.key === "Escape") {
+      e.target.blur();
+    }
+    return;
+  }
   const k = e.key.toLowerCase();
 
   if (k === "m") {
@@ -3387,6 +3539,310 @@ function clearPointer() {
 window.addEventListener("pointerup", clearPointer);
 window.addEventListener("pointercancel", clearPointer);
 
+// ---------- GAMEPAD-PERUSSYÖTE (0-GC POLLING + MODAALINAVIGAATIO) ----------
+const gpState = {
+  connected: false,
+  id: "",
+  moveX: 0,
+  moveY: 0,
+  prevMask: 0,
+  navDirY: 0,
+  navDirX: 0,
+  nextNavRepeatAt: 0,
+  focusEl: null,
+};
+
+const GP_STICK_DEADZONE = 0.2;
+const GP_NAV_THRESHOLD = 0.55;
+const GP_NAV_FIRST_DELAY_MS = 320;
+const GP_NAV_REPEAT_MS = 150;
+
+function clearGamepadFocus() {
+  if (gpState.focusEl) {
+    gpState.focusEl.classList.remove("gp-focus");
+    gpState.focusEl = null;
+  }
+}
+
+function getActiveModalEl() {
+  if (gameState === "levelup") return levelUpEl;
+  if (gameState === "paused") return pauseMenuEl;
+  if (gameState === "menu") return startMenuEl;
+  if (gameState === "settings") return settingsModalEl;
+  if (gameState === "meta") return metaModalEl;
+  if (gameState === "compendium") return compendiumModalEl;
+  if (gameState === "victory") return victoryModalEl;
+  if (gameState === "gameover") return gameOverEl;
+  if (gameState === "botstudio") return botModalEl;
+  return null;
+}
+
+function getModalButtons(modalEl) {
+  if (!modalEl) return [];
+  const raw = modalEl.querySelectorAll("button");
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const btn = raw[i];
+    if (btn.disabled || btn.classList.contains("hidden") || btn.offsetParent === null) {
+      continue;
+    }
+    out.push(btn);
+  }
+  return out;
+}
+
+function setGamepadFocus(btn) {
+  if (gpState.focusEl === btn) return;
+  if (gpState.focusEl) gpState.focusEl.classList.remove("gp-focus");
+  gpState.focusEl = btn || null;
+  if (gpState.focusEl) {
+    gpState.focusEl.classList.add("gp-focus");
+    if (typeof gpState.focusEl.scrollIntoView === "function") {
+      gpState.focusEl.scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+function moveGamepadFocus(delta) {
+  const modalEl = getActiveModalEl();
+  const btns = getModalButtons(modalEl);
+  if (btns.length === 0) {
+    clearGamepadFocus();
+    return;
+  }
+  const curIdx = gpState.focusEl ? btns.indexOf(gpState.focusEl) : -1;
+  let nextIdx;
+  if (curIdx === -1) {
+    nextIdx = delta < 0 ? btns.length - 1 : 0;
+  } else {
+    nextIdx = (curIdx + delta + btns.length) % btns.length;
+  }
+  setGamepadFocus(btns[nextIdx]);
+  audio.playUiClick();
+}
+
+function cycleCompendiumTab(delta) {
+  const tabs = compendium.getCategoryStats();
+  if (!tabs || tabs.length === 0) return;
+  const idx = tabs.findIndex((t) => t.id === selectedCompCategory);
+  const next = (Math.max(0, idx) + delta + tabs.length) % tabs.length;
+  selectedCompCategory = tabs[next].id;
+  audio.playUiClick();
+  renderCompendiumModal();
+  clearGamepadFocus();
+}
+
+function handleGamepadBack() {
+  if (gameState === "paused") {
+    resumeFromPause();
+  } else if (gameState === "settings") {
+    if (setImportConfirmEl && setImportConfirmEl.classList.contains("visible")) {
+      hideImportConfirmation();
+      audio.playUiClick();
+    } else if (setResetConfirmEl && setResetConfirmEl.classList.contains("visible")) {
+      hideResetConfirmation();
+      audio.playUiClick();
+    } else {
+      closeSettingsModal();
+    }
+  } else if (gameState === "meta") {
+    if (metaRefundConfirmEl && metaRefundConfirmEl.classList.contains("visible")) {
+      hideMetaRefundConfirmation();
+      audio.playUiClick();
+    } else {
+      closeMetaModal();
+    }
+  } else if (gameState === "compendium") {
+    closeCompendiumModal();
+  } else if (gameState === "botstudio") {
+    closeBotStudioModal();
+  } else if ((gameState === "victory" || gameState === "gameover") && !isModalGuarded()) {
+    audio.playUiClick();
+    openMainMenu();
+  }
+}
+
+function pickActiveGamepad() {
+  if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
+    return null;
+  }
+  const pads = navigator.getGamepads();
+  if (!pads) return null;
+  let fallback = null;
+  for (let i = 0; i < pads.length; i++) {
+    const gp = pads[i];
+    if (!gp || !gp.connected) continue;
+    if (gp.mapping === "standard") return gp;
+    if (!fallback) fallback = gp;
+  }
+  return fallback;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("gamepadconnected", (e) => {
+    gpState.connected = true;
+    gpState.id = e.gamepad?.id || "";
+  });
+  window.addEventListener("gamepaddisconnected", () => {
+    const next = pickActiveGamepad();
+    gpState.connected = Boolean(next);
+    gpState.id = next ? next.id : "";
+    if (!next) {
+      gpState.moveX = 0;
+      gpState.moveY = 0;
+      gpState.prevMask = 0;
+      clearGamepadFocus();
+    }
+  });
+}
+
+function pollGamepad(now) {
+  const gp = pickActiveGamepad();
+  if (!gp) {
+    if (gpState.connected) {
+      gpState.connected = false;
+      gpState.id = "";
+      gpState.moveX = 0;
+      gpState.moveY = 0;
+      gpState.prevMask = 0;
+      clearGamepadFocus();
+    }
+    return;
+  }
+
+  gpState.connected = true;
+  gpState.id = gp.id || "";
+
+  const btns = gp.buttons || [];
+  let mask = 0;
+  const maxCheck = Math.min(16, btns.length);
+  for (let i = 0; i < maxCheck; i++) {
+    const b = btns[i];
+    if (b && (b.pressed || b.value > 0.5)) {
+      mask |= 1 << i;
+    }
+  }
+  const pressed = mask & ~gpState.prevMask;
+  gpState.prevMask = mask;
+
+  if (pressed !== 0) {
+    audio.unlock();
+  }
+
+  const rawX = Number.isFinite(gp.axes?.[0]) ? gp.axes[0] : 0;
+  const rawY = Number.isFinite(gp.axes?.[1]) ? gp.axes[1] : 0;
+  const dpadX = ((mask & (1 << 15)) ? 1 : 0) - ((mask & (1 << 14)) ? 1 : 0);
+  const dpadY = ((mask & (1 << 13)) ? 1 : 0) - ((mask & (1 << 12)) ? 1 : 0);
+
+  if (dpadX !== 0 || dpadY !== 0) {
+    gpState.moveX = dpadX;
+    gpState.moveY = dpadY;
+  } else {
+    const mag = Math.hypot(rawX, rawY);
+    if (mag > GP_STICK_DEADZONE) {
+      const scaled = Math.min(1, (mag - GP_STICK_DEADZONE) / (1 - GP_STICK_DEADZONE));
+      gpState.moveX = (rawX / mag) * scaled;
+      gpState.moveY = (rawY / mag) * scaled;
+    } else {
+      gpState.moveX = 0;
+      gpState.moveY = 0;
+    }
+  }
+
+  const startPressed = (pressed & (1 << 9)) !== 0;
+  const aPressed = (pressed & (1 << 0)) !== 0;
+  const bPressed = (pressed & (1 << 1)) !== 0;
+  const lbPressed = (pressed & (1 << 4)) !== 0;
+  const rbPressed = (pressed & (1 << 5)) !== 0;
+
+  if (gameState === "playing") {
+    if (gpState.focusEl) clearGamepadFocus();
+    gpState.navDirY = 0;
+    gpState.navDirX = 0;
+    if (startPressed) {
+      openPauseMenu();
+      audio.playUiClick();
+    }
+    return;
+  }
+
+  // Modaalitila: pidä fokus elossa ja käsittele D-pad / tatti / A / B / Start
+  const modalEl = getActiveModalEl();
+  if (!modalEl) return;
+
+  if (
+    gpState.focusEl &&
+    (!modalEl.contains(gpState.focusEl) ||
+      gpState.focusEl.offsetParent === null ||
+      gpState.focusEl.classList.contains("hidden"))
+  ) {
+    clearGamepadFocus();
+  }
+
+  if (gameState === "paused" && startPressed) {
+    resumeFromPause();
+    return;
+  }
+  if (gameState === "menu" && startPressed) {
+    if (storage.hasSavedRun()) resumeSavedRun();
+    else startNewRun();
+    return;
+  }
+  if (bPressed) {
+    handleGamepadBack();
+    return;
+  }
+  if (gameState === "compendium" && (lbPressed || rbPressed)) {
+    cycleCompendiumTab(rbPressed ? 1 : -1);
+    return;
+  }
+  if (gameState === "levelup" && (lbPressed || rbPressed)) {
+    moveGamepadFocus(rbPressed ? 1 : -1);
+    return;
+  }
+
+  const navY = dpadY !== 0 ? dpadY : rawY > GP_NAV_THRESHOLD ? 1 : rawY < -GP_NAV_THRESHOLD ? -1 : 0;
+  const navX = dpadX !== 0 ? dpadX : rawX > GP_NAV_THRESHOLD ? 1 : rawX < -GP_NAV_THRESHOLD ? -1 : 0;
+  const navStep = navY !== 0 ? navY : navX;
+
+  if (navStep !== 0) {
+    const dirChanged = navY !== gpState.navDirY || navX !== gpState.navDirX;
+    if (dirChanged) {
+      gpState.navDirY = navY;
+      gpState.navDirX = navX;
+      gpState.nextNavRepeatAt = now + GP_NAV_FIRST_DELAY_MS;
+      moveGamepadFocus(navStep);
+    } else if (now >= gpState.nextNavRepeatAt) {
+      gpState.nextNavRepeatAt = now + GP_NAV_REPEAT_MS;
+      moveGamepadFocus(navStep);
+    }
+  } else {
+    gpState.navDirY = 0;
+    gpState.navDirX = 0;
+  }
+
+  // Auto-korosta ensimmäinen nappi heti kun modaali aukeaa ohjain kytkettynä
+  if (!gpState.focusEl) {
+    const modalBtns = getModalButtons(modalEl);
+    if (modalBtns.length > 0) {
+      setGamepadFocus(modalBtns[0]);
+    }
+  }
+
+  if (aPressed) {
+    if (
+      (gameState === "levelup" || gameState === "victory" || gameState === "gameover") &&
+      isModalGuarded()
+    ) {
+      return;
+    }
+    const targetBtn = gpState.focusEl || getModalButtons(modalEl)[0];
+    if (targetBtn) {
+      targetBtn.click();
+    }
+  }
+}
+
 function getMoveVector() {
   let x = 0;
   let y = 0;
@@ -3404,6 +3860,11 @@ function getMoveVector() {
       x = dx;
       y = dy;
     }
+  }
+
+  if (x === 0 && y === 0 && gpState.connected) {
+    x = gpState.moveX;
+    y = gpState.moveY;
   }
   return { x, y };
 }
@@ -3622,6 +4083,31 @@ window.survivorDebug = {
     }
     console.table(perf.spikes);
     return perf.spikes;
+  },
+  gamepadStatus() {
+    const info = {
+      connected: gpState.connected,
+      id: gpState.id,
+      moveX: Math.round(gpState.moveX * 100) / 100,
+      moveY: Math.round(gpState.moveY * 100) / 100,
+      focusedButton: gpState.focusEl ? gpState.focusEl.id || gpState.focusEl.textContent.trim().slice(0, 32) : null,
+    };
+    console.info("Gamepad:", info);
+    return info;
+  },
+  exportSave() {
+    const code = storage.exportSaveCode();
+    console.info(`Save code (${code.length} chars):`, code);
+    return code;
+  },
+  importSave(code) {
+    const res = applyImportedSaveCode(code);
+    if (!res.ok) {
+      console.warn("Save import failed:", res.error);
+    } else {
+      console.info("Save imported:", res.summary);
+    }
+    return res;
   },
   perfStats() {
     const g = grid.getStats();
@@ -4004,11 +4490,11 @@ window.survivorDebug = {
   },
   spawnChest() {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
-    pickups.spawnChest(player.x + 3.2, player.y, "TEST BOSS");
+    pickups.spawnChest(player.x + 3.2, player.y, "TEST BOSS", particles);
   },
   spawnCoin(dist = 4.0) {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
-    pickups.spawnCreditCoin(player.x + dist, player.y, 1);
+    pickups.spawnCreditCoin(player.x + dist, player.y, 1, particles);
     console.info("Spawned +1 ¢ credit coin nearby.");
   },
   spawnEnemy(typeId = "charger", count = 1) {
@@ -4025,7 +4511,7 @@ window.survivorDebug = {
     for (let i = 0; i < n; i++) {
       const angle = (i / n) * Math.PI * 2 + 0.3;
       const dist = 8.5 + (i % 3) * 1.4;
-      enemies.spawnNearPlayer(player.x, player.y, typeId, dist, 1, angle);
+      enemies.spawnNearPlayer(player.x, player.y, typeId, dist, 1, angle, particles);
     }
     console.info(`Spawned ${n} × ${base.name} (${base.id}).`);
   },
@@ -4039,7 +4525,7 @@ window.survivorDebug = {
       console.warn("Unknown boss:", bossId, "Valid:", valid);
       return;
     }
-    const boss = enemies.spawnNearPlayer(player.x, player.y, bossId, 11.5, 1, -Math.PI / 2);
+    const boss = enemies.spawnNearPlayer(player.x, player.y, bossId, 11.5, 1, -Math.PI / 2, particles);
     updateHud();
     console.info(`Spawned boss: ${boss.name} (${boss.type}, HP ${boss.maxHp}).`);
   },
@@ -4098,7 +4584,7 @@ window.survivorDebug = {
       console.warn("Unknown field item:", itemId, "Valid:", Object.keys(FIELD_ITEMS));
       return;
     }
-    pickups.spawnFieldItem(player.x + dist, player.y, itemId);
+    pickups.spawnFieldItem(player.x + dist, player.y, itemId, particles);
     console.info(`Spawned field item: ${FIELD_ITEMS[itemId].name} (${FIELD_ITEMS[itemId].icon})`);
   },
   spawnAllFieldItems() {
@@ -4106,7 +4592,7 @@ window.survivorDebug = {
     const ids = Object.keys(FIELD_ITEMS);
     ids.forEach((id, idx) => {
       const a = (idx / ids.length) * Math.PI * 2;
-      pickups.spawnFieldItem(player.x + Math.cos(a) * 5.0, player.y + Math.sin(a) * 5.0, id);
+      pickups.spawnFieldItem(player.x + Math.cos(a) * 5.0, player.y + Math.sin(a) * 5.0, id, particles);
     });
     console.info("Spawned all 4 field items around the player:", ids);
   },
@@ -4251,6 +4737,7 @@ function recordPerfFrame(now, rawFrameMs, simMs, drawMs) {
 }
 
 function loop(now) {
+  pollGamepad(now);
   const rawFrameMs = Math.max(0, now - lastTime);
   const frameDt = Math.min(0.05, rawFrameMs / 1000);
   lastTime = now;

@@ -126,6 +126,35 @@ function sanitizeCompendium(rawComp) {
   };
 }
 
+const SAVE_CODE_PREFIX = "STU1:";
+
+function fnv1aHex(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+function encodeUtf8Base64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function decodeUtf8Base64(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 export class StorageManager {
   constructor() {
     this.storageKey = STORAGE_CONFIG.key;
@@ -582,6 +611,97 @@ export class StorageManager {
     } catch {
       return false;
     }
+  }
+
+  exportSaveCode() {
+    this.flush();
+    const clean = this.sanitizeData(this.data);
+    const json = JSON.stringify(clean);
+    const hash = fnv1aHex(json);
+    const b64 = encodeUtf8Base64(json);
+    return `${SAVE_CODE_PREFIX}${hash}:${b64}`;
+  }
+
+  validateSaveCode(rawCode) {
+    const compact = String(rawCode || "").replace(/\s+/g, "");
+    if (!compact) {
+      return { ok: false, error: "Paste a backup code first." };
+    }
+    if (!compact.startsWith(SAVE_CODE_PREFIX)) {
+      return { ok: false, error: "Invalid format (expected STU1:... backup code)." };
+    }
+
+    const rest = compact.slice(SAVE_CODE_PREFIX.length);
+    const sep = rest.indexOf(":");
+    if (sep !== 8 || sep >= rest.length - 1) {
+      return { ok: false, error: "Malformed backup code header." };
+    }
+
+    const expectedHash = rest.slice(0, 8).toLowerCase();
+    const b64 = rest.slice(9);
+    if (!/^[0-9a-f]{8}$/.test(expectedHash)) {
+      return { ok: false, error: "Invalid backup checksum format." };
+    }
+
+    let json;
+    try {
+      json = decodeUtf8Base64(b64);
+    } catch {
+      return { ok: false, error: "Backup code could not be decoded (truncated or corrupted)." };
+    }
+
+    if (fnv1aHex(json) !== expectedHash) {
+      return { ok: false, error: "Checksum mismatch — code is incomplete or modified." };
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      return { ok: false, error: "Backup payload is not valid JSON." };
+    }
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      (!parsed.stats && !parsed.meta && !parsed.compendium && !parsed.settings)
+    ) {
+      return { ok: false, error: "Backup payload does not contain valid save data." };
+    }
+
+    const sanitized = this.sanitizeData(parsed);
+    const unlockedCount = Object.keys(sanitized.compendium.unlocked || {}).length;
+    const metaLevels = Object.values(sanitized.meta.upgrades || {}).reduce(
+      (sum, lv) => sum + (Number(lv) || 0),
+      0
+    );
+
+    return {
+      ok: true,
+      data: sanitized,
+      summary: {
+        currency: sanitized.meta.currency,
+        metaLevels,
+        totalRuns: sanitized.stats.totalRuns,
+        bestTime: sanitized.stats.bestTime,
+        unlockedCount,
+      },
+    };
+  }
+
+  importSaveCode(rawCode) {
+    const check = this.validateSaveCode(rawCode);
+    if (!check.ok) return check;
+
+    this.data = check.data;
+    this.clearSavedRun();
+    this.save();
+    return {
+      ok: true,
+      data: this.data,
+      summary: check.summary,
+    };
   }
 
   resetProgress() {

@@ -86,6 +86,7 @@ export class GridBuffer {
     this.lastStats = {
       cols: 0,
       rows: 0,
+      minAxis: 0,
       dpr: 1,
       maxDpr: this.maxDpr,
       renderMode: this.renderMode,
@@ -187,14 +188,17 @@ export class GridBuffer {
     this.ctx.textBaseline = "top";
     this.ctx.imageSmoothingEnabled = false;
 
-    const safeCols = Math.max(20, this.targetCols);
-    const rawCellW = w / safeCols;
-    const maxCellW = 24 * (GRID_CONFIG.targetCols / safeCols);
-    this.cellW = Math.max(5.5, Math.min(maxCellW, rawCellW));
-    this.cellH = Math.max(8, this.cellW * this.aspectRatio);
+    const safeTarget = Math.max(20, this.targetCols);
+    const minMinorAxis = Math.max(48, safeTarget);
+    const rawCellWFromCols = w / minMinorAxis;
+    const rawCellWFromRows = h / (minMinorAxis * this.aspectRatio);
+    const rawCellW = Math.min(rawCellWFromCols, rawCellWFromRows);
+    const maxCellW = 24 * ((GRID_CONFIG.targetCols || 50) / safeTarget);
+    this.cellW = Math.max(4.5, Math.min(maxCellW, rawCellW));
+    this.cellH = Math.max(7, this.cellW * this.aspectRatio);
 
-    this.cols = Math.max(20, Math.floor(w / this.cellW));
-    this.rows = Math.max(12, Math.floor(h / this.cellH));
+    this.cols = Math.max(20, Math.floor((w + 1e-6) / this.cellW));
+    this.rows = Math.max(12, Math.floor((h + 1e-6) / this.cellH));
 
     const size = this.cols * this.rows;
     if (this.prios.length !== size) {
@@ -605,6 +609,7 @@ export class GridBuffer {
 
     this.lastStats.cols = this.cols;
     this.lastStats.rows = this.rows;
+    this.lastStats.minAxis = Math.min(this.cols, this.rows);
     this.lastStats.dpr = this.dpr;
     this.lastStats.maxDpr = this.maxDpr;
     this.lastStats.renderMode = this.renderMode;

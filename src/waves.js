@@ -377,9 +377,14 @@ export class WaveManager {
     if (!this.canPlaceFormationUnit(enemyManager, x, y, playerX, playerY)) return false;
 
     const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.swarmer;
-    enemyManager.list.push(enemyManager.createEnemy(base, x, y, hpScale, { isElite }));
-    if (emitWarp && particles) {
-      particles.spawnFormationWarp(x, y, isElite ? "solar_gold" : warpRamp);
+    const enemy = enemyManager.createEnemy(base, x, y, hpScale, { isElite });
+    enemyManager.list.push(enemy);
+    if (particles) {
+      if (emitWarp) {
+        particles.spawnFormationWarp(x, y, isElite ? "solar_gold" : warpRamp);
+      } else {
+        particles.spawnEnemyWarp(x, y, enemy, 0, 0, playerX, playerY);
+      }
     }
     return true;
   }
@@ -394,7 +399,7 @@ export class WaveManager {
     const radius =
       typeof comp.radius === "number" && Number.isFinite(comp.radius)
         ? Math.max(10.0, Math.min(28.0, comp.radius))
-        : Math.max(13.0, Math.min(16.0, Math.min(cols, rows) * 0.46));
+        : 21.5;
     const offset = Math.random() * Math.PI * 2;
     let spawned = 0;
 
@@ -432,7 +437,7 @@ export class WaveManager {
     const dist =
       typeof comp.dist === "number" && Number.isFinite(comp.dist)
         ? Math.max(10.0, Math.min(28.0, comp.dist))
-        : Math.max(12.0, Math.min(15.8, Math.min(cols, rows) * 0.46));
+        : 21.5;
     const fx = Math.cos(sideAngle);
     const fy = Math.sin(sideAngle);
     const px = -fy;
@@ -471,7 +476,7 @@ export class WaveManager {
     const dist =
       typeof comp.dist === "number" && Number.isFinite(comp.dist)
         ? Math.max(10.0, Math.min(28.0, comp.dist))
-        : Math.max(12.5, Math.min(16.0, Math.min(cols, rows) * 0.47));
+        : 21.5;
     const fx = Math.cos(sideAngle);
     const fy = Math.sin(sideAngle);
     const px = -fy;
@@ -536,12 +541,10 @@ export class WaveManager {
       const px = -fy;
       const py = fx;
 
-      const isHoriz = Math.abs(fx) > 0.5;
-      const halfSpan = isHoriz ? cols / 2 : rows / 2;
       const dist =
         typeof comp.dist === "number" && Number.isFinite(comp.dist)
           ? Math.max(10.0, Math.min(28.0, comp.dist))
-          : Math.max(12.5, Math.min(17.5, halfSpan * 0.85));
+          : 21.0;
       const baseX = playerX + fx * dist;
       const baseY = playerY + fy * dist;
 
@@ -635,9 +638,10 @@ export class WaveManager {
     bossType,
     hpScale,
     escortTypes = [],
-    eliteEscortTypes = []
+    eliteEscortTypes = [],
+    particles = null
   ) {
-    const boss = enemyManager.spawnBoss(cols, rows, playerX, playerY, bossType, hpScale);
+    const boss = enemyManager.spawnBoss(cols, rows, playerX, playerY, bossType, hpScale, particles);
     const escorts = Array.isArray(escortTypes) ? escortTypes : [];
     const eliteEscorts = Array.isArray(eliteEscortTypes) ? eliteEscortTypes : [];
     const total = escorts.length + eliteEscorts.length;
@@ -652,9 +656,9 @@ export class WaveManager {
       const base = ENEMY_TYPES[typeId || "swarmer"] || ENEMY_TYPES.swarmer;
 
       if (enemyManager.list.length < enemyManager.maxEnemies + 32) {
-        enemyManager.list.push(
-          enemyManager.createEnemy(base, ex, ey, Math.max(1, hpScale * 0.95), { isElite })
-        );
+        const escort = enemyManager.createEnemy(base, ex, ey, Math.max(1, hpScale * 0.95), { isElite });
+        enemyManager.list.push(escort);
+        particles?.spawnEnemyWarp(ex, ey, escort, cols, rows, playerX, playerY);
       }
     }
 
@@ -758,7 +762,8 @@ export class WaveManager {
             bossType,
             hpScale,
             stage.escorts,
-            stage.eliteEscorts
+            stage.eliteEscorts,
+            particles
           );
           this.bossCount += 1;
           this.stageBossId = boss ? boss.id : null;
@@ -890,7 +895,8 @@ export class WaveManager {
           playerY,
           typeId,
           stage.hpScale || 1.0,
-          Boolean(activeBoss)
+          Boolean(activeBoss),
+          particles
         );
       }
     }

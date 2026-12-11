@@ -62,6 +62,7 @@ export class ParticleManager {
     this._killCursor = 0;
     this._mkCooldowns = [0, 0, 0];
     this._frameImpactCount = 0;
+    this._frameSpawnVfxCount = 0;
 
     // Mikro-tärinä ja TUI-reunavälähdys (luetaan main.js:ssä)
     this.shakeMag = 0;
@@ -112,6 +113,7 @@ export class ParticleManager {
     this._killCursor = 0;
     this._mkCooldowns = [0, 0, 0];
     this._frameImpactCount = 0;
+    this._frameSpawnVfxCount = 0;
     this.shakeMag = 0;
     this.rimColor = null;
     this.rimAlpha = 0;
@@ -714,9 +716,139 @@ export class ParticleManager {
     this.spawnPattern("implosion_pull", x, y, rampId, {
       radius: 2.8,
       count: 4,
-      prio: 6,
+      prio: 5,
       glyphs: ["×", "+", "✦"],
     });
+  }
+
+  // Kevyt materialisoitumis-warp taustavihollisille ja saattajille (16:9-näkyvyys, prio 5, 0-GC)
+  spawnEnemyWarp(x, y, enemy = null, cols = 50, rows = 34, playerX = 0, playerY = 0) {
+    if (cols > 0 && rows > 0) {
+      if (
+        Math.abs(x - playerX) > cols * 0.5 + 3.5 ||
+        Math.abs(y - playerY) > rows * 0.5 + 3.5
+      ) {
+        return;
+      }
+    }
+
+    this._frameSpawnVfxCount += 1;
+    const isElite = Boolean(enemy?.isElite);
+    const size = enemy?.size || 1;
+    const mat = getMaterial(enemy?.vfxMaterial || enemy?.material || "flesh");
+    const rampId = isElite ? "solar_gold" : enemy?.vfxRamp || mat.ramp || "ember_amber";
+    const ramp = getRamp(rampId);
+
+    this._spawn(
+      x, y, 0, 0, 0, 0, 0, 6.0, 0.2, 5, null, isElite || size >= 2, null, 1,
+      "◌", ramp.colors[1], "+", ramp.colors[2], "·", ramp.colors[3], 3
+    );
+
+    if (this._frameSpawnVfxCount > 14 && !isElite) {
+      return;
+    }
+
+    const startR = size >= 2 ? 2.7 : isElite ? 2.5 : 2.1;
+    const count = this._scaleCount(isElite ? 5 : size >= 2 ? 4 : 3, 2);
+    const g0 = isElite ? "✦" : "×";
+    const baseA = Math.random() * TWO_PI;
+    for (let i = 0; i < count; i++) {
+      const a = baseA + (i / count) * TWO_PI + (Math.random() - 0.5) * 0.35;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const r = startR * (0.85 + Math.random() * 0.25);
+      const spd = r / 0.24;
+      this._spawn(
+        x + cosA * r, y + sinA * r, -cosA * spd, -sinA * spd,
+        0, 0, 1.4, 1.5, 0.24, 5, null, false, null, 1,
+        g0, ramp.colors[1], "+", ramp.colors[2], "·", ramp.colors[3], 3
+      );
+    }
+  }
+
+  // Näyttävä materialisoitumis-warp pomolle
+  spawnBossWarp(x, y, boss = null) {
+    const rampId = boss?.vfxRamp || "solar_gold";
+    const ramp = getRamp(rampId);
+    this.addWave({
+      x,
+      y,
+      startRadius: 7.5,
+      endRadius: 1.5,
+      speed: -24.0,
+      ch: "▓",
+      color: ramp.colors[1],
+      innerCh: "◌",
+      innerColor: ramp.colors[2],
+      bgColor: ramp.bg,
+      bgPrio: 1,
+      prio: 6,
+      stepDensity: 1.4,
+    });
+    this.spawnPattern("implosion_pull", x, y, rampId, {
+      radius: 5.8,
+      count: 14,
+      swirl: 2.4,
+      prio: 7,
+      glyphs: ["✦", "×", "+"],
+    });
+    this.triggerShake(1.8);
+    this.triggerRimFlash(ramp.colors[1], 0.42);
+  }
+
+  // Materialisoitumis-warp kenttäesineille, krediittikolikoille ja pomoarkulle
+  spawnItemWarp(x, y, kind = "heal") {
+    let rampId = "emerald_heal";
+    let glyphs = ["+", "✦", "·"];
+    let isMajor = false;
+
+    if (kind === "magnet_pulse") {
+      rampId = "runic_indigo";
+      glyphs = ["◉", "◦", "·"];
+    } else if (kind === "emp_bomb") {
+      rampId = "plasma_violet";
+      glyphs = ["*", "~", "·"];
+    } else if (kind === "overdrive") {
+      rampId = "ice_cyan";
+      glyphs = ["»", "✦", "·"];
+    } else if (kind === "credit_coin") {
+      rampId = "solar_gold";
+      glyphs = ["¢", "✦", "·"];
+    } else if (kind === "chest") {
+      rampId = "solar_gold";
+      glyphs = ["▣", "✦", "+"];
+      isMajor = true;
+    }
+
+    const ramp = getRamp(rampId);
+    this.spawnPattern("implosion_pull", x, y, rampId, {
+      radius: isMajor ? 4.8 : 3.2,
+      count: isMajor ? 10 : 6,
+      swirl: isMajor ? 2.4 : 1.8,
+      prio: 6,
+      glyphs,
+    });
+    this.spawnPattern("cross_star", x, y, rampId, {
+      scale: isMajor ? 1.15 : 0.8,
+      arms: 4,
+      perArm: 1,
+      prio: 6,
+    });
+    if (isMajor) {
+      this.addWave({
+        x,
+        y,
+        startRadius: 5.2,
+        endRadius: 1.0,
+        speed: -18.0,
+        ch: "✦",
+        color: ramp.colors[1],
+        bgColor: ramp.bg,
+        bgPrio: 1,
+        prio: 6,
+        stepDensity: 1.1,
+      });
+    }
   }
 
   // Pomon HP-kynnysraivo (75 %, 50 %, 25 %)
@@ -1221,6 +1353,7 @@ export class ParticleManager {
   update(dt, playerX, playerY) {
     this.elapsedTime += dt;
     this._frameImpactCount = 0;
+    this._frameSpawnVfxCount = 0;
 
     // 1. Monivaiheiset pomokuolemaketjut
     for (let i = this.sequences.length - 1; i >= 0; i--) {

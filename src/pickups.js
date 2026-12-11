@@ -103,7 +103,7 @@ export class PickupManager {
     });
   }
 
-  spawnFieldItem(x, y, itemId) {
+  spawnFieldItem(x, y, itemId, particles = null) {
     const cfg = FIELD_ITEMS[itemId];
     if (!cfg) return null;
 
@@ -119,23 +119,26 @@ export class PickupManager {
       sparkColor: cfg.sparkColor || cfg.color,
       magnetized: false,
       speed: 0,
+      spawnAnimTimer: 0.3,
       cfg,
     };
     this.list.push(item);
+    particles?.spawnItemWarp(x, y, cfg.id);
     return item;
   }
 
-  spawnHeal(x, y) {
+  spawnHeal(x, y, particles = null) {
     const offsetAngle = Math.random() * Math.PI * 2;
     return this.spawnFieldItem(
       x + Math.cos(offsetAngle) * 0.85,
       y + Math.sin(offsetAngle) * 0.85,
-      "heal"
+      "heal",
+      particles
     );
   }
 
-  spawnChest(x, y, bossName = "BOSS") {
-    this.list.push({
+  spawnChest(x, y, bossName = "BOSS", particles = null) {
+    const chest = {
       x,
       y,
       type: "chest",
@@ -144,10 +147,14 @@ export class PickupManager {
       color: PALETTE.gold,
       magnetized: false,
       speed: 0,
-    });
+      spawnAnimTimer: 0.36,
+    };
+    this.list.push(chest);
+    particles?.spawnItemWarp(x, y, "chest");
+    return chest;
   }
 
-  spawnCreditCoin(x, y, value = CREDIT_COIN_CONFIG.value || 1) {
+  spawnCreditCoin(x, y, value = CREDIT_COIN_CONFIG.value || 1, particles = null) {
     const coin = {
       x,
       y,
@@ -158,12 +165,14 @@ export class PickupManager {
       brightColor: CREDIT_COIN_CONFIG.brightColor || PALETTE.goldBright,
       magnetized: false,
       speed: 0,
+      spawnAnimTimer: 0.32,
     };
     this.list.push(coin);
+    particles?.spawnItemWarp(x, y, "credit_coin");
     return coin;
   }
 
-  spawnCreditCoinNear(playerX, playerY) {
+  spawnCreditCoinNear(playerX, playerY, particles = null) {
     const minDist = CREDIT_COIN_CONFIG.spawnMinDist ?? 16;
     const maxDist = Math.max(minDist + 2, CREDIT_COIN_CONFIG.spawnMaxDist ?? 28);
     const angle = Math.random() * Math.PI * 2;
@@ -171,11 +180,12 @@ export class PickupManager {
     return this.spawnCreditCoin(
       playerX + Math.cos(angle) * dist,
       playerY + Math.sin(angle) * dist,
-      CREDIT_COIN_CONFIG.value || 1
+      CREDIT_COIN_CONFIG.value || 1,
+      particles
     );
   }
 
-  spawnRandomFieldItemNear(playerX, playerY, cols = 50, rows = 30, player = null) {
+  spawnRandomFieldItemNear(playerX, playerY, cols = 50, rows = 30, player = null, particles = null) {
     const weights = { ...FIELD_SPAWN_CONFIG.fieldWeights };
     if (player && player.hp >= player.maxHp && weights.heal) {
       weights.heal = Math.max(4, Math.round(weights.heal * 0.35));
@@ -195,10 +205,10 @@ export class PickupManager {
     const sx = playerX + Math.cos(angle) * dist;
     const sy = playerY + Math.sin(angle) * dist;
 
-    return this.spawnFieldItem(sx, sy, itemId);
+    return this.spawnFieldItem(sx, sy, itemId, particles);
   }
 
-  updateFieldSpawns(dt, cols, rows, player) {
+  updateFieldSpawns(dt, cols, rows, player, particles = null) {
     this.fieldSpawnTimer -= dt;
     if (this.fieldSpawnTimer > 0) return;
 
@@ -210,7 +220,7 @@ export class PickupManager {
       return;
     }
 
-    this.spawnRandomFieldItemNear(player.x, player.y, cols, rows, player);
+    this.spawnRandomFieldItemNear(player.x, player.y, cols, rows, player, particles);
   }
 
   pullAllXp() {
@@ -229,7 +239,7 @@ export class PickupManager {
     return count;
   }
 
-  maybeDropFromEnemy(x, y, enemy, player) {
+  maybeDropFromEnemy(x, y, enemy, player, particles = null) {
     if (enemy.isBoss) {
       const count = CHEST_CONFIG.xpBurstCount || 5;
       for (let i = 0; i < count; i++) {
@@ -240,7 +250,7 @@ export class PickupManager {
           CHEST_CONFIG.xpBurstValue || 5
         );
       }
-      this.spawnChest(x, y, enemy.name || "BOSS");
+      this.spawnChest(x, y, enemy.name || "BOSS", particles);
       return;
     }
 
@@ -253,7 +263,7 @@ export class PickupManager {
           : PICKUP_CONFIG.healDropChance;
 
       if (Math.random() < chance) {
-        this.spawnHeal(x, y);
+        this.spawnHeal(x, y, particles);
         this.healCooldownTimer = PICKUP_CONFIG.healMinDropInterval || 0;
         return;
       }
@@ -269,7 +279,12 @@ export class PickupManager {
         const itemId = this.pickWeightedKey(FIELD_SPAWN_CONFIG.enemySpecialWeights);
         if (itemId) {
           const angle = Math.random() * Math.PI * 2;
-          this.spawnFieldItem(x + Math.cos(angle) * 0.9, y + Math.sin(angle) * 0.9, itemId);
+          this.spawnFieldItem(
+            x + Math.cos(angle) * 0.9,
+            y + Math.sin(angle) * 0.9,
+            itemId,
+            particles
+          );
           this.specialDropCooldownTimer = FIELD_SPAWN_CONFIG.enemySpecialCooldown;
         }
       }
@@ -285,7 +300,7 @@ export class PickupManager {
       this.specialDropCooldownTimer = Math.max(0, this.specialDropCooldownTimer - dt);
     }
 
-    this.updateFieldSpawns(dt, cols, rows, player);
+    this.updateFieldSpawns(dt, cols, rows, player, particles);
 
     let xpGained = 0;
     let healed = 0;
@@ -319,6 +334,9 @@ export class PickupManager {
 
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
+      if (p.spawnAnimTimer > 0) {
+        p.spawnAnimTimer = Math.max(0, p.spawnAnimTimer - dt);
+      }
       const dx = px - p.x;
       const dy = py - p.y;
       const distSq = dx * dx + dy * dy;
@@ -508,13 +526,21 @@ export class PickupManager {
       }
 
       if (p.type === "chest") {
-        const chestColor = brightPhase ? PALETTE.goldBright : PALETTE.gold;
+        const chestColor = brightPhase || p.spawnAnimTimer > 0 ? PALETTE.goldBright : PALETTE.gold;
+        const isSpawning = p.spawnAnimTimer > 0.16;
         if (sx >= -2 && sx < cols + 2 && sy >= -2 && sy < rows + 2) {
-          grid.setCell(sx - 1, sy, "·", PALETTE.gold, 3);
-          grid.setCell(sx + 1, sy, "·", PALETTE.gold, 3);
-          grid.setCell(sx, sy - 1, "·", PALETTE.gold, 3);
-          grid.setCell(sx, sy + 1, "·", PALETTE.gold, 3);
-          grid.setCell(sx, sy, p.ch, chestColor, 8, PALETTE.chestBg, true);
+          if (isSpawning) {
+            grid.setCell(sx - 1, sy - 1, "✦", PALETTE.goldBright, 4);
+            grid.setCell(sx + 1, sy - 1, "✦", PALETTE.goldBright, 4);
+            grid.setCell(sx - 1, sy + 1, "✦", PALETTE.goldBright, 4);
+            grid.setCell(sx + 1, sy + 1, "✦", PALETTE.goldBright, 4);
+          } else {
+            grid.setCell(sx - 1, sy, "·", PALETTE.gold, 3);
+            grid.setCell(sx + 1, sy, "·", PALETTE.gold, 3);
+            grid.setCell(sx, sy - 1, "·", PALETTE.gold, 3);
+            grid.setCell(sx, sy + 1, "·", PALETTE.gold, 3);
+          }
+          grid.setCell(sx, sy, isSpawning ? "◌" : p.ch, chestColor, 8, PALETTE.chestBg, true);
         }
         this.drawChestIndicator(grid, sx, sy, brightPhase);
         continue;
@@ -522,9 +548,15 @@ export class PickupManager {
 
       if (p.type === "credit_coin") {
         if (sx >= -2 && sx < cols + 2 && sy >= -2 && sy < rows + 2) {
-          const coinColor = brightPhase ? p.brightColor : p.color;
-          const sparkColor = sparkPhase ? p.brightColor : p.color;
-          if (sparkPhase) {
+          const isSpawning = p.spawnAnimTimer > 0.14;
+          const coinColor = brightPhase || p.spawnAnimTimer > 0 ? p.brightColor : p.color;
+          const sparkColor = sparkPhase || isSpawning ? p.brightColor : p.color;
+          if (isSpawning) {
+            grid.setCell(sx - 1, sy - 1, "·", sparkColor, 4);
+            grid.setCell(sx + 1, sy + 1, "·", sparkColor, 4);
+            grid.setCell(sx + 1, sy - 1, "·", sparkColor, 4);
+            grid.setCell(sx - 1, sy + 1, "·", sparkColor, 4);
+          } else if (sparkPhase) {
             grid.setCell(sx - 1, sy, "✦", sparkColor, 3);
             grid.setCell(sx + 1, sy, "✦", sparkColor, 3);
           } else {
@@ -534,7 +566,7 @@ export class PickupManager {
           grid.setCell(
             sx,
             sy,
-            p.ch,
+            isSpawning ? "✦" : p.ch,
             coinColor,
             7,
             CREDIT_COIN_CONFIG.bgColor || PALETTE.chestBg,
@@ -546,10 +578,16 @@ export class PickupManager {
 
       if (p.type === "field_item") {
         if (sx >= -2 && sx < cols + 2 && sy >= -2 && sy < rows + 2) {
-          const itemColor = brightPhase ? p.brightColor : p.color;
-          const sparkColor = sparkPhase ? p.brightColor : p.sparkColor;
+          const isSpawning = p.spawnAnimTimer > 0.14;
+          const itemColor = brightPhase || p.spawnAnimTimer > 0 ? p.brightColor : p.color;
+          const sparkColor = sparkPhase || isSpawning ? p.brightColor : p.sparkColor;
 
-          if (sparkPhase) {
+          if (isSpawning) {
+            grid.setCell(sx - 1, sy - 1, "·", sparkColor, 4);
+            grid.setCell(sx + 1, sy + 1, "·", sparkColor, 4);
+            grid.setCell(sx + 1, sy - 1, "·", sparkColor, 4);
+            grid.setCell(sx - 1, sy + 1, "·", sparkColor, 4);
+          } else if (sparkPhase) {
             grid.setCell(sx - 1, sy, "·", sparkColor, 3);
             grid.setCell(sx + 1, sy, "·", sparkColor, 3);
           } else {
@@ -557,7 +595,7 @@ export class PickupManager {
             grid.setCell(sx, sy + 1, "·", sparkColor, 3);
           }
 
-          grid.setCell(sx, sy, p.ch, itemColor, 5, PALETTE.fieldItemBg, true);
+          grid.setCell(sx, sy, isSpawning ? "◌" : p.ch, itemColor, 5, PALETTE.fieldItemBg, true);
         }
 
         if (p.cfg?.showIndicator) {

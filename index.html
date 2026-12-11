@@ -537,6 +537,8 @@
         calc(12px + env(safe-area-inset-left, 0px));
       background: rgba(7, 10, 15, 0.84);
       overflow-y: auto;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
     }
     .modal-overlay.visible {
       display: flex;
@@ -1501,6 +1503,54 @@
       font-size: 10px;
       color: #4ade80;
     }
+    .setting-feedback.error {
+      color: #fca5a5;
+    }
+    .backup-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .save-code-box {
+      width: 100%;
+      min-height: 54px;
+      margin-bottom: 6px;
+      padding: 6px 7px;
+      font-family: inherit;
+      font-size: 10px;
+      line-height: 1.35;
+      color: #99f6e4;
+      background: #090d14;
+      border: 1px solid #334155;
+      resize: vertical;
+      word-break: break-all;
+      user-select: text;
+      -webkit-user-select: text;
+      touch-action: auto;
+    }
+    .save-code-box:focus {
+      border-color: #99f6e4;
+      outline: none;
+    }
+    .save-code-box::placeholder {
+      color: #475569;
+    }
+    .gp-focus {
+      outline: 2px solid #99f6e4 !important;
+      outline-offset: -2px;
+      box-shadow: inset 0 0 0 1px rgba(153, 246, 228, 0.45);
+      background: #162032 !important;
+    }
+    .lu-card.gp-focus {
+      border-color: var(--accent, #99f6e4) !important;
+      outline: 2px solid #facc15 !important;
+      background: #172336 !important;
+    }
+    .lu-card.evolution.gp-focus {
+      background: #2b220a !important;
+      outline: 2px solid #fef08a !important;
+    }
 
     /* Level Up & Pomoarkku -kortit */
     #lu-cards {
@@ -2132,6 +2182,26 @@
               <button class="vol-step-btn" id="set-music-vol-up" type="button" aria-label="Increase music volume">[+]</button>
             </div>
           </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-head">
+            <span class="setting-title">SAVE BACKUP (EXPORT / IMPORT)</span>
+            <span class="setting-hint">Cross-device code</span>
+          </div>
+          <div class="backup-row">
+            <button class="tui-btn center primary" id="set-export-btn" type="button">[EXPORT / COPY]</button>
+            <button class="tui-btn center" id="set-import-btn" type="button">[IMPORT CODE]</button>
+          </div>
+          <textarea class="save-code-box" id="set-save-code" rows="2" spellcheck="false" autocomplete="off" placeholder="STU1:... export code or paste backup code here" aria-label="Save backup code"></textarea>
+          <div class="reset-confirm-box" id="set-import-confirm">
+            <p class="reset-warn-text" id="set-import-warn">▲ Overwrite current save with this backup code?</p>
+            <div class="confirm-row">
+              <button class="tui-btn danger-solid" id="set-import-yes-btn" type="button">[YES, IMPORT]</button>
+              <button class="tui-btn center" id="set-import-no-btn" type="button">[CANCEL]</button>
+            </div>
+          </div>
+          <div class="setting-feedback" id="set-backup-feedback" aria-live="polite"></div>
         </div>
 
         <div class="setting-group">

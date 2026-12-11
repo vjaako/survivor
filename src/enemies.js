@@ -195,6 +195,7 @@ export class EnemyManager {
       slowTimer: 0,
       slowFactor: 0,
       hitFlashTimer: 0,
+      spawnAnimTimer: options?.skipSpawnAnim ? 0 : base.isBoss ? 0.36 : 0.24,
       hitsTaken: 0,
       maxSingleHit: 0,
       dpsBucket: 0,
@@ -259,20 +260,17 @@ export class EnemyManager {
   }
 
   pickEdgeSpawnPos(cols, rows, playerX, playerY, extraPad = 0) {
-    const halfW = Math.max(8, cols / 2) + this.spawnPadding + extraPad;
-    const halfH = Math.max(8, rows / 2) + this.spawnPadding + extraPad;
-    const edge = Math.floor(Math.random() * 4);
-
-    if (edge === 0) {
-      return { x: playerX + (Math.random() * 2 - 1) * halfW, y: playerY - halfH };
-    }
-    if (edge === 1) {
-      return { x: playerX + halfW, y: playerY + (Math.random() * 2 - 1) * halfH };
-    }
-    if (edge === 2) {
-      return { x: playerX + (Math.random() * 2 - 1) * halfW, y: playerY + halfH };
-    }
-    return { x: playerX - halfW, y: playerY + (Math.random() * 2 - 1) * halfH };
+    const baseRadius = Math.max(
+      20.0,
+      (ENEMY_CONFIG.spawnRadius ?? 22.5) + extraPad
+    );
+    const jitter = Math.max(0, ENEMY_CONFIG.spawnRadiusJitter ?? 3.5);
+    const angle = Math.random() * Math.PI * 2;
+    const radius = baseRadius + Math.random() * jitter;
+    return {
+      x: playerX + Math.cos(angle) * radius,
+      y: playerY + Math.sin(angle) * radius,
+    };
   }
 
   spawnAroundPlayer(
@@ -282,7 +280,8 @@ export class EnemyManager {
     playerY,
     typeId = "swarmer",
     hpScale = 1,
-    avoidBoss = false
+    avoidBoss = false,
+    particles = null
   ) {
     if (this.list.length >= this.maxEnemies) {
       return false;
@@ -301,14 +300,24 @@ export class EnemyManager {
         continue;
       }
 
-      this.list.push(this.createEnemy(base, pos.x, pos.y, hpScale));
+      const enemy = this.createEnemy(base, pos.x, pos.y, hpScale);
+      this.list.push(enemy);
+      particles?.spawnEnemyWarp(enemy.x, enemy.y, enemy, cols, rows, playerX, playerY);
       return true;
     }
 
     return false;
   }
 
-  spawnNearPlayer(playerX, playerY, typeId = "swarmer", dist = 9.5, hpScale = 1, angle = null) {
+  spawnNearPlayer(
+    playerX,
+    playerY,
+    typeId = "swarmer",
+    dist = 9.5,
+    hpScale = 1,
+    angle = null,
+    particles = null
+  ) {
     const base = ENEMY_TYPES[typeId];
     if (!base) return null;
 
@@ -317,14 +326,19 @@ export class EnemyManager {
     const y = playerY + Math.sin(a) * dist;
     const enemy = this.createEnemy(base, x, y, hpScale);
     this.list.push(enemy);
+    if (particles) {
+      if (enemy.isBoss) particles.spawnBossWarp(enemy.x, enemy.y, enemy);
+      else particles.spawnEnemyWarp(enemy.x, enemy.y, enemy, 0, 0, playerX, playerY);
+    }
     return enemy;
   }
 
-  spawnBoss(cols, rows, playerX, playerY, typeId = "boss_warden", hpScale = 1) {
+  spawnBoss(cols, rows, playerX, playerY, typeId = "boss_warden", hpScale = 1, particles = null) {
     const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.boss_warden;
     const pos = this.pickEdgeSpawnPos(cols, rows, playerX, playerY, 0.5);
     const boss = this.createEnemy(base, pos.x, pos.y, hpScale);
     this.list.push(boss);
+    particles?.spawnBossWarp(boss.x, boss.y, boss);
     return boss;
   }
 
@@ -348,7 +362,7 @@ export class EnemyManager {
       const a = baseAngle + (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
       const sx = deadEnemy.x + Math.cos(a) * spread;
       const sy = deadEnemy.y + Math.sin(a) * spread;
-      const child = this.createEnemy(childBase, sx, sy, childScale);
+      const child = this.createEnemy(childBase, sx, sy, childScale, { skipSpawnAnim: true });
       this.list.push(child);
       spawned.push(child);
     }
@@ -1341,6 +1355,9 @@ export class EnemyManager {
       if (enemy.hitFlashTimer > 0) {
         enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - dt);
       }
+      if (enemy.spawnAnimTimer > 0) {
+        enemy.spawnAnimTimer = Math.max(0, enemy.spawnAnimTimer - dt);
+      }
       if (enemy.isBoss && enemy.dpsBucket > 0) {
         const vulnMult =
           enemy.aiState === "stunned" ? enemy.cfg?.shieldStunDamageMult ?? 1.5 : 1;
@@ -1656,18 +1673,23 @@ export class EnemyManager {
           : enemy.isElite
             ? PALETTE.eliteBg
             : null;
+        const isSpawningMulti = enemy.spawnAnimTimer > 0.14;
         for (let cy = 0; cy < h; cy++) {
           for (let cx = 0; cx < w; cx++) {
             const ch = glyphRows[cy][cx];
             if (ch !== " ") {
-              grid.setCell(startX + cx, startY + cy, ch, color, 6, multiBg, true);
+              const drawCh = isSpawningMulti ? ((cx + cy) % 2 === 0 ? "◌" : "+") : ch;
+              grid.setCell(startX + cx, startY + cy, drawCh, color, 6, multiBg, true);
             }
           }
         }
       } else {
         let ch = enemy.ch;
         let isWindup = false;
-        if (enemy.type === "charger") {
+        if (enemy.spawnAnimTimer > 0.12) {
+          ch = enemy.isElite ? "✦" : "◌";
+          isWindup = true;
+        } else if (enemy.type === "charger") {
           if (enemy.aiState === "charge_windup" && enemy.windupCh) {
             ch = enemy.windupCh;
             isWindup = true;
@@ -1680,7 +1702,7 @@ export class EnemyManager {
           isWindup = true;
         }
         const unitBg = enemy.isElite ? PALETTE.eliteBg : null;
-        const unitBold = Boolean(enemy.isElite || isWindup);
+        const unitBold = Boolean(enemy.isElite || isWindup || enemy.spawnAnimTimer > 0);
         grid.setCell(sx, sy, ch, color, 6, unitBg, unitBold);
       }
 
