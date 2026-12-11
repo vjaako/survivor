@@ -3,3 +3,5 @@ Tulokset*.txt
 node_modules/
 music-lab.html
 _tmp*.mjs
+marketing_out/
+music/
