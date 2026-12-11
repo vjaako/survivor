@@ -2,6 +2,7 @@ import {
   GRID_CONFIG,
   INPUT_CONFIG,
   PLAYER_CONFIG,
+  VERSE_SURGE_CONFIG,
   CHEST_CONFIG,
   SETTINGS_CONFIG,
   ENEMY_TYPES,
@@ -40,6 +41,9 @@ const hudTimeBestEl = document.getElementById("hud-time-best");
 const hudKillsEl = document.getElementById("hud-kills");
 const hudMuteBtn = document.getElementById("hud-mute");
 const thumbPauseBtn = document.getElementById("thumb-pause");
+const thumbSurgeBtn = document.getElementById("thumb-surge");
+const thumbSurgeFillEl = document.getElementById("thumb-surge-fill");
+const thumbSurgeLabelEl = document.getElementById("thumb-surge-label");
 const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 const progressBarWrapEl = document.getElementById("progress-bar-wrap");
@@ -136,6 +140,7 @@ const pauseAbandonBtn = document.getElementById("pause-abandon-btn");
 const settingsModalEl = document.getElementById("settings-modal");
 const setZoomGroupEl = document.getElementById("set-zoom-group");
 const setJoyGroupEl = document.getElementById("set-joy-group");
+const setDoubleTapBtn = document.getElementById("set-doubletap-btn");
 const setDprGroupEl = document.getElementById("set-dpr-group");
 const setPerfBtn = document.getElementById("set-perf-btn");
 const setVfxGroupEl = document.getElementById("set-vfx-group");
@@ -227,6 +232,12 @@ let pointerStart = null;
 let pointerCurrent = null;
 let activeJoystickRadiusPx = INPUT_CONFIG.joystickRadiusPx;
 let activeJoystickDeadzonePx = INPUT_CONFIG.joystickDeadzonePx;
+let doubleTapSurgeEnabled = Boolean(SETTINGS_CONFIG.defaultDoubleTapSurge);
+let surgeQueued = false;
+let lastTapTime = 0;
+let lastTapX = 0;
+let lastTapY = 0;
+let tapCandidate = null;
 
 // Pelitila: "menu" | "compendium" | "meta" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
 let gameState = "menu";
@@ -272,6 +283,10 @@ const hudCache = {
   bossWidth: "",
   bossLabel: "",
   thumbPauseVisible: null,
+  thumbSurgeVisible: null,
+  surgeReady: null,
+  surgeLabel: "",
+  surgeFill: "",
 };
 const perf = {
   windowStart: performance.now(),
@@ -969,6 +984,7 @@ function applySettings(settings) {
   const joyOpt = resolveJoystickOption(settings.joystickRadiusPx);
   activeJoystickRadiusPx = joyOpt.radiusPx;
   activeJoystickDeadzonePx = joyOpt.deadzonePx;
+  doubleTapSurgeEnabled = Boolean(settings.doubleTapSurge);
 
   audio.applySettings({
     muted: settings.muted,
@@ -1213,11 +1229,48 @@ function syncGameMusic(immediate = false) {
   });
 }
 
+function queueVerseSurge() {
+  if (gameState !== "playing" || liveBotActive) return;
+  surgeQueued = true;
+}
+
+function updateThumbSurgeUi() {
+  if (!thumbSurgeBtn) return;
+  const showSurge = gameState === "playing" && !liveBotActive;
+  if (hudCache.thumbSurgeVisible !== showSurge) {
+    hudCache.thumbSurgeVisible = showSurge;
+    thumbSurgeBtn.classList.toggle("hidden", !showSurge);
+  }
+  if (!showSurge) return;
+
+  const cd = Math.max(0, player.surgeCooldown || 0);
+  const maxCd = Math.max(0.1, player.surgeMaxCooldown || VERSE_SURGE_CONFIG.cooldown);
+  const ready = cd <= 0;
+  const fillStr = ready ? "100%" : quantizeWidth(1 - cd / maxCd);
+  const labelStr = ready ? "SURGE" : cd.toFixed(1) + "s";
+
+  if (hudCache.surgeReady !== ready) {
+    hudCache.surgeReady = ready;
+    thumbSurgeBtn.classList.toggle("ready", ready);
+    thumbSurgeBtn.classList.toggle("charging", !ready);
+  }
+  if (hudCache.surgeFill !== fillStr && thumbSurgeFillEl) {
+    hudCache.surgeFill = fillStr;
+    thumbSurgeFillEl.style.height = fillStr;
+  }
+  if (hudCache.surgeLabel !== labelStr && thumbSurgeLabelEl) {
+    hudCache.surgeLabel = labelStr;
+    thumbSurgeLabelEl.textContent = labelStr;
+  }
+}
+
 function updateThumbPauseUi() {
   const showPause = gameState === "playing" || gameState === "paused";
-  if (hudCache.thumbPauseVisible === showPause) return;
-  hudCache.thumbPauseVisible = showPause;
-  thumbPauseBtn.classList.toggle("hidden", !showPause);
+  if (hudCache.thumbPauseVisible !== showPause) {
+    hudCache.thumbPauseVisible = showPause;
+    thumbPauseBtn.classList.toggle("hidden", !showPause);
+  }
+  updateThumbSurgeUi();
 }
 
 function updateMenuStatsUi() {
@@ -1357,6 +1410,13 @@ function updateSettingsUi() {
   }
   for (const btn of setJoyGroupEl.querySelectorAll(".seg-btn")) {
     btn.classList.toggle("active", Number(btn.dataset.radius) === s.joystickRadiusPx);
+  }
+  if (setDoubleTapBtn) {
+    const dtOn = Boolean(s.doubleTapSurge);
+    setDoubleTapBtn.textContent = dtOn
+      ? "▸ DOUBLE-TAP VERSE SURGE: ON"
+      : "▸ DOUBLE-TAP VERSE SURGE: OFF";
+    setDoubleTapBtn.classList.toggle("primary", dtOn);
   }
   if (setDprGroupEl) {
     for (const btn of setDprGroupEl.querySelectorAll(".seg-btn")) {
@@ -2313,6 +2373,8 @@ function clearInputs() {
   pointerActive = false;
   pointerStart = null;
   pointerCurrent = null;
+  surgeQueued = false;
+  tapCandidate = null;
 }
 
 function hideAllModals() {
@@ -3032,6 +3094,18 @@ hudMuteBtn.addEventListener("click", (e) => {
   toggleMuteAndSave();
 });
 
+if (thumbSurgeBtn) {
+  thumbSurgeBtn.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    audio.unlock();
+    queueVerseSurge();
+  });
+  thumbSurgeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
+}
+
 thumbPauseBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
 thumbPauseBtn.addEventListener("click", (e) => {
   e.stopPropagation();
@@ -3141,6 +3215,16 @@ pauseRestartBtn.addEventListener("click", () => handlePauseConfirmAction("restar
 pauseMenuBtn.addEventListener("click", () => saveAndExitToMenu());
 if (pauseAbandonBtn) {
   pauseAbandonBtn.addEventListener("click", () => handlePauseConfirmAction("abandon"));
+}
+
+if (setDoubleTapBtn) {
+  setDoubleTapBtn.addEventListener("click", () => {
+    audio.unlock();
+    const cur = storage.getSettings();
+    const next = storage.updateSettings({ doubleTapSurge: !cur.doubleTapSurge });
+    applySettings(next);
+    audio.playUiClick();
+  });
 }
 
 setMuteBtn.addEventListener("click", toggleSfxMuteAndSave);
@@ -3499,15 +3583,54 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  if (k === " " || k === "shift") {
+    e.preventDefault();
+    if (!e.repeat) {
+      queueVerseSurge();
+    }
+    return;
+  }
+
   keys.add(k);
 });
 
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 
+canvas.addEventListener("contextmenu", (e) => {
+  if (gameState === "playing") e.preventDefault();
+});
+
 canvas.addEventListener("pointerdown", (e) => {
   audio.unlock();
   if (gameState !== "playing") return;
   e.preventDefault();
+
+  // Hiiren oikea nappi -> Verse Surge (ei aloita joystickia)
+  if (e.button === 2) {
+    queueVerseSurge();
+    return;
+  }
+
+  // Valinnainen kaksoisnapautus (<220 ms, <18 px) -> Verse Surge
+  if (doubleTapSurgeEnabled && e.button === 0) {
+    const now = performance.now();
+    const maxMs = VERSE_SURGE_CONFIG.doubleTapMaxMs || 220;
+    const maxPx = VERSE_SURGE_CONFIG.doubleTapMaxPx || 18;
+    if (
+      lastTapTime > 0 &&
+      now - lastTapTime <= maxMs &&
+      Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) <= maxPx
+    ) {
+      lastTapTime = 0;
+      tapCandidate = null;
+      queueVerseSurge();
+    } else {
+      tapCandidate = { time: now, x: e.clientX, y: e.clientY, moved: false };
+    }
+  } else {
+    tapCandidate = null;
+  }
+
   pointerActive = true;
   pointerStart = { x: e.clientX, y: e.clientY };
   pointerCurrent = { x: e.clientX, y: e.clientY };
@@ -3517,6 +3640,13 @@ canvas.addEventListener("pointermove", (e) => {
   if (!pointerActive || gameState !== "playing") return;
   e.preventDefault();
   pointerCurrent = { x: e.clientX, y: e.clientY };
+
+  if (tapCandidate && !tapCandidate.moved) {
+    const maxPx = VERSE_SURGE_CONFIG.doubleTapMaxPx || 18;
+    if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > maxPx) {
+      tapCandidate.moved = true;
+    }
+  }
 
   if (INPUT_CONFIG.joystickFollow && pointerStart) {
     const dx = pointerCurrent.x - pointerStart.x;
@@ -3530,7 +3660,20 @@ canvas.addEventListener("pointermove", (e) => {
   }
 });
 
-function clearPointer() {
+function clearPointer(e) {
+  if (
+    e &&
+    e.type === "pointerup" &&
+    doubleTapSurgeEnabled &&
+    tapCandidate &&
+    !tapCandidate.moved &&
+    performance.now() - tapCandidate.time <= (VERSE_SURGE_CONFIG.doubleTapMaxMs || 220)
+  ) {
+    lastTapTime = tapCandidate.time;
+    lastTapX = tapCandidate.x;
+    lastTapY = tapCandidate.y;
+  }
+  tapCandidate = null;
   pointerActive = false;
   pointerStart = null;
   pointerCurrent = null;
@@ -3762,6 +3905,11 @@ function pollGamepad(now) {
     if (startPressed) {
       openPauseMenu();
       audio.playUiClick();
+      return;
+    }
+    const surgeGpPressed = (pressed & ((1 << 0) | (1 << 2) | (1 << 7))) !== 0;
+    if (surgeGpPressed) {
+      queueVerseSurge();
     }
     return;
   }
@@ -4083,6 +4231,27 @@ window.survivorDebug = {
     }
     console.table(perf.spikes);
     return perf.spikes;
+  },
+  triggerSurge() {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    audio.unlock();
+    player.surgeCooldown = 0;
+    const res = sim.triggerVerseSurge();
+    updateHud();
+    console.info("Verse Surge:", res);
+    return res;
+  },
+  surgeStatus() {
+    const info = {
+      cooldown: Math.round((player.surgeCooldown || 0) * 100) / 100,
+      maxCooldown: player.surgeMaxCooldown,
+      ready: player.canTriggerSurge(),
+      runSurgesUsed: sim.runSurgesUsed,
+      runSurgeProjectilesCleared: sim.runSurgeProjectilesCleared,
+      doubleTapSurgeEnabled,
+    };
+    console.info("Verse Surge status:", info);
+    return info;
   },
   gamepadStatus() {
     const info = {
@@ -4783,7 +4952,10 @@ function loop(now) {
         ? liveBot.getMoveVector(sim, FIXED_DT, grid.cols, grid.rows)
         : getMoveVector();
 
-      const tick = sim.step(FIXED_DT, move.x, move.y, grid.cols, grid.rows);
+      const triggerSurge = !liveBotActive && surgeQueued;
+      if (triggerSurge) surgeQueued = false;
+
+      const tick = sim.step(FIXED_DT, move.x, move.y, grid.cols, grid.rows, triggerSurge);
 
       if (!sandboxRun) {
         handleCompendiumUnlocks(
@@ -5035,6 +5207,10 @@ function syncCaptureCleanHud() {
   if (captureHidePause && thumbPauseBtn) {
     thumbPauseBtn.classList.add("hidden");
     hudCache.thumbPauseVisible = false;
+  }
+  if (captureHidePause && thumbSurgeBtn) {
+    thumbSurgeBtn.classList.add("hidden");
+    hudCache.thumbSurgeVisible = false;
   }
 }
 

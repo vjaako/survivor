@@ -121,6 +121,7 @@ export const SETTINGS_CONFIG = {
   defaultVfxQuality: "high",
   defaultPostFx: true,
   defaultScanlines: false,
+  defaultDoubleTapSurge: false,
   defaultVolume: 1.0,
   volumeStep: 0.1,
 };
@@ -158,6 +159,24 @@ export const PLAYER_CONFIG = {
   pickupRadius: 5.8,         // magneetti-imun aloitussäde (solua)
   collectRadius: 1.05,       // etäisyys, jolla esine poimitaan (solua)
   contactRadius: 1.05,       // perusetäisyys 1x1-vihollisen kosketusvahingolle (solua)
+};
+
+// Yhden peukalon aktiivinen taito (Verse Surge — v1.4.5c)
+export const VERSE_SURGE_CONFIG = {
+  id: "verse_surge",
+  name: "Verse Surge",
+  icon: "♪",
+  cooldown: 10.0,
+  killCooldownReduction: 0.08,
+  radius: 7.5,
+  projectileClearRadius: 8.5,
+  knockback: 4.2,
+  baseDamage: 26,
+  bossDamageMult: 0.5,
+  briefInvuln: 0.22,
+  vfxRamp: "teal_echo",
+  doubleTapMaxMs: 220,
+  doubleTapMaxPx: 18,
 };
 
 export const ENEMY_CONFIG = {

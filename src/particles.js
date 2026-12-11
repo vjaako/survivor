@@ -1181,6 +1181,103 @@ export class ParticleManager {
     );
   }
 
+  // Verse Surge: selkeä Unicode-säeaalto (0-GC, prio <= 5 — ei koskaan peitä ●-ammuksia tai eläviä vihollisia)
+  spawnVerseSurge(x, y, radius = 7.5, rampId = "teal_echo") {
+    const ramp = getRamp(rampId);
+    const c0 = ramp.colors[0];
+    const c1 = ramp.colors[1];
+    const c2 = ramp.colors[2];
+    const c3 = ramp.colors[3];
+
+    this.addWave({
+      x,
+      y,
+      startRadius: 1.0,
+      endRadius: radius,
+      speed: 34.0,
+      ch: "≈",
+      color: c1,
+      innerCh: "·",
+      innerColor: c2,
+      bgColor: ramp.bg,
+      bgPrio: 1,
+      prio: 5,
+      bold: false,
+      stepDensity: 1.45,
+    });
+
+    const glyphs = VFX_PATTERNS.verse_scatter.glyphs;
+    const gLen = glyphs.length;
+    const count = this._scaleCount(10, 4);
+    const baseA = Math.random() * TWO_PI;
+    for (let i = 0; i < count; i++) {
+      const a = baseA + (i / count) * TWO_PI + (Math.random() - 0.5) * 0.25;
+      const spd = 7.5 + (i % 3) * 3.4;
+      const ch = glyphs[i % gLen];
+      this._spawn(
+        x + Math.cos(a) * 0.9,
+        y + Math.sin(a) * 0.9,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd,
+        0,
+        0,
+        0,
+        4.6,
+        0.34 + (i % 2) * 0.08,
+        5,
+        2,
+        false,
+        null,
+        1,
+        ch,
+        c0,
+        ch,
+        i % 2 === 0 ? c1 : c2,
+        "·",
+        c3,
+        3
+      );
+    }
+
+    this.triggerShake(1.1);
+    this.triggerRimFlash(c1, 0.34);
+  }
+
+  spawnSurgeReady(x, y, rampId = "teal_echo") {
+    const ramp = getRamp(rampId);
+    const c0 = ramp.colors[0];
+    const c1 = ramp.colors[1];
+    const c2 = ramp.colors[2];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TWO_PI + Math.PI / 4;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      this._spawn(
+        x + cosA * 1.4,
+        y + sinA * 1.4,
+        cosA * 3.8,
+        sinA * 3.8,
+        0,
+        0,
+        0,
+        7.0,
+        0.24,
+        4,
+        2,
+        false,
+        null,
+        1,
+        i % 2 === 0 ? "♪" : "✦",
+        c0,
+        "·",
+        c1,
+        "·",
+        c2,
+        3
+      );
+    }
+  }
+
   spawnCoinPickup(x, y) {
     this.addWave({
       x,

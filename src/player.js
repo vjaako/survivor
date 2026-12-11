@@ -1,4 +1,4 @@
-import { PLAYER_CONFIG, PALETTE } from "./config.js";
+import { PLAYER_CONFIG, VERSE_SURGE_CONFIG, PALETTE } from "./config.js";
 
 export class Player {
   constructor(x, y) {
@@ -31,6 +31,10 @@ export class Player {
 
     this.trail = [];
     this.trailDist = 0;
+
+    this.surgeCooldown = 0;
+    this.surgeMaxCooldown = VERSE_SURGE_CONFIG.cooldown;
+    this.surgeReadyFlash = 0;
   }
 
   setCosmetic(cosmetic = null) {
@@ -63,6 +67,30 @@ export class Player {
 
     this.trail = [];
     this.trailDist = 0;
+
+    this.surgeCooldown = 0;
+    this.surgeMaxCooldown = VERSE_SURGE_CONFIG.cooldown;
+    this.surgeReadyFlash = 0;
+  }
+
+  canTriggerSurge() {
+    return this.hp > 0 && this.surgeCooldown <= 0;
+  }
+
+  triggerSurgeCooldown() {
+    this.surgeMaxCooldown = VERSE_SURGE_CONFIG.cooldown;
+    this.surgeCooldown = this.surgeMaxCooldown;
+    this.surgeReadyFlash = 0;
+  }
+
+  reduceSurgeCooldown(seconds) {
+    if (this.surgeCooldown <= 0 || seconds <= 0) return false;
+    this.surgeCooldown = Math.max(0, this.surgeCooldown - seconds);
+    if (this.surgeCooldown <= 0) {
+      this.surgeReadyFlash = 0.45;
+      return true;
+    }
+    return false;
   }
 
   recalcSpeed() {
@@ -108,6 +136,15 @@ export class Player {
   update(dt, inputX, inputY) {
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    }
+    if (this.surgeCooldown > 0) {
+      this.surgeCooldown = Math.max(0, this.surgeCooldown - dt);
+      if (this.surgeCooldown <= 0) {
+        this.surgeReadyFlash = 0.45;
+      }
+    }
+    if (this.surgeReadyFlash > 0) {
+      this.surgeReadyFlash = Math.max(0, this.surgeReadyFlash - dt);
     }
 
     let dirX = inputX;

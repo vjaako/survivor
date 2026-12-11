@@ -413,7 +413,7 @@
       text-overflow: ellipsis;
     }
 
-    /* Peukaloystävällinen Pause-painike oikealla peukalovyöhykkeellä */
+    /* Peukaloystävällinen Pause-painike oikealla & Verse Surge -nappi vasemmalla irti reunasta */
     #thumb-pause {
       position: fixed;
       right: calc(12px + env(safe-area-inset-right, 0px));
@@ -447,6 +447,78 @@
     }
     #thumb-pause:active {
       background: rgba(30, 41, 59, 0.96);
+    }
+
+    #thumb-surge {
+      position: fixed;
+      left: calc(clamp(24px, 7.5vw, 56px) + env(safe-area-inset-left, 0px));
+      bottom: calc(max(52px, 12vh) + env(safe-area-inset-bottom, 0px));
+      z-index: 12;
+      width: 60px;
+      height: 60px;
+      padding: 4px;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      overflow: hidden;
+      font-family: inherit;
+      color: #5eead4;
+      background: rgba(11, 20, 26, 0.84);
+      border: 1px solid #5eead4;
+      outline: 1px solid #090d14;
+      cursor: pointer;
+    }
+    #thumb-surge.hidden {
+      display: none;
+    }
+    #thumb-surge.charging {
+      color: #94a3b8;
+      border-color: #334155;
+      background: rgba(13, 17, 23, 0.76);
+    }
+    #thumb-surge.ready {
+      box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.35);
+    }
+    #thumb-surge:hover,
+    #thumb-surge:focus-visible {
+      background: rgba(16, 36, 44, 0.94);
+      border-color: #99f6e4;
+      outline: none;
+    }
+    #thumb-surge:active {
+      background: rgba(20, 56, 62, 0.96);
+    }
+    #thumb-surge-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 100%;
+      background: rgba(20, 184, 166, 0.24);
+      pointer-events: none;
+      transition: height 0.08s linear;
+    }
+    #thumb-surge.charging #thumb-surge-fill {
+      background: rgba(94, 234, 212, 0.14);
+    }
+    .thumb-surge-glyph {
+      position: relative;
+      z-index: 1;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1;
+      text-shadow: 0 1px 0 #090d14;
+    }
+    #thumb-surge-label {
+      position: relative;
+      z-index: 1;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      line-height: 1;
+      text-shadow: 0 1px 0 #090d14;
     }
 
     /* Kevyt TUI-suorituskykymittari (Vaihe 8) */
@@ -605,6 +677,32 @@
     .tui-window.gold .tui-sub {
       color: #fde68a;
       border-bottom-color: #713f12;
+    }
+    #settings-modal {
+      overflow-y: hidden;
+    }
+    #settings-modal .tui-window {
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    }
+    #settings-modal .tui-header {
+      flex: 0 0 auto;
+    }
+    #settings-modal .tui-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tui-footer {
+      flex: 0 0 auto;
+      padding: 8px 10px;
+      border-top: 1px solid #334155;
+      background: #111827;
     }
 
     /* Ponnahdusvalikoiden 0.75 s varoaika (estää vahinkopainallukset) */
@@ -1896,6 +1994,11 @@
   </div>
 
   <button id="thumb-pause" class="hidden" type="button" aria-label="Pause game">[║]</button>
+  <button id="thumb-surge" class="hidden ready" type="button" aria-label="Verse Surge">
+    <span id="thumb-surge-fill" aria-hidden="true"></span>
+    <span class="thumb-surge-glyph" aria-hidden="true">♪</span>
+    <span id="thumb-surge-label">SURGE</span>
+  </button>
 
   <div id="perf-overlay" class="hidden" aria-hidden="true"></div>
 
@@ -2134,10 +2237,13 @@
 
         <div class="setting-group">
           <div class="setting-head">
-            <span class="setting-title">TOUCH JOYSTICK (RADIUS)</span>
-            <span class="setting-hint">Thumb travel range</span>
+            <span class="setting-title">TOUCH CONTROLS &amp; SURGE</span>
+            <span class="setting-hint">Joystick radius • ♪ Surge</span>
           </div>
-          <div class="seg-row" id="set-joy-group"></div>
+          <div class="audio-controls">
+            <div class="seg-row" id="set-joy-group"></div>
+            <button class="tui-btn" id="set-doubletap-btn" type="button">▸ DOUBLE-TAP VERSE SURGE: OFF</button>
+          </div>
         </div>
 
         <div class="setting-group">
@@ -2220,9 +2326,9 @@
           <div class="setting-feedback" id="set-feedback" aria-live="polite"></div>
         </div>
 
-        <div class="tui-actions">
-          <button class="tui-btn primary" id="settings-back-btn" type="button">▸ [ESC] BACK</button>
-        </div>
+      </div>
+      <div class="tui-footer">
+        <button class="tui-btn primary" id="settings-back-btn" type="button">▸ [ESC] BACK</button>
       </div>
     </div>
   </section>

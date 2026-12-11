@@ -728,6 +728,107 @@ export class AudioManager {
     }
   }
 
+  playVerseSurge(clearedProjectiles = 0) {
+    if (!this.canPlay("surge:cast", 160)) return;
+
+    // 1. Tiukka matala paineisku (sub-thump)
+    this.tone({
+      type: "sine",
+      startFreq: 115.0,
+      endFreq: 38.0,
+      duration: 0.21,
+      volume: 0.3,
+    });
+
+    // 2. Suodatettu säeaalto-suhahdus (alaspäin pyyhkäisevä bandpass, nollavuotoinen)
+    if (this.activeSfxVoices < this.maxSfxVoices) {
+      try {
+        const buffer = this._ensureNoiseBuffer();
+        if (buffer) {
+          const dur = 0.24;
+          const t0 = this.ctx.currentTime;
+          const t1 = t0 + dur;
+
+          const src = this.ctx.createBufferSource();
+          src.buffer = buffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = "bandpass";
+          filter.Q.value = 1.6;
+          filter.frequency.setValueAtTime(2400, t0);
+          filter.frequency.exponentialRampToValueAtTime(340, t1);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.linearRampToValueAtTime(0.24, t0 + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t1);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.masterGain);
+
+          const maxOffset = Math.max(0, buffer.duration - dur - 0.02);
+          const offset = maxOffset > 0 ? Math.random() * maxOffset : 0;
+
+          this._registerSfxVoice(src, [src, filter, gain]);
+          src.start(t0, offset, dur + 0.01);
+        }
+      } catch {
+        // Virhesuojattu
+      }
+    }
+
+    // 3. Tumma, ontto kvinttiresonanssi (ei ylös taittuvaa "poing"-säveltä)
+    this.tone({
+      type: "triangle",
+      startFreq: 146.83,
+      endFreq: 145.5,
+      duration: 0.26,
+      volume: 0.14,
+      delay: 0.01,
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 220.0,
+      endFreq: 218.5,
+      duration: 0.24,
+      volume: 0.11,
+      delay: 0.015,
+    });
+
+    // 4. Ammusten särkymisen kirkas lasimainen napsahdus
+    if (clearedProjectiles > 0) {
+      this.noiseBurst({ duration: 0.06, volume: 0.14, filterFreq: 3600, delay: 0.025 });
+      this.tone({
+        type: "triangle",
+        startFreq: 659.25,
+        endFreq: 656.0,
+        duration: 0.09,
+        volume: 0.1,
+        delay: 0.03,
+      });
+    }
+  }
+
+  playSurgeReady() {
+    if (!this.canPlay("surge:ready", 450)) return;
+    this.tone({
+      type: "triangle",
+      startFreq: 440.0,
+      endFreq: 440.0,
+      duration: 0.05,
+      volume: 0.065,
+    });
+    this.tone({
+      type: "sine",
+      startFreq: 659.25,
+      endFreq: 659.25,
+      duration: 0.085,
+      volume: 0.075,
+      delay: 0.045,
+    });
+  }
+
   playEvolution() {
     if (!this.canPlay("evolution", 350)) return;
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];

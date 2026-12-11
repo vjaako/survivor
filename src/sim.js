@@ -1,5 +1,6 @@
 import {
   PLAYER_CONFIG,
+  VERSE_SURGE_CONFIG,
   CHEST_CONFIG,
   ENEMY_CONFIG,
   ENEMY_TYPES,
@@ -89,6 +90,8 @@ export class GameSimulation {
       this.damageTaken = 0;
       this.hitsTaken = 0;
       this.chestsOpened = 0;
+      this.runSurgesUsed = 0;
+      this.runSurgeProjectilesCleared = 0;
       this.fieldItemsCollected = {
         heal: 0,
         magnet_pulse: 0,
@@ -165,6 +168,8 @@ export class GameSimulation {
       damageTaken: this.damageTaken,
       hitsTaken: this.hitsTaken,
       chestsOpened: this.chestsOpened,
+      runSurgesUsed: this.runSurgesUsed,
+      runSurgeProjectilesCleared: this.runSurgeProjectilesCleared,
       fieldItemsCollected: { ...this.fieldItemsCollected },
       player: {
         x: this.player.x,
@@ -176,6 +181,9 @@ export class GameSimulation {
         invulnTimer: this.player.invulnTimer,
         trail: this.player.trail.map((t) => ({ x: t.x, y: t.y, life: t.life })),
         trailDist: this.player.trailDist,
+        surgeCooldown: this.player.surgeCooldown,
+        surgeMaxCooldown: this.player.surgeMaxCooldown,
+        surgeReadyFlash: this.player.surgeReadyFlash,
       },
       upgrades: {
         level: this.upgrades.level,
@@ -262,6 +270,11 @@ export class GameSimulation {
     this.damageTaken = Math.max(0, Number(snapshot.damageTaken) || 0);
     this.hitsTaken = Math.max(0, Math.floor(Number(snapshot.hitsTaken) || 0));
     this.chestsOpened = Math.max(0, Math.floor(Number(snapshot.chestsOpened) || 0));
+    this.runSurgesUsed = Math.max(0, Math.floor(Number(snapshot.runSurgesUsed) || 0));
+    this.runSurgeProjectilesCleared = Math.max(
+      0,
+      Math.floor(Number(snapshot.runSurgeProjectilesCleared) || 0)
+    );
     if (snapshot.fieldItemsCollected && typeof snapshot.fieldItemsCollected === "object") {
       this.fieldItemsCollected = {
         heal: Math.max(0, Math.floor(Number(snapshot.fieldItemsCollected.heal) || 0)),
@@ -310,6 +323,15 @@ export class GameSimulation {
       ? sp.trail.map((t) => ({ x: Number(t.x) || 0, y: Number(t.y) || 0, life: Number(t.life) || 0 }))
       : [];
     this.player.trailDist = Math.max(0, Number(sp.trailDist) || 0);
+    this.player.surgeMaxCooldown = Math.max(
+      1,
+      Number(sp.surgeMaxCooldown) || VERSE_SURGE_CONFIG.cooldown
+    );
+    this.player.surgeCooldown = Math.max(
+      0,
+      Math.min(this.player.surgeMaxCooldown, Number(sp.surgeCooldown) || 0)
+    );
+    this.player.surgeReadyFlash = Math.max(0, Number(sp.surgeReadyFlash) || 0);
     this.syncTempBuffs();
 
     // 4. Aallot & aikajana
@@ -712,6 +734,110 @@ export class GameSimulation {
     });
   }
 
+  triggerVerseSurge() {
+    if (!this.player.canTriggerSurge()) {
+      return {
+        triggered: false,
+        clearedProj: 0,
+        killedEnemies: [],
+        bossKilled: false,
+        victoryBossName: null,
+      };
+    }
+
+    const cfg = VERSE_SURGE_CONFIG;
+    const ox = this.player.x;
+    const oy = this.player.y;
+
+    this.player.triggerSurgeCooldown();
+    if (cfg.briefInvuln > 0) {
+      this.player.invulnTimer = Math.max(this.player.invulnTimer, cfg.briefInvuln);
+    }
+    this.runSurgesUsed += 1;
+
+    // 1. Pyyhi vihollisammukset turvasäteeltä (O(1) swap-and-pop)
+    let clearedProj = 0;
+    const projR = cfg.projectileClearRadius || cfg.radius || 8.0;
+    const projRSq = projR * projR;
+    const eProjs = this.enemies.projectiles;
+    for (let i = eProjs.length - 1; i >= 0; i--) {
+      const p = eProjs[i];
+      const dx = p.x - ox;
+      const dy = p.y - oy;
+      if (dx * dx + dy * dy <= projRSq) {
+        this.particles?.spawnProjectileClear(p.x, p.y);
+        const last = eProjs.length - 1;
+        if (i !== last) eProjs[i] = eProjs[last];
+        eProjs.pop();
+        clearedProj += 1;
+      }
+    }
+    this.runSurgeProjectilesCleared += clearedProj;
+
+    // 2. Lyhyt tönäisy + vaimennettu vahinko lähivihollisille
+    const radius = cfg.radius || 7.5;
+    const dmgScale = Math.min(2.0, Math.max(1.0, this.player.damageMultiplier || 1));
+    const baseDmg = Math.max(1, Math.round((cfg.baseDamage || 26) * dmgScale));
+    const surgeKilled = [];
+
+    for (let i = this.enemies.list.length - 1; i >= 0; i--) {
+      const enemy = this.enemies.list[i];
+      const dx = enemy.x - ox;
+      const dy = enemy.y - oy;
+      const dist = Math.hypot(dx, dy);
+      const extraR = Math.max(0, (enemy.hitRadius || 0.55) - 0.55);
+      if (dist > radius + extraR) continue;
+
+      const len = Math.max(0.001, dist);
+      const falloff = 0.65 + 0.35 * Math.max(0, 1 - dist / Math.max(0.5, radius));
+      const kbMag = (cfg.knockback || 4.2) * falloff;
+      const kbX = (dx / len) * kbMag;
+      const kbY = (dy / len) * kbMag;
+      const hitX = enemy.x;
+      const hitY = enemy.y;
+      const material = enemy.vfxMaterial || enemy.material || "flesh";
+      const size = enemy.size || 1;
+      const dmg = enemy.isBoss
+        ? Math.max(1, Math.round(baseDmg * (cfg.bossDamageMult ?? 0.5)))
+        : baseDmg;
+
+      const killed = this.enemies.damageEnemy(i, dmg, kbX, kbY);
+      this.particles?.spawnMaterialHit(hitX, hitY, material, kbX, kbY);
+      if (killed) {
+        this.weapons.kills += 1;
+        this.particles?.spawnMaterialDeath(
+          hitX,
+          hitY,
+          material,
+          size,
+          kbX,
+          kbY,
+          Boolean(enemy.isElite)
+        );
+        surgeKilled.push(killed);
+      }
+    }
+
+    let bossKilled = false;
+    let victoryBossName = null;
+    for (let i = 0; i < surgeKilled.length; i++) {
+      const res = this.handleEnemyDeath(surgeKilled[i]);
+      if (res.wasBoss) bossKilled = true;
+      if (res.victory) victoryBossName = res.bossName;
+    }
+
+    this.particles?.spawnVerseSurge(ox, oy, radius, cfg.vfxRamp || "teal_echo");
+    this.audio?.playVerseSurge(clearedProj);
+
+    return {
+      triggered: true,
+      clearedProj,
+      killedEnemies: surgeKilled.map(summarizeDeadEnemy),
+      bossKilled,
+      victoryBossName,
+    };
+  }
+
   checkEnemyContacts() {
     let damagedAny = false;
 
@@ -788,7 +914,7 @@ export class GameSimulation {
   }
 
   // Yksi deterministisen aikavälin (esim. FIXED_DT = 1/60 s) pelisimulaatioaskel
-  step(dt, moveX, moveY, cols = 50, rows = 34) {
+  step(dt, moveX, moveY, cols = 50, rows = 34, surgePressed = false) {
     return this.withRng(() => {
       this.elapsedTime += dt;
 
@@ -817,7 +943,50 @@ export class GameSimulation {
         }
       }
 
+      const wasSurgeCooling = this.player.surgeCooldown > 0;
       this.player.update(dt, moveX, moveY);
+      if (wasSurgeCooling && this.player.surgeCooldown <= 0) {
+        this.audio?.playSurgeReady();
+        this.particles?.spawnSurgeReady(this.player.x, this.player.y, VERSE_SURGE_CONFIG.vfxRamp);
+      }
+
+      let surgeTriggered = false;
+      let surgeClearedProj = 0;
+      if (surgePressed && this.player.canTriggerSurge()) {
+        const surgeRes = this.triggerVerseSurge();
+        if (surgeRes.triggered) {
+          surgeTriggered = true;
+          surgeClearedProj = surgeRes.clearedProj;
+          for (let sIdx = 0; sIdx < surgeRes.killedEnemies.length; sIdx++) {
+            killedSummaries.push(surgeRes.killedEnemies[sIdx]);
+          }
+          if (surgeRes.bossKilled) bossKilled = true;
+          if (surgeRes.victoryBossName) victoryBossName = surgeRes.victoryBossName;
+        }
+      }
+
+      if (victoryBossName) {
+        return {
+          waveEvents: [],
+          fieldNotices,
+          bossKilled,
+          victoryBossName,
+          xpGained: 0,
+          coinsCollected: 0,
+          chestOpened: null,
+          levelUpReady: this.upgrades.pendingLevelUps > 0,
+          playerDamaged: false,
+          gameOver: false,
+          killedEnemies: killedSummaries,
+          empEvents,
+          magnetPulls,
+          fieldItemsActivated,
+          overdriveStacked,
+          bossSpawned: null,
+          surgeTriggered,
+          surgeClearedProj,
+        };
+      }
 
       const prevBossId = this.enemies.getActiveBoss()?.id ?? null;
       const waveRes = this.waves.update(
@@ -883,6 +1052,15 @@ export class GameSimulation {
         if (res.wasBoss) bossKilled = true;
         if (res.victory) victoryBossName = res.bossName;
       }
+      if (killedEnemies.length > 0) {
+        const becameReady = this.player.reduceSurgeCooldown(
+          killedEnemies.length * VERSE_SURGE_CONFIG.killCooldownReduction
+        );
+        if (becameReady) {
+          this.audio?.playSurgeReady();
+          this.particles?.spawnSurgeReady(this.player.x, this.player.y, VERSE_SURGE_CONFIG.vfxRamp);
+        }
+      }
 
       if (victoryBossName) {
         return {
@@ -891,6 +1069,7 @@ export class GameSimulation {
           bossKilled,
           victoryBossName,
           xpGained: 0,
+          coinsCollected: 0,
           chestOpened: null,
           levelUpReady: this.upgrades.pendingLevelUps > 0,
           playerDamaged: false,
@@ -901,6 +1080,8 @@ export class GameSimulation {
           fieldItemsActivated,
           overdriveStacked,
           bossSpawned,
+          surgeTriggered,
+          surgeClearedProj,
         };
       }
 
@@ -943,6 +1124,17 @@ export class GameSimulation {
           if (act.overdriveStacked) overdriveStacked = true;
           if (Array.isArray(act.killedEnemies) && act.killedEnemies.length > 0) {
             for (const k of act.killedEnemies) killedSummaries.push(k);
+            const becameReady = this.player.reduceSurgeCooldown(
+              act.killedEnemies.length * VERSE_SURGE_CONFIG.killCooldownReduction
+            );
+            if (becameReady) {
+              this.audio?.playSurgeReady();
+              this.particles?.spawnSurgeReady(
+                this.player.x,
+                this.player.y,
+                VERSE_SURGE_CONFIG.vfxRamp
+              );
+            }
           }
           if (act.bossKilled) bossKilled = true;
           if (act.victoryBossName) {
@@ -959,6 +1151,7 @@ export class GameSimulation {
           bossKilled,
           victoryBossName,
           xpGained,
+          coinsCollected,
           chestOpened: null,
           levelUpReady: this.upgrades.pendingLevelUps > 0,
           playerDamaged: false,
@@ -969,6 +1162,8 @@ export class GameSimulation {
           fieldItemsActivated,
           overdriveStacked,
           bossSpawned,
+          surgeTriggered,
+          surgeClearedProj,
         };
       }
 
@@ -1013,6 +1208,8 @@ export class GameSimulation {
         fieldItemsActivated,
         overdriveStacked,
         bossSpawned,
+        surgeTriggered,
+        surgeClearedProj,
       };
     });
   }

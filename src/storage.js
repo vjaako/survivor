@@ -179,6 +179,7 @@ export class StorageManager {
         vfxQuality: SETTINGS_CONFIG.defaultVfxQuality || "high",
         postFx: SETTINGS_CONFIG.defaultPostFx !== false,
         scanlines: Boolean(SETTINGS_CONFIG.defaultScanlines),
+        doubleTapSurge: Boolean(SETTINGS_CONFIG.defaultDoubleTapSurge),
       },
       stats: {
         bestTime: 0,
@@ -269,6 +270,10 @@ export class StorageManager {
           typeof rawSettings.scanlines === "boolean"
             ? rawSettings.scanlines
             : def.settings.scanlines,
+        doubleTapSurge:
+          typeof rawSettings.doubleTapSurge === "boolean"
+            ? rawSettings.doubleTapSurge
+            : def.settings.doubleTapSurge,
       },
       stats: (() => {
         const bestTime = clampNumber(rawStats.bestTime, 0, 1e8, 0);
