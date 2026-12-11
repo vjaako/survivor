@@ -627,7 +627,7 @@ export class GameSimulation {
         const detail = pulled > 0 ? `${pulled} XP PULLED` : "FIELD SCANNED";
         return {
           notice: {
-            text: `${cfg.icon} MAGNET PULSE // ${detail}`,
+            text: `${cfg.icon} ${cfg.name.toUpperCase()} // ${detail}`,
             color: cfg.brightColor,
             duration: 2.2,
             itemId,
@@ -656,7 +656,7 @@ export class GameSimulation {
         if (bossHit) parts.push("BOSS SHOCKED");
         return {
           notice: {
-            text: `${cfg.icon} EMP BOMB // ${parts.join(" • ")}`,
+            text: `${cfg.icon} ${cfg.name.toUpperCase()} // ${parts.join(" • ")}`,
             color: cfg.color,
             duration: 2.4,
             itemId,
@@ -686,7 +686,7 @@ export class GameSimulation {
         this.particles?.spawnFieldItemEffect(originX, originY, "overdrive");
         return {
           notice: {
-            text: `${cfg.icon} OVERDRIVE // +35% SPEED & RATE`,
+            text: `${cfg.icon} ${cfg.name.toUpperCase()} // +35% SPEED & RATE`,
             color: cfg.brightColor,
             duration: 1.8,
             itemId,
@@ -708,7 +708,7 @@ export class GameSimulation {
         const detail = amount > 0 ? `+${amount} HP` : "HP FULL";
         return {
           notice: {
-            text: `${cfg.icon} HEAL // ${detail}`,
+            text: `${cfg.icon} ${cfg.name.toUpperCase()} // ${detail}`,
             color: cfg.brightColor,
             duration: 1.8,
             itemId,
@@ -1062,6 +1062,13 @@ export class GameSimulation {
         }
       }
 
+      const postWeaponWaveEvents = this.waves.drainEvents();
+      if (postWeaponWaveEvents.length > 0) {
+        for (let wIdx = 0; wIdx < postWeaponWaveEvents.length; wIdx++) {
+          waveEvents.push(postWeaponWaveEvents[wIdx]);
+        }
+      }
+
       if (victoryBossName) {
         return {
           waveEvents,
@@ -1140,6 +1147,12 @@ export class GameSimulation {
           if (act.victoryBossName) {
             victoryBossName = act.victoryBossName;
             break;
+          }
+        }
+        const postItemWaveEvents = this.waves.drainEvents();
+        if (postItemWaveEvents.length > 0) {
+          for (let wIdx = 0; wIdx < postItemWaveEvents.length; wIdx++) {
+            waveEvents.push(postItemWaveEvents[wIdx]);
           }
         }
       }

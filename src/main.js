@@ -8,9 +8,11 @@ import {
   ENEMY_TYPES,
   WAVE_CONFIG,
   WEAPONS,
+  PASSIVES,
   EVOLUTIONS,
   FIELD_ITEMS,
   META_CONFIG,
+  BOOK_LORE,
   PALETTE,
 } from "./config.js";
 import { StorageManager } from "./storage.js";
@@ -178,12 +180,15 @@ const luWindowEl = document.getElementById("lu-window");
 const luHeadingEl = document.getElementById("lu-heading");
 const luLevelTagEl = document.getElementById("lu-level-tag");
 const luSubtitleEl = document.getElementById("lu-subtitle");
+const luVerseEl = document.getElementById("lu-verse");
 const luCardsEl = document.getElementById("lu-cards");
 
 // Voitto / Loputon tila
 const victoryModalEl = document.getElementById("victory-modal");
 const vicWindowEl = document.getElementById("vic-window");
+const vicHeadingEl = document.getElementById("vic-heading");
 const vicSubtitleEl = document.getElementById("vic-subtitle");
+const vicVerseEl = document.getElementById("vic-verse");
 const vicRecordTagEl = document.getElementById("vic-record-tag");
 const vicCreditsTagEl = document.getElementById("vic-credits-tag");
 const vicUnclaimedBannerEl = document.getElementById("vic-unclaimed-banner");
@@ -247,7 +252,7 @@ let selectedCompCategory = "survival";
 
 let currentChoices = [];
 let currentChestInfo = null;
-let lastVictoryBossName = "CORE COLOSSUS";
+let lastVictoryBossName = ENEMY_TYPES.boss_colossus.name;
 let lastWeaponHudKey = "";
 let perfOverlayEnabled = false;
 const hudCache = {
@@ -272,6 +277,7 @@ const hudCache = {
   statusAccent: "",
   statusLabel: "",
   stageVisible: null,
+  stageIsVerse: null,
   stageWidth: "",
   stageAccent: "",
   stageLabel: "",
@@ -371,7 +377,8 @@ let activeRegressionPromise = null;
 
 // Kenttäesineiden, vaiheilmoitusten ja saavutusten aktiiviset HUD-tilat
 let fieldNotice = null; // { text, color, timer, maxTimer, itemId }
-let stageNotice = null; // { text, color, timer, maxTimer }
+let stageNotice = null; // { text, color, timer, maxTimer, isVerse }
+const stageNoticeQueue = [];
 let achNotice = null;   // { text, timer, maxTimer }
 const achNoticeQueue = [];
 
@@ -577,7 +584,7 @@ function saveCurrentRunSnapshot() {
   } else if (gameState === "victory") {
     pendingModal = {
       mode: "victory",
-      bossName: lastVictoryBossName || "CORE COLOSSUS",
+      bossName: lastVictoryBossName || ENEMY_TYPES.boss_colossus.name,
     };
   }
 
@@ -654,6 +661,7 @@ function resumeSavedRun() {
   hudCache.hp = "";
   fieldNotice = null;
   stageNotice = null;
+  stageNoticeQueue.length = 0;
   achNotice = null;
   achNoticeQueue.length = 0;
   simAccumulator = 0;
@@ -714,7 +722,7 @@ function resumeSavedRun() {
       chestInfo: pending.chestInfo || null,
     });
   } else if (pending && pending.mode === "victory") {
-    triggerVictoryModal(pending.bossName || "CORE COLOSSUS", { fromRestore: true });
+    triggerVictoryModal(pending.bossName || ENEMY_TYPES.boss_colossus.name, { fromRestore: true });
   } else {
     gameState = "playing";
     openPauseMenu({ skipSave: true });
@@ -2003,20 +2011,34 @@ function showFieldNotice(text, color, duration = 2.2, itemId = null) {
   };
 }
 
-function showStageNotice(text, color = PALETTE.weaponIce, duration = 3.2) {
-  stageNotice = {
+function showStageNotice(text, color = PALETTE.weaponIce, duration = 3.2, isVerse = false) {
+  const entry = {
     text,
     color,
     timer: duration,
     maxTimer: duration,
+    isVerse: Boolean(isVerse),
   };
+  if (stageNotice && stageNotice.isVerse && stageNotice.timer > 0 && !entry.isVerse) {
+    stageNoticeQueue.push(entry);
+    return;
+  }
+  if (entry.isVerse) {
+    stageNoticeQueue.length = 0;
+  }
+  stageNotice = entry;
 }
 
 function consumeWaveEvents(events) {
   if (!Array.isArray(events) || events.length === 0) return;
   for (const ev of events) {
-    const label = ev.subtitle ? `${ev.title} • ${ev.subtitle}` : ev.title;
-    showStageNotice(label, ev.color || PALETTE.weaponIce, ev.duration || 3.2);
+    const isVerse = ev.kind === "boss_death";
+    const label = isVerse && ev.subtitle
+      ? `« ${ev.subtitle} »`
+      : ev.subtitle
+        ? `${ev.title} • ${ev.subtitle}`
+        : ev.title;
+    showStageNotice(label, ev.color || PALETTE.weaponIce, ev.duration || 3.2, isVerse);
   }
 }
 
@@ -2069,7 +2091,8 @@ function updateStatusHud() {
       label = `» ${sim.overdriveTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
     } else {
       accent = sim.overdriveTimer <= 2.0 ? PALETTE.weaponSpark : PALETTE.weaponIce;
-      label = `» OVERDRIVE ${sim.overdriveTimer.toFixed(1)}s • +35% SPEED & RATE`;
+      const tempoTag = (FIELD_ITEMS.overdrive.shortName || "GALE-TEMPO").toUpperCase();
+      label = `» ${tempoTag} ${sim.overdriveTimer.toFixed(1)}s • +35% SPEED & RATE`;
     }
   } else {
     const noticeRatio = fieldNotice.timer / Math.max(0.1, fieldNotice.maxTimer);
@@ -2097,8 +2120,18 @@ function updateStageHud() {
   if (hudCache.stageVisible !== visible) {
     hudCache.stageVisible = visible;
     stageBarWrapEl.classList.toggle("visible", visible);
+    if (!visible) {
+      hudCache.stageIsVerse = false;
+      stageBarWrapEl.classList.remove("verse");
+    }
   }
   if (!visible) return;
+
+  const isVerse = Boolean(stageNotice.isVerse);
+  if (hudCache.stageIsVerse !== isVerse) {
+    hudCache.stageIsVerse = isVerse;
+    stageBarWrapEl.classList.toggle("verse", isVerse);
+  }
 
   const widthStr = quantizeWidth(stageNotice.timer / Math.max(0.1, stageNotice.maxTimer));
   if (hudCache.stageAccent !== stageNotice.color) {
@@ -2468,11 +2501,12 @@ function resetWorldState(metaModsOverride = null) {
   upgradeModalMode = "levelup";
   currentChoices = [];
   currentChestInfo = null;
-  lastVictoryBossName = "CORE COLOSSUS";
+  lastVictoryBossName = ENEMY_TYPES.boss_colossus.name;
   lastWeaponHudKey = "";
   hudCache.hp = "";
   fieldNotice = null;
   stageNotice = null;
+  stageNoticeQueue.length = 0;
   achNotice = null;
   achNoticeQueue.length = 0;
   simAccumulator = 0;
@@ -2771,6 +2805,14 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
     luSubtitleEl.textContent = hasEvolution
       ? `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — weapon evolution unlocked [1-3]`
       : `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — choose a reward upgrade [1-3]`;
+    if (luVerseEl) {
+      const bossEntry = Object.values(ENEMY_TYPES).find(
+        (e) => e.isBoss && e.name === chestInfo?.bossName
+      );
+      const v = bossEntry?.deathVerse || "";
+      luVerseEl.textContent = v ? `« ${v} »` : "";
+      luVerseEl.classList.toggle("hidden", !v);
+    }
   } else {
     if (!restored) {
       audio.playLevelUp();
@@ -2783,6 +2825,10 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
     luHeadingEl.textContent = "LEVEL UP // UPGRADE";
     luLevelTagEl.textContent = `LV ${upgrades.level}`;
     luSubtitleEl.textContent = `▸ Level ${upgrades.level} reached — choose 1 upgrade [1-3]`;
+    if (luVerseEl) {
+      luVerseEl.textContent = "";
+      luVerseEl.classList.add("hidden");
+    }
   }
 
   luCardsEl.innerHTML = "";
@@ -2796,6 +2842,15 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
     const pairHtml = choice.pairText
       ? `<span class="lu-pair${choice.pairReady ? " ready" : ""}">${choice.pairText}</span>`
       : "";
+    let flavorText = "";
+    if (choice.id.startsWith("weapon:")) {
+      flavorText = WEAPONS[choice.id.slice("weapon:".length)]?.flavor || "";
+    } else if (choice.id.startsWith("passive:")) {
+      flavorText = PASSIVES[choice.id.slice("passive:".length)]?.flavor || "";
+    } else if (choice.id.startsWith("evolution:")) {
+      flavorText = EVOLUTIONS[choice.id.slice("evolution:".length)]?.flavor || "";
+    }
+    const flavorHtml = flavorText ? `<span class="lu-flavor">${flavorText}</span>` : "";
 
     btn.innerHTML = `
       <span class="lu-icon" aria-hidden="true">${choice.icon}</span>
@@ -2807,6 +2862,7 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
         <span class="lu-meta">${choice.category}</span>
         <span class="lu-desc">${choice.desc}</span>
         ${pairHtml}
+        ${flavorHtml}
       </span>
     `;
     btn.addEventListener("click", () => {
@@ -2879,14 +2935,14 @@ function selectUpgrade(index) {
   }
 }
 
-function triggerVictoryModal(bossName = "CORE COLOSSUS", { fromRestore = false } = {}) {
+function triggerVictoryModal(bossName = ENEMY_TYPES.boss_colossus.name, { fromRestore = false } = {}) {
   if (gameState === "victory") return;
   if (liveBotActive) {
     logLiveBotSummary("victory");
     stopLiveBot({ resetSpeed: true, restoreMeta: false });
   }
 
-  lastVictoryBossName = bossName || "CORE COLOSSUS";
+  lastVictoryBossName = bossName || ENEMY_TYPES.boss_colossus.name;
   gameState = "victory";
   sim.runVictoryEarned = true;
   clearInputs();
@@ -2909,7 +2965,13 @@ function triggerVictoryModal(bossName = "CORE COLOSSUS", { fromRestore = false }
     vicUnlocked.length > 0
       ? ` • ★ DEED READY: ${vicUnlocked.map((a) => a.name).join(", ")}`
       : "";
-  vicSubtitleEl.textContent = `▸ ${bossName} felled and timeline cleared!${achPart}`;
+  if (vicHeadingEl) {
+    vicHeadingEl.textContent = BOOK_LORE.victoryHeading;
+  }
+  vicSubtitleEl.textContent = `▸ ${lastVictoryBossName} sung under — Book I cleared!${achPart}`;
+  if (vicVerseEl) {
+    vicVerseEl.textContent = `« ${BOOK_LORE.victoryVerse} »`;
+  }
   vicRecordTagEl.classList.toggle("visible", isNewBestTime);
   vicCreditsTagEl.textContent = sandboxRun
     ? `TEST RUN (SANDBOX) // +${newlyEarned} ${sym} (NOT SAVED)`
@@ -4625,7 +4687,7 @@ window.survivorDebug = {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     audio.unlock();
     waves.completedTimeline = true;
-    triggerVictoryModal("CORE COLOSSUS");
+    triggerVictoryModal(ENEMY_TYPES.boss_colossus.name);
     console.info("Victory modal opened (test).");
   },
   startEndless() {
@@ -4923,7 +4985,7 @@ function loop(now) {
     }
     if (stageNotice) {
       stageNotice.timer -= frameDt;
-      if (stageNotice.timer <= 0) stageNotice = null;
+      if (stageNotice.timer <= 0) stageNotice = stageNoticeQueue.shift() || null;
     }
     if (achNotice) {
       achNotice.timer -= frameDt;
@@ -5161,7 +5223,7 @@ function captureStepOnce(consumeCamFx) {
   }
   if (stageNotice) {
     stageNotice.timer -= FIXED_DT;
-    if (stageNotice.timer <= 0) stageNotice = null;
+    if (stageNotice.timer <= 0) stageNotice = stageNoticeQueue.shift() || null;
   }
   if (achNotice) {
     achNotice.timer -= FIXED_DT;

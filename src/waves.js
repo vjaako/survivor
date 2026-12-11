@@ -114,7 +114,7 @@ export class WaveManager {
         type: "boss",
         duration: cfg.bossDuration || WAVE_CONFIG.bossStageDuration,
         title: `∞ BOSS #${this.endlessBossIndex} // ${bossDef.name}`,
-        subtitle: "Endless mode • Fell the boss for a chest",
+        subtitle: "Beyond the charted mire • Fell the guardian for a chest",
         bossType,
         bossHpScale,
         escorts: ["tank", "charger", "shooter", "splitter", "charger", "shooter"],
@@ -258,7 +258,7 @@ export class WaveManager {
         this.pushEvent({
           kind: "boss_stage",
           title: stage.title || `BOSS // ${bossDef?.name || "BOSS"}`,
-          subtitle: stage.subtitle || "",
+          subtitle: stage.verse || stage.subtitle || "",
           color: PALETTE.dangerWarning,
           duration: 3.4,
           vfxSweepRamp: stage.vfx?.transitionSweepRamp || "solar_gold",
@@ -292,7 +292,7 @@ export class WaveManager {
       this.pushEvent({
         kind: "stage",
         title: `${prefix} // ${stage.title}`,
-        subtitle: stage.subtitle || "",
+        subtitle: stage.verse || stage.subtitle || "",
         color: this.endlessMode ? PALETTE.gold : PALETTE.weaponIce,
         duration: 3.2,
         vfxSweepRamp: stage.vfx?.transitionSweepRamp || (this.endlessMode ? "bismuth_prism" : "ice_cyan"),
@@ -677,6 +677,9 @@ export class WaveManager {
     }
 
     this.stageBossId = null;
+    const bossCfg = ENEMY_TYPES[deadBoss.type] || null;
+    const bossName = deadBoss.name || bossCfg?.name || "BOSS";
+    const deathVerse = bossCfg?.deathVerse || "";
     const timeline = this.getTimeline();
     const isFinalTimelineBoss =
       !this.endlessMode &&
@@ -688,16 +691,27 @@ export class WaveManager {
       this.bossState = "none";
       return {
         victory: true,
-        bossName: deadBoss.name || "BOSS",
+        bossName,
+        deathVerse,
       };
     }
 
-    // Väli-pomo tai Loputtoman tilan pomo -> lyhyt hengähdys ja eteneminen seuraavaan vaiheeseen
+    // Väli-pomo tai Loputtoman tilan pomo -> lyhyt hengähdys + kuolinsäe HUDiin
     this.bossState = "cooldown";
     this.postBossTimer = WAVE_CONFIG.postBossDelay || 2.5;
+    if (deathVerse) {
+      this.pushEvent({
+        kind: "boss_death",
+        title: `✦ ${bossName}`,
+        subtitle: deathVerse,
+        color: PALETTE.goldBright,
+        duration: 5.0,
+      });
+    }
     return {
       victory: false,
-      bossName: deadBoss.name || "BOSS",
+      bossName,
+      deathVerse,
     };
   }
 

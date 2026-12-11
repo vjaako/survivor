@@ -376,6 +376,27 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #stage-bar-wrap.verse {
+      height: auto;
+      min-height: 24px;
+      background: #171306;
+    }
+    #stage-bar-wrap.verse #stage-bar-fill {
+      position: absolute;
+      inset: 0;
+      opacity: 0.2;
+    }
+    #stage-bar-wrap.verse #stage-bar-label {
+      position: relative;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-style: italic;
+      line-height: 1.3;
+      text-align: center;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
 
     /* Kompakti kultainen live-saavutusilmoitus HUDissa (Vaihe 7) */
     #ach-bar-wrap {
@@ -1775,6 +1796,29 @@
       color: #facc15;
       border-top-color: #713f12;
     }
+    .lu-flavor {
+      font-size: 10px;
+      font-style: italic;
+      line-height: 1.3;
+      color: #64748b;
+    }
+    .lu-card.evolution .lu-flavor {
+      color: #ca8a04;
+    }
+    .vic-verse {
+      margin: 0 0 10px;
+      padding: 7px 9px;
+      border: 1px solid #854d0e;
+      border-left: 3px solid #facc15;
+      background: #141005;
+      color: #fde68a;
+      font-size: 11px;
+      font-style: italic;
+      line-height: 1.4;
+    }
+    .vic-verse.hidden {
+      display: none;
+    }
 
     /* Game Over, Voitto & yhteiset TUI-painikkeet */
     .go-stats {
@@ -2011,12 +2055,12 @@
     <div class="tui-window ice">
       <div class="tui-header">
         <span id="menu-heading">SING THEM UNDER // VERSE GRID</span>
-        <span id="menu-version-tag">[v1.4]</span>
+        <span id="menu-version-tag">[v1.5a]</span>
       </div>
       <div class="tui-body">
         <div class="menu-hero">
           <div class="menu-logo"><span class="menu-logo-glyph" id="menu-logo-glyph">@</span>SING THEM UNDER</div>
-          <div class="menu-tagline">▸ Sing down the swarm • Unlock deeds • Fell the bosses</div>
+          <div class="menu-tagline">▸ Book I: The Mire of Iron • Sing down the swarm</div>
         </div>
 
         <div class="meta-balance-bar" aria-label="Permanent credits and meta upgrades">
@@ -2343,6 +2387,7 @@
       <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">
         <p class="tui-sub" id="lu-subtitle">▸ Choose 1 upgrade [1-3]</p>
+        <p class="vic-verse hidden" id="lu-verse"></p>
         <div id="lu-cards"></div>
       </div>
     </div>
@@ -2352,12 +2397,13 @@
   <section id="victory-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="vic-heading">
     <div class="tui-window gold" id="vic-window">
       <div class="tui-header">
-        <span id="vic-heading">★ VICTORY // TIMELINE CLEARED</span>
-        <span>[v1.4]</span>
+        <span id="vic-heading">★ BOOK I CLEARED // VAULT UNSEALED</span>
+        <span>[BOOK I]</span>
       </div>
       <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">
-        <p class="tui-sub" id="vic-subtitle">▸ All bosses felled! Continue in Endless mode or start a new run.</p>
+        <p class="tui-sub" id="vic-subtitle">▸ Vault Colossus sung under — Book I cleared!</p>
+        <p class="vic-verse" id="vic-verse">« The iron gate sinks beneath the peat. Far north, a colder loom begins to turn. »</p>
         <div class="go-record" id="vic-record-tag">✦ NEW TIME RECORD SAVED ✦</div>
         <div class="run-credits-banner" id="vic-credits-tag">¢ +0 CREDITS EARNED • BALANCE: 0 ¢</div>
         <div class="unclaimed-banner" id="vic-unclaimed-banner"></div>
@@ -2402,7 +2448,7 @@
       </div>
       <div class="modal-guard-bar" aria-hidden="true"><div class="modal-guard-fill"></div></div>
       <div class="tui-body">
-        <p class="tui-sub">▸ The swarm overwhelmed you. Spend credits to revive, restart, or upgrade in the Meta Shop.</p>
+        <p class="tui-sub">▸ The mire claimed the refrain. Spend credits to revive, restart, or sharpen your craft in the Meta Shop.</p>
         <div class="go-record" id="go-record-tag">✦ NEW TIME RECORD SAVED ✦</div>
         <div class="run-credits-banner" id="go-credits-tag">¢ +0 CREDITS EARNED • BALANCE: 0 ¢</div>
         <div class="unclaimed-banner" id="go-unclaimed-banner"></div>
