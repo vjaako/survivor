@@ -2712,6 +2712,95 @@ export const COMPENDIUM_CONFIG = {
   ],
 };
 
+// === VAIHE v1.5b: THE SONGBOOK (BESTIARY + LORE) ===
+export const SONGBOOK_CONFIG = {
+  categories: [
+    { id: "foes", name: "Foes", shortName: "FOES", icon: "e", color: PALETTE.dangerRed },
+    { id: "bosses", name: "Guardians", shortName: "BOSSES", icon: "Ω", color: PALETTE.dangerWarning },
+    { id: "weapons", name: "Verses", shortName: "WEAPONS", icon: "✦", color: PALETTE.weaponIce },
+    { id: "evolutions", name: "Evolutions", shortName: "EVOLUTIONS", icon: "‡", color: PALETTE.gold },
+    { id: "passives", name: "Passives", shortName: "PASSIVES", icon: "⊕", color: PALETTE.weaponPlasma },
+    { id: "relics", name: "Field Relics", shortName: "RELICS", icon: "◉", color: PALETTE.xpMedium },
+  ],
+  foeOrder: [
+    "swarmer",
+    "runner",
+    "tank",
+    "shooter",
+    "charger",
+    "splitter",
+    "shard",
+    "shield_pylon",
+  ],
+  bossOrder: ["boss_warden", "boss_vortex", "boss_colossus"],
+  foeRoles: {
+    swarmer: {
+      badge: "1×1 SWARM",
+      role: "Relentless peat-drifter that overwhelms through sheer numbers.",
+    },
+    runner: {
+      badge: "1×1 FLANKER",
+      role: "High-speed pack hunter that cuts off slow retreats.",
+    },
+    tank: {
+      badge: "2×2 HEAVY",
+      role: "Armored vanguard with heavy knockback resistance and 2-damage contact.",
+    },
+    shooter: {
+      badge: "1×1 RANGED",
+      role: "Keeps distance and casts staggered crimson spark volleys.",
+    },
+    charger: {
+      badge: "1×1 DASHER",
+      role: "Telegraphs a vector lock, then lunges rapidly across the grid.",
+    },
+    splitter: {
+      badge: "2×2 SPLITTER",
+      role: "Brittle reliquary that fractures into 2–3 swift Fray-Shards on death.",
+    },
+    shard: {
+      badge: "1×1 SPLINTER",
+      role: "High-speed fragment spilled from a broken Cairn-Shell.",
+    },
+    shield_pylon: {
+      badge: "WARD STAKE",
+      role: "Stationary tether pylon protecting the Bog-Iron Warden until shattered.",
+    },
+    boss_warden: {
+      badge: "BOOK I • BOSS 1",
+      role: "9-orb radial rings, lunges, and tethered Ward-Pillar shields (65% & 30% HP).",
+    },
+    boss_vortex: {
+      badge: "BOOK I • BOSS 2",
+      role: "5-wave spirals, inward gravity pull, and locking 6-arm crimson cross.",
+    },
+    boss_colossus: {
+      badge: "BOOK I • FINAL BOSS",
+      role: "21-cell gapped shock-ring, sweeping charge, and twin fan volleys.",
+    },
+  },
+  sealedBooks: [
+    {
+      id: "book_2",
+      title: "BOOK II // THE LOOM OF FROST",
+      badge: "SEALED // FULL EDITION",
+      glyph: "❄",
+      color: PALETTE.weaponIce,
+      role: "Stages 12–22 • 3 Northern Guardians • Terrain Hazards • New Verses",
+      lore: "Beyond the sunken vault, the mire freezes hard. New guardians patrol the frost lanes, and the loom turns in five-beat meter.",
+    },
+    {
+      id: "book_3",
+      title: "BOOK III // THE BROKEN SAMPO",
+      badge: "SEALED // FULL EDITION",
+      glyph: "❖",
+      color: PALETTE.gold,
+      role: "Stages 23–33 • Final 3 Guardians • Sampo Reforge • True Ending",
+      lore: "Where the black current meets the shattered mill, ancient refrains reforge into their final shape.",
+    },
+  ],
+};
+
 // === VAIHE 12: KOMPOSITIOPOHJAINEN VFX-MOOTTORI & SISÄLTÖGENERAATTORIN VFX-SOPIMUS ===
 // Kaikki VFX-värit on kvantisoitu kiinteisiin portaisiin (<= 40 etualaväriä) GridBufferin 8 atlassivun suojaamiseksi.
 // Semanttinen sääntö: pelaajan aseissa EI käytetä vihollisammusten kirkasta vaarapunaista (#ff3b30 / #ef4444).

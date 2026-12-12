@@ -1,4 +1,15 @@
-import { COMPENDIUM_CONFIG, PASSIVES, META_CONFIG } from "./config.js";
+import {
+  COMPENDIUM_CONFIG,
+  SONGBOOK_CONFIG,
+  ENEMY_TYPES,
+  WEAPONS,
+  EVOLUTIONS,
+  PASSIVES,
+  FIELD_ITEMS,
+  META_CONFIG,
+  PALETTE,
+  IS_FULL_EDITION,
+} from "./config.js";
 
 const FORMATION_SURVIVE_SEC = 15.0;
 const BOSS_SPEEDKILL_SEC = 35.0;
@@ -132,15 +143,23 @@ export class CompendiumManager {
     return true;
   }
 
-  recordSetItem(setKey, item) {
+  recordSetItem(setKey, item, deferSave = false) {
     if (!item) return false;
     this.run.touchedMetrics.add(setKey);
     if (this.sandbox) return false;
-    return this.storage.addCompendiumSetItem(setKey, item);
+    return this.storage.addCompendiumSetItem(setKey, item, deferSave);
+  }
+
+  // Kevyt löytöseuranta Songbookille: 0 synkronista localStorage-kirjoitusta kesken taistelun
+  recordDiscovery(setKey, itemId) {
+    if (this.sandbox || !setKey || !itemId) return false;
+    const arr = this.storage?.data?.compendium?.sets?.[setKey];
+    if (Array.isArray(arr) && arr.includes(itemId)) return false;
+    return this.storage.addCompendiumSetItem(setKey, itemId, true);
   }
 
   // Tarkistaa lukitut saavutukset; palkinnot lunastetaan manuaalisesti Compendium-valikosta
-  evaluateAll() {
+  evaluateAll({ deferSave = false } = {}) {
     if (this.sandbox) return [];
 
     const newlyUnlocked = [];
@@ -149,7 +168,7 @@ export class CompendiumManager {
 
       const current = this.getMetricValue(ach.metric);
       if (current >= ach.target) {
-        const didUnlock = this.storage.unlockCompendiumEntry(ach.id, Date.now());
+        const didUnlock = this.storage.unlockCompendiumEntry(ach.id, Date.now(), deferSave);
         if (didUnlock) {
           newlyUnlocked.push({
             ...ach,
@@ -191,6 +210,9 @@ export class CompendiumManager {
   onRunStart({ isZeroMeta = false, sandbox = false } = {}) {
     this.setSandbox(sandbox);
     this.resetRunState({ isZeroMeta });
+    if (!this.sandbox) {
+      this.recordDiscovery("seen_weapons", "pulse");
+    }
     return [];
   }
 
@@ -285,6 +307,9 @@ export class CompendiumManager {
         hitsDuringFight: 0,
         type: tick.bossSpawned.type || "",
       });
+      if (tick.bossSpawned.type) {
+        this.recordDiscovery("seen_bosses", tick.bossSpawned.type);
+      }
     }
 
     // 3. Vaiheen vaihtuminen (ilman osumaa / ilman parannusta)
@@ -356,6 +381,10 @@ export class CompendiumManager {
         }
         if (sim.overdriveTimer > 0) {
           r.runOverdriveKills += 1;
+        }
+        if (dead.type) {
+          if (dead.isBoss) this.recordDiscovery("seen_bosses", dead.type);
+          else if (ENEMY_TYPES[dead.type]) this.recordDiscovery("seen_foes", dead.type);
         }
 
         if (dead.type === "tank") tankDelta += 1;
@@ -436,6 +465,9 @@ export class CompendiumManager {
       let specialCount = 0;
       for (const itemId of fieldItems) {
         r.runUniqueFieldItems.add(itemId);
+        if (FIELD_ITEMS[itemId]) {
+          this.recordDiscovery("seen_relics", itemId);
+        }
         if (itemId === "heal") {
           r.noHealBroken = true;
         } else if (
@@ -454,7 +486,7 @@ export class CompendiumManager {
       }
     }
 
-    return dirty ? this.evaluateAll() : [];
+    return dirty ? this.evaluateAll({ deferSave: true }) : [];
   }
 
   onUpgradeApplied({ choiceId = "", upgrades, weapons } = {}) {
@@ -467,8 +499,28 @@ export class CompendiumManager {
       this.run.noHealBroken = true;
     }
 
-    if (kind === "evolution" && key) {
-      if (this.recordSetItem("unique_evolutions", key)) dirty = true;
+    if (kind === "weapon" && key && WEAPONS[key]) {
+      this.recordDiscovery("seen_weapons", key);
+    } else if (kind === "passive" && key && PASSIVES[key]) {
+      this.recordDiscovery("seen_passives", key);
+    } else if (kind === "evolution" && key) {
+      if (this.recordSetItem("unique_evolutions", key, true)) dirty = true;
+      const evo = EVOLUTIONS[key];
+      if (evo) {
+        this.recordDiscovery("seen_weapons", evo.baseWeaponId);
+        this.recordDiscovery("seen_passives", evo.passiveId);
+      }
+    }
+
+    if (upgrades.weaponLevels) {
+      for (const [wId, lv] of Object.entries(upgrades.weaponLevels)) {
+        if (lv > 0 && WEAPONS[wId]) this.recordDiscovery("seen_weapons", wId);
+      }
+    }
+    if (upgrades.passiveLevels) {
+      for (const [pId, lv] of Object.entries(upgrades.passiveLevels)) {
+        if (lv > 0 && PASSIVES[pId]) this.recordDiscovery("seen_passives", pId);
+      }
     }
 
     const runEvos = Object.keys(upgrades.evolutions || {}).length;
@@ -493,7 +545,7 @@ export class CompendiumManager {
       dirty = true;
     }
 
-    return dirty ? this.evaluateAll() : [];
+    return dirty ? this.evaluateAll({ deferSave: true }) : [];
   }
 
   onVictory({ sim, runRevivesUsed = 0 } = {}) {
@@ -718,6 +770,235 @@ export class CompendiumManager {
 
     candidates.sort((a, b) => b.score - a.score || b.ratio - a.ratio);
     return candidates.slice(0, Math.max(0, limit));
+  }
+
+  // --- THE SONGBOOK (BESTIARY + LORE, v1.5b) ---
+
+  isDiscovered(setKey, itemId) {
+    const arr = this.storage?.data?.compendium?.sets?.[setKey];
+    return Array.isArray(arr) && arr.includes(itemId);
+  }
+
+  isBossDefeated(bossId) {
+    if (bossId === "boss_warden") return this.getCounter("defeated_boss_warden") >= 1;
+    if (bossId === "boss_vortex") return this.getCounter("defeated_boss_vortex") >= 1;
+    if (bossId === "boss_colossus") return this.getCounter("defeated_boss_colossus") >= 1;
+    return false;
+  }
+
+  getSongbookEntries(categoryId = "foes") {
+    const roleMap = SONGBOOK_CONFIG.foeRoles || {};
+    const entries = [];
+
+    if (categoryId === "foes") {
+      for (const id of SONGBOOK_CONFIG.foeOrder || []) {
+        const cfg = ENEMY_TYPES[id];
+        if (!cfg) continue;
+        const metaInfo = roleMap[id] || {};
+        const discovered = this.isDiscovered("seen_foes", id);
+        const isMultiLine = Array.isArray(cfg.glyphs) && cfg.glyphs.length > 0;
+        entries.push({
+          id,
+          category: "foes",
+          name: cfg.name,
+          glyph: isMultiLine ? cfg.glyphs.join("\n") : cfg.ch || "?",
+          isMultiLine,
+          color: cfg.color || PALETTE.dangerRed,
+          badge: metaInfo.badge || `${cfg.size || 1}×${cfg.size || 1} FOE`,
+          role: metaInfo.role || "",
+          lore: cfg.lore || "",
+          verse: "",
+          discovered,
+          defeated: discovered,
+          hint: "Encounter and fell this foe in Book I to inscribe its verse.",
+        });
+      }
+      return entries;
+    }
+
+    if (categoryId === "bosses") {
+      for (const id of SONGBOOK_CONFIG.bossOrder || []) {
+        const cfg = ENEMY_TYPES[id];
+        if (!cfg) continue;
+        const metaInfo = roleMap[id] || {};
+        const defeated = this.isBossDefeated(id);
+        const discovered = defeated || this.isDiscovered("seen_bosses", id);
+        const isMultiLine = Array.isArray(cfg.glyphs) && cfg.glyphs.length > 0;
+        entries.push({
+          id,
+          category: "bosses",
+          name: cfg.name,
+          glyph: isMultiLine ? cfg.glyphs.join("\n") : "Ω",
+          isMultiLine,
+          color: cfg.color || PALETTE.dangerWarning,
+          badge: defeated ? `${metaInfo.badge || "BOSS"} • FELLED` : metaInfo.badge || "BOSS",
+          role: metaInfo.role || "",
+          lore: cfg.lore || "",
+          verse: defeated ? cfg.deathVerse || "" : "",
+          verseHint: discovered && !defeated ? "Fell this guardian to inscribe its final verse." : "",
+          discovered,
+          defeated,
+          hint: "Reach this Book I guardian to inscribe its record.",
+        });
+      }
+      return entries;
+    }
+
+    if (categoryId === "weapons") {
+      const evoByBase = new Map();
+      for (const evo of Object.values(EVOLUTIONS)) {
+        evoByBase.set(evo.baseWeaponId, evo);
+      }
+      for (const w of Object.values(WEAPONS)) {
+        const discovered = this.isDiscovered("seen_weapons", w.id);
+        const evo = evoByBase.get(w.id);
+        const pairPassive = evo ? PASSIVES[evo.passiveId] : null;
+        entries.push({
+          id: w.id,
+          category: "weapons",
+          name: w.name,
+          glyph: w.icon || "*",
+          isMultiLine: false,
+          color: w.levels?.[0]?.color || PALETTE.weaponIce,
+          badge: pairPassive ? `PAIR: ${pairPassive.icon} ${pairPassive.name}` : "VERSE",
+          role: w.levels?.[0]?.desc || "",
+          lore: w.lore || "",
+          verse: "",
+          discovered,
+          defeated: discovered,
+          hint: "Wield this verse during a run to inscribe it.",
+        });
+      }
+      return entries;
+    }
+
+    if (categoryId === "evolutions") {
+      for (const evo of Object.values(EVOLUTIONS)) {
+        const discovered = this.isDiscovered("unique_evolutions", evo.id);
+        const baseWpn = WEAPONS[evo.baseWeaponId];
+        const passive = PASSIVES[evo.passiveId];
+        const recipe =
+          baseWpn && passive ? `${baseWpn.name} Lv5 + ${passive.name}` : "EVOLUTION";
+        entries.push({
+          id: evo.id,
+          category: "evolutions",
+          name: evo.name,
+          glyph: evo.icon || "‡",
+          isMultiLine: false,
+          color: evo.color || PALETTE.gold,
+          badge: recipe,
+          role: evo.desc || "",
+          lore: evo.lore || "",
+          verse: "",
+          discovered,
+          defeated: discovered,
+          hint: "Unlock via a golden Boss Chest (▣) with a Lv5 verse + its paired passive.",
+        });
+      }
+      return entries;
+    }
+
+    if (categoryId === "passives") {
+      for (const p of Object.values(PASSIVES)) {
+        const discovered = this.isDiscovered("seen_passives", p.id);
+        entries.push({
+          id: p.id,
+          category: "passives",
+          name: p.name,
+          glyph: p.icon || "+",
+          isMultiLine: false,
+          color: p.color || PALETTE.weaponPlasma,
+          badge: `MAX LV ${p.maxLevel || 5}`,
+          role: p.desc || "",
+          lore: p.lore || "",
+          verse: "",
+          discovered,
+          defeated: discovered,
+          hint: "Select this passive during a run to inscribe it.",
+        });
+      }
+      return entries;
+    }
+
+    if (categoryId === "relics") {
+      for (const item of Object.values(FIELD_ITEMS)) {
+        const discovered = this.isDiscovered("seen_relics", item.id);
+        entries.push({
+          id: item.id,
+          category: "relics",
+          name: item.name,
+          glyph: item.icon || "◉",
+          isMultiLine: false,
+          color: item.color || PALETTE.xpMedium,
+          badge: "FIELD RELIC",
+          role: item.desc || "",
+          lore: item.lore || "",
+          verse: "",
+          discovered,
+          defeated: discovered,
+          hint: "Activate this field relic on the grid to inscribe it.",
+        });
+      }
+      return entries;
+    }
+
+    return entries;
+  }
+
+  getSongbookCategoryStats() {
+    return (SONGBOOK_CONFIG.categories || []).map((cat) => {
+      const items = this.getSongbookEntries(cat.id);
+      const discovered = items.filter((it) => it.discovered).length;
+      const total = items.length;
+      const pct = total > 0 ? Math.round((discovered / total) * 100) : 0;
+      return {
+        ...cat,
+        discovered,
+        total,
+        pct,
+      };
+    });
+  }
+
+  getSongbookSummary() {
+    const cats = this.getSongbookCategoryStats();
+    let discoveredCount = 0;
+    let totalCount = 0;
+    for (const c of cats) {
+      discoveredCount += c.discovered;
+      totalCount += c.total;
+    }
+    const pct = totalCount > 0 ? Math.round((discoveredCount / totalCount) * 100) : 0;
+    return {
+      discoveredCount,
+      totalCount,
+      pct,
+      isFullEdition: IS_FULL_EDITION,
+      sealedBooks: IS_FULL_EDITION ? [] : SONGBOOK_CONFIG.sealedBooks || [],
+    };
+  }
+
+  unlockAllSongbook() {
+    for (const id of SONGBOOK_CONFIG.foeOrder || []) {
+      this.storage.addCompendiumSetItem("seen_foes", id, true);
+    }
+    for (const id of SONGBOOK_CONFIG.bossOrder || []) {
+      this.storage.addCompendiumSetItem("seen_bosses", id, true);
+    }
+    for (const id of Object.keys(WEAPONS)) {
+      this.storage.addCompendiumSetItem("seen_weapons", id, true);
+    }
+    for (const id of Object.keys(EVOLUTIONS)) {
+      this.storage.addCompendiumSetItem("unique_evolutions", id, true);
+    }
+    for (const id of Object.keys(PASSIVES)) {
+      this.storage.addCompendiumSetItem("seen_passives", id, true);
+    }
+    for (const id of Object.keys(FIELD_ITEMS)) {
+      this.storage.addCompendiumSetItem("seen_relics", id, true);
+    }
+    this.storage.flush();
+    return this.getSongbookSummary();
   }
 
   // Debug-apuri yksittäisen saavutuksen avaamiseen testauksessa (jää lunastettavaksi Compendiumiin)

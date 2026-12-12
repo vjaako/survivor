@@ -13,6 +13,7 @@ import {
   FIELD_ITEMS,
   META_CONFIG,
   BOOK_LORE,
+  IS_FULL_EDITION,
   PALETTE,
 } from "./config.js";
 import { StorageManager } from "./storage.js";
@@ -99,12 +100,16 @@ const menuMetaBtn = document.getElementById("menu-meta-btn");
 const menuSettingsBtn = document.getElementById("menu-settings-btn");
 const menuCampaignBoxEl = document.getElementById("menu-campaign-box");
 
-// TUI-Saavutuskokoelma (#compendium-modal)
+// TUI-Saavutuskokoelma & The Songbook (#compendium-modal)
 const compendiumModalEl = document.getElementById("compendium-modal");
+const compHeadingEl = document.getElementById("comp-heading");
 const compHeaderTagEl = document.getElementById("comp-header-tag");
+const compModeDeedsBtn = document.getElementById("comp-mode-deeds");
+const compModeSongbookBtn = document.getElementById("comp-mode-songbook");
 const compSummaryCountEl = document.getElementById("comp-summary-count");
 const compSummaryCreditsEl = document.getElementById("comp-summary-credits");
 const compSummaryFillEl = document.getElementById("comp-summary-fill");
+const compCosmeticBoxEl = document.getElementById("comp-cosmetic-box");
 const compCosmeticActiveEl = document.getElementById("comp-cosmetic-active");
 const compCosmeticRowEl = document.getElementById("comp-cosmetic-row");
 const compTabsEl = document.getElementById("comp-tabs");
@@ -248,7 +253,9 @@ let tapCandidate = null;
 let gameState = "menu";
 let settingsReturnState = "menu";
 let upgradeModalMode = "levelup"; // "levelup" | "chest"
+let selectedCompMode = "deeds"; // "deeds" | "songbook"
 let selectedCompCategory = "survival";
+let selectedSongbookCategory = "foes";
 
 let currentChoices = [];
 let currentChestInfo = null;
@@ -1296,11 +1303,12 @@ function updateMenuStatsUi() {
     : `META OFF (${levels}/${maxLevels})`;
   menuMetaLevelsEl.classList.toggle("off", !enabled);
 
+  const sbSum = compendium.getSongbookSummary();
   if (compSum.unclaimedCount > 0) {
     menuCompendiumBtn.textContent = `▸ [C] COMPENDIUM (${compSum.unlockedCount}/${compSum.totalCount} • !${compSum.unclaimedCount} CLAIM)`;
     menuCompendiumBtn.classList.add("gold-btn");
   } else {
-    menuCompendiumBtn.textContent = `▸ [C] COMPENDIUM (${compSum.unlockedCount}/${compSum.totalCount} • ${compSum.pct}%)`;
+    menuCompendiumBtn.textContent = `▸ [C] COMPENDIUM (${compSum.unlockedCount}/${compSum.totalCount} • ♪ ${sbSum.discoveredCount}/${sbSum.totalCount})`;
     menuCompendiumBtn.classList.remove("gold-btn");
   }
   menuMetaBtn.textContent = enabled
@@ -1537,10 +1545,147 @@ function toggleMetaEnabledUi() {
   );
 }
 
-// --- KOKOELMA-IKKUNA (#compendium-modal) ---
+// --- KOKOELMA- & SONGBOOK-IKKUNA (#compendium-modal) ---
+function setCompendiumMode(mode) {
+  const next = mode === "songbook" ? "songbook" : "deeds";
+  if (selectedCompMode === next) return;
+  selectedCompMode = next;
+  compFeedbackEl.textContent = "";
+  renderCompendiumModal();
+}
+
+function renderSongbookView(sbSummary) {
+  if (compHeadingEl) compHeadingEl.textContent = "COMPENDIUM // THE SONGBOOK";
+  compHeaderTagEl.textContent = `BOOK I • ${sbSummary.discoveredCount}/${sbSummary.totalCount} (${sbSummary.pct}%)`;
+  compSummaryCountEl.textContent = `BOOK I DISCOVERED: ${sbSummary.discoveredCount}/${sbSummary.totalCount} • ${sbSummary.pct}%`;
+  compSummaryCreditsEl.textContent = IS_FULL_EDITION
+    ? "BOOKS I–III // FULL"
+    : "BOOK I // FREE EDITION";
+  compSummaryFillEl.style.width = `${sbSummary.pct}%`;
+
+  if (compCosmeticBoxEl) compCosmeticBoxEl.classList.add("hidden");
+  compListEl.classList.add("songbook-mode");
+
+  const sbCats = compendium.getSongbookCategoryStats();
+  if (!sbCats.some((c) => c.id === selectedSongbookCategory) && sbCats.length > 0) {
+    selectedSongbookCategory = sbCats[0].id;
+  }
+
+  compTabsEl.innerHTML = "";
+  for (const cat of sbCats) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "tab";
+    btn.className = `comp-tab${selectedSongbookCategory === cat.id ? " active" : ""}`;
+    btn.innerHTML = `<span>${cat.shortName}</span><span class="comp-tab-pct">${cat.discovered}/${cat.total}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      selectedSongbookCategory = cat.id;
+      audio.playUiClick();
+      renderCompendiumModal();
+    });
+    compTabsEl.appendChild(btn);
+  }
+
+  const entries = compendium.getSongbookEntries(selectedSongbookCategory);
+  compListEl.innerHTML = "";
+
+  for (const item of entries) {
+    const card = document.createElement("div");
+    card.className = `lore-card${item.discovered ? "" : " locked"}`;
+    card.style.setProperty("--accent", item.color || PALETTE.weaponIce);
+
+    const glyphHtml = item.discovered
+      ? item.isMultiLine
+        ? `<pre class="lore-glyph-art">${item.glyph}</pre>`
+        : `<span>${item.glyph}</span>`
+      : `<span>?</span>`;
+
+    const verseHtml = item.verse
+      ? `<div class="lore-verse">« ${item.verse} »</div>`
+      : item.verseHint
+        ? `<div class="lore-verse muted">${item.verseHint}</div>`
+        : "";
+
+    card.innerHTML = item.discovered
+      ? `
+        <div class="lore-glyph" aria-hidden="true">${glyphHtml}</div>
+        <div class="lore-body">
+          <div class="lore-top">
+            <span class="lore-name">${item.name}</span>
+            <span class="lore-badge">${item.badge}</span>
+          </div>
+          <div class="lore-role">${item.role}</div>
+          <div class="lore-text">${item.lore}</div>
+          ${verseHtml}
+        </div>
+      `
+      : `
+        <div class="lore-glyph" aria-hidden="true"><span>?</span></div>
+        <div class="lore-body">
+          <div class="lore-top">
+            <span class="lore-name">??? // UNDISCOVERED</span>
+            <span class="lore-badge">BOOK I</span>
+          </div>
+          <div class="lore-role">${item.hint}</div>
+        </div>
+      `;
+
+    compListEl.appendChild(card);
+  }
+
+  if (!IS_FULL_EDITION && Array.isArray(sbSummary.sealedBooks) && sbSummary.sealedBooks.length > 0) {
+    const div = document.createElement("div");
+    div.className = "lore-sealed-divider";
+    div.textContent = "— SEALED VOLUMES // FULL EDITION —";
+    compListEl.appendChild(div);
+
+    for (const book of sbSummary.sealedBooks) {
+      const card = document.createElement("div");
+      card.className = "lore-card sealed";
+      card.style.setProperty("--accent", book.color || PALETTE.gold);
+      card.innerHTML = `
+        <div class="lore-glyph" aria-hidden="true"><span>${book.glyph || "❖"}</span></div>
+        <div class="lore-body">
+          <div class="lore-top">
+            <span class="lore-name">${book.title}</span>
+            <span class="lore-badge">[${book.badge}]</span>
+          </div>
+          <div class="lore-role">${book.role}</div>
+          <div class="lore-text">${book.lore}</div>
+        </div>
+      `;
+      compListEl.appendChild(card);
+    }
+  }
+}
+
 function renderCompendiumModal() {
   const sym = META_CONFIG.currencySymbol || "¢";
   const summary = compendium.getSummary();
+  const sbSummary = compendium.getSongbookSummary();
+
+  if (compModeDeedsBtn) {
+    const claimAlert = summary.unclaimedCount > 0 ? ` !${summary.unclaimedCount}` : "";
+    compModeDeedsBtn.textContent = `✦ DEEDS (${summary.unlockedCount}/${summary.totalCount}${claimAlert})`;
+    compModeDeedsBtn.classList.toggle("active", selectedCompMode === "deeds");
+    compModeDeedsBtn.setAttribute("aria-selected", String(selectedCompMode === "deeds"));
+  }
+  if (compModeSongbookBtn) {
+    compModeSongbookBtn.textContent = `♪ SONGBOOK (${sbSummary.discoveredCount}/${sbSummary.totalCount})`;
+    compModeSongbookBtn.classList.toggle("active", selectedCompMode === "songbook");
+    compModeSongbookBtn.setAttribute("aria-selected", String(selectedCompMode === "songbook"));
+  }
+
+  if (selectedCompMode === "songbook") {
+    renderSongbookView(sbSummary);
+    return;
+  }
+
+  if (compHeadingEl) compHeadingEl.textContent = "COMPENDIUM // DEEDS";
+  if (compCosmeticBoxEl) compCosmeticBoxEl.classList.remove("hidden");
+  compListEl.classList.remove("songbook-mode");
+
   const catStats = compendium.getCategoryStats();
   const equipped = compendium.getEquippedCosmetic();
 
@@ -3189,6 +3334,20 @@ menuCompendiumBtn.addEventListener("click", () => {
   openCompendiumModal();
   audio.playUiClick();
 });
+if (compModeDeedsBtn) {
+  compModeDeedsBtn.addEventListener("click", () => {
+    audio.unlock();
+    setCompendiumMode("deeds");
+    audio.playUiClick();
+  });
+}
+if (compModeSongbookBtn) {
+  compModeSongbookBtn.addEventListener("click", () => {
+    audio.unlock();
+    setCompendiumMode("songbook");
+    audio.playUiClick();
+  });
+}
 compBackBtn.addEventListener("click", () => {
   audio.unlock();
   closeCompendiumModal();
@@ -3532,6 +3691,18 @@ window.addEventListener("keydown", (e) => {
     if (k === "escape" || k === "q" || k === "c") {
       e.preventDefault();
       closeCompendiumModal();
+    } else if (k === "tab") {
+      e.preventDefault();
+      setCompendiumMode(selectedCompMode === "deeds" ? "songbook" : "deeds");
+      audio.playUiClick();
+    } else if (k === "1") {
+      e.preventDefault();
+      setCompendiumMode("deeds");
+      audio.playUiClick();
+    } else if (k === "2") {
+      e.preventDefault();
+      setCompendiumMode("songbook");
+      audio.playUiClick();
     }
     return;
   }
@@ -3827,11 +3998,19 @@ function moveGamepadFocus(delta) {
 }
 
 function cycleCompendiumTab(delta) {
-  const tabs = compendium.getCategoryStats();
-  if (!tabs || tabs.length === 0) return;
-  const idx = tabs.findIndex((t) => t.id === selectedCompCategory);
-  const next = (Math.max(0, idx) + delta + tabs.length) % tabs.length;
-  selectedCompCategory = tabs[next].id;
+  if (selectedCompMode === "songbook") {
+    const tabs = compendium.getSongbookCategoryStats();
+    if (!tabs || tabs.length === 0) return;
+    const idx = tabs.findIndex((t) => t.id === selectedSongbookCategory);
+    const next = (Math.max(0, idx) + delta + tabs.length) % tabs.length;
+    selectedSongbookCategory = tabs[next].id;
+  } else {
+    const tabs = compendium.getCategoryStats();
+    if (!tabs || tabs.length === 0) return;
+    const idx = tabs.findIndex((t) => t.id === selectedCompCategory);
+    const next = (Math.max(0, idx) + delta + tabs.length) % tabs.length;
+    selectedCompCategory = tabs[next].id;
+  }
   audio.playUiClick();
   renderCompendiumModal();
   clearGamepadFocus();
@@ -4106,7 +4285,7 @@ window.survivorBot = {
     const buildList = Object.keys(BUILD_PROFILES).join(" | ");
     console.info(
       [
-        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.4) ===",
+        "=== SING THEM UNDER BOT // BALANCE & REGRESSION TOOL (v1.5) ===",
         "All bot runs are sandbox-isolated and never modify localStorage or Compendium.",
         `Skills: "human_optimal" (200–250 ms human-like) | "superhuman" | "average" | "afk"`,
         `Builds: ${buildList}`,
@@ -4437,7 +4616,7 @@ window.survivorDebug = {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     const info = {
-      version: "v1.4",
+      version: "v1.5",
       standalone,
       swSupported: supported,
       swActive: Boolean(reg?.active),
@@ -4479,6 +4658,24 @@ window.survivorDebug = {
     };
     console.info("Compendium:", info);
     return info;
+  },
+  songbookInfo() {
+    const info = {
+      summary: compendium.getSongbookSummary(),
+      categories: compendium.getSongbookCategoryStats().map((c) => ({
+        id: c.id,
+        name: c.name,
+        progress: `${c.discovered}/${c.total} (${c.pct}%)`,
+      })),
+    };
+    console.info("Songbook:", info);
+    return info;
+  },
+  unlockAllSongbook() {
+    const sum = compendium.unlockAllSongbook();
+    refreshMetaUiEverywhere();
+    console.info(`Songbook Book I fully inscribed (${sum.discoveredCount}/${sum.totalCount}).`);
+    return sum;
   },
   unlockAchievement(id = "surv_brink") {
     audio.unlock();
@@ -4782,6 +4979,7 @@ window.survivorDebug = {
     handleCompendiumUnlocks(
       compendium.onUpgradeApplied({ choiceId: `evolution:${evo.id}`, upgrades, weapons })
     );
+    storage.flush();
     audio.playEvolution();
     particles.spawnPickupEffect(player.x, player.y, "evolution");
     updateHud();
@@ -4797,6 +4995,7 @@ window.survivorDebug = {
       );
     }
     upgrades.syncPlayerAndWeapons(player, weapons);
+    storage.flush();
     audio.playEvolution();
     particles.spawnPickupEffect(player.x, player.y, "evolution");
     updateHud();

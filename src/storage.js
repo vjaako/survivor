@@ -1,4 +1,13 @@
-import { STORAGE_CONFIG, SETTINGS_CONFIG, AUDIO_CONFIG, META_CONFIG, WAVE_CONFIG } from "./config.js";
+import {
+  STORAGE_CONFIG,
+  SETTINGS_CONFIG,
+  AUDIO_CONFIG,
+  META_CONFIG,
+  WAVE_CONFIG,
+  EVOLUTIONS,
+  WEAPONS,
+  FIELD_ITEMS,
+} from "./config.js";
 
 function clampNumber(value, min, max, fallback) {
   const num = Number(value);
@@ -126,6 +135,92 @@ function sanitizeCompendium(rawComp) {
   };
 }
 
+function backfillSongbookSets(compendium, stats) {
+  if (!compendium || typeof compendium !== "object") return compendium;
+  const sets = compendium.sets || (compendium.sets = {});
+  const counters = compendium.counters || {};
+  const st = stats || {};
+
+  const add = (key, item) => {
+    if (!key || !item) return;
+    if (!Array.isArray(sets[key])) sets[key] = [];
+    if (!sets[key].includes(item)) sets[key].push(item);
+  };
+
+  // Avatut evoluutiot avaavat suoraan vastaavan perusaseen ja passiivin
+  if (Array.isArray(sets.unique_evolutions)) {
+    for (const evoId of sets.unique_evolutions) {
+      const evo = EVOLUTIONS[evoId];
+      if (!evo) continue;
+      if (evo.baseWeaponId) add("seen_weapons", evo.baseWeaponId);
+      if (evo.passiveId) add("seen_passives", evo.passiveId);
+    }
+  }
+
+  // Aiemmat kierrokset ja vaiheet -> perusviholliset ja aloitusase
+  const hasAnyHistory =
+    (st.totalRuns || 0) > 0 || (st.totalKills || 0) > 0 || (st.bestTime || 0) >= 1;
+  if (hasAnyHistory) {
+    add("seen_weapons", "pulse");
+    add("seen_foes", "swarmer");
+  }
+  if ((st.bestStageIndex ?? -1) >= 1 || (st.bestTime || 0) >= 45) {
+    add("seen_foes", "runner");
+  }
+  if ((counters.kills_tank || 0) > 0 || (st.bestStageIndex ?? -1) >= 2 || (st.bestTime || 0) >= 90) {
+    add("seen_foes", "tank");
+  }
+  if ((counters.kills_shooter || 0) > 0 || (st.bestStageIndex ?? -1) >= 4) {
+    add("seen_foes", "shooter");
+  }
+  if ((counters.kills_charger || 0) > 0 || (st.bestStageIndex ?? -1) >= 5) {
+    add("seen_foes", "charger");
+  }
+  if ((counters.best_run_shatter_score || 0) > 0 || (st.bestStageIndex ?? -1) >= 8) {
+    add("seen_foes", "splitter");
+    add("seen_foes", "shard");
+  }
+
+  // Pomot ja Ward-Pillar
+  if (
+    (counters.defeated_boss_warden || 0) >= 1 ||
+    (st.bestStageIndex ?? -1) >= 3 ||
+    (st.bossesDefeated || 0) >= 1
+  ) {
+    add("seen_foes", "shield_pylon");
+    add("seen_bosses", "boss_warden");
+  }
+  if ((counters.defeated_boss_vortex || 0) >= 1 || (st.bestStageIndex ?? -1) >= 7) {
+    add("seen_bosses", "boss_vortex");
+  }
+  if (
+    (counters.defeated_boss_colossus || 0) >= 1 ||
+    (st.bestStageIndex ?? -1) >= 10 ||
+    Boolean(st.bestTimelineCleared)
+  ) {
+    add("seen_bosses", "boss_colossus");
+  }
+
+  // Täysi 6 aseen arsenaali yhdessä rundissa -> kaikki 6 Book I asetta
+  if ((counters.best_simultaneous_weapons || 0) >= Object.keys(WEAPONS).length) {
+    for (const wId of Object.keys(WEAPONS)) add("seen_weapons", wId);
+  }
+
+  // Kenttäesineet
+  if ((counters.best_magnet_pull || 0) > 0) add("seen_relics", "magnet_pulse");
+  if ((counters.best_emp_kills || 0) > 0 || (counters.best_emp_proj || 0) > 0) {
+    add("seen_relics", "emp_bomb");
+  }
+  if ((counters.best_overdrive_kills || 0) > 0 || (counters.overdrive_stacked || 0) > 0) {
+    add("seen_relics", "overdrive");
+  }
+  if ((counters.best_unique_field_run || 0) >= Object.keys(FIELD_ITEMS).length) {
+    for (const fId of Object.keys(FIELD_ITEMS)) add("seen_relics", fId);
+  }
+
+  return compendium;
+}
+
 const SAVE_CODE_PREFIX = "STU1:";
 
 function fnv1aHex(str) {
@@ -215,7 +310,7 @@ export class StorageManager {
     const rawStats = raw.stats && typeof raw.stats === "object" ? raw.stats : {};
     const rawMeta = raw.meta && typeof raw.meta === "object" ? raw.meta : {};
 
-    return {
+    const out = {
       schemaVersion: STORAGE_CONFIG.schemaVersion,
       settings: {
         zoomCols: snapToOptions(
@@ -311,6 +406,8 @@ export class StorageManager {
       },
       compendium: sanitizeCompendium(raw.compendium),
     };
+    backfillSongbookSets(out.compendium, out.stats);
+    return out;
   }
 
   load() {
@@ -439,12 +536,13 @@ export class StorageManager {
     };
   }
 
-  unlockCompendiumEntry(id, timestamp = Date.now()) {
+  unlockCompendiumEntry(id, timestamp = Date.now(), deferSave = false) {
     if (!id) return false;
     const comp = this.data.compendium;
     if (comp.unlocked[id]) return false;
     comp.unlocked[id] = Math.max(1, Math.floor(Number(timestamp) || Date.now()));
-    this.save();
+    if (deferSave) this.dirty = true;
+    else this.save();
     return true;
   }
 
@@ -491,7 +589,7 @@ export class StorageManager {
     return candidate;
   }
 
-  addCompendiumSetItem(key, item) {
+  addCompendiumSetItem(key, item, deferSave = false) {
     if (!key) return false;
     const str = String(item || "").trim();
     if (!str) return false;
@@ -501,7 +599,8 @@ export class StorageManager {
     }
     if (sets[key].includes(str)) return false;
     sets[key].push(str);
-    this.save();
+    if (deferSave) this.dirty = true;
+    else this.save();
     return true;
   }
 
