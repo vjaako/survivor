@@ -3,6 +3,14 @@ import {
   INPUT_CONFIG,
   PLAYER_CONFIG,
   VERSE_SURGE_CONFIG,
+  SINGERS,
+  DEFAULT_SINGER_ID,
+  getAvailableSingers,
+  resolveSinger,
+  DEFAULT_BOOK_MODE,
+  getAvailableBookModes,
+  resolveBookMode,
+  RUNIC_SEALS,
   CHEST_CONFIG,
   SETTINGS_CONFIG,
   ENEMY_TYPES,
@@ -10,16 +18,24 @@ import {
   WEAPONS,
   PASSIVES,
   EVOLUTIONS,
+  REFORGES,
   FIELD_ITEMS,
   META_CONFIG,
+  MENU_PROGRESSION_CONFIG,
+  getAvailableMenuSeals,
   BOOK_LORE,
+  WORLD_BUILDING_CONFIG,
+  BOSS_ARENA_CONFIG,
+  DEATH_HINTS,
   IS_FULL_EDITION,
+  DEMO_STORE_CONFIG,
   PALETTE,
 } from "./config.js";
 import { StorageManager } from "./storage.js";
 import { MetaManager } from "./meta.js";
 import { CompendiumManager } from "./compendium.js";
 import { GridBuffer } from "./grid.js";
+import { MenuArtCanvas } from "./menuArt.js";
 import { ParticleManager } from "./particles.js";
 import { AudioManager } from "./audio.js";
 import { GameSimulation, FIXED_DT } from "./sim.js";
@@ -36,6 +52,7 @@ import {
 } from "./bot.js";
 
 const canvas = document.getElementById("screen");
+const menuArtCanvasEl = document.getElementById("menu-art-canvas");
 const hudWrapEl = document.getElementById("hud-wrap");
 const hudHeartsEl = document.getElementById("hud-hearts");
 const hudLvEl = document.getElementById("hud-lv");
@@ -46,7 +63,12 @@ const hudMuteBtn = document.getElementById("hud-mute");
 const thumbPauseBtn = document.getElementById("thumb-pause");
 const thumbSurgeBtn = document.getElementById("thumb-surge");
 const thumbSurgeFillEl = document.getElementById("thumb-surge-fill");
+const thumbSurgeGlyphEl = document.getElementById("thumb-surge-glyph");
 const thumbSurgeLabelEl = document.getElementById("thumb-surge-label");
+const hudSurgeBadgeEl = document.getElementById("hud-surge-badge");
+const hudSurgeFillEl = document.getElementById("hud-surge-fill");
+const hudSurgeGlyphEl = document.getElementById("hud-surge-glyph");
+const hudSurgeTextEl = document.getElementById("hud-surge-text");
 const hudWeaponsEl = document.getElementById("hud-weapons");
 const xpBarFillEl = document.getElementById("xp-bar-fill");
 const progressBarWrapEl = document.getElementById("progress-bar-wrap");
@@ -70,10 +92,36 @@ const bossBarWrapEl = document.getElementById("boss-bar-wrap");
 const bossBarFillEl = document.getElementById("boss-bar-fill");
 const bossBarLabelEl = document.getElementById("boss-bar-label");
 
-// Aloitusvalikko
+// Aloitusvalikko & PREPARE-valintanakymä
 const startMenuEl = document.getElementById("start-menu");
+const menuEditionTagEl = document.getElementById("menu-edition-tag");
 const menuVersionTagEl = document.getElementById("menu-version-tag");
 const menuLogoGlyphEl = document.getElementById("menu-logo-glyph");
+const menuTaglineEl = document.getElementById("menu-tagline");
+const menuUnsealedBannerEl = document.getElementById("menu-unsealed-banner");
+const menuSealGaugeEl = document.getElementById("menu-seal-gauge");
+const menuSealLabelEl = document.getElementById("menu-seal-label");
+const menuSealPipsEl = document.getElementById("menu-seal-pips");
+const menuSealPctEl = document.getElementById("menu-seal-pct");
+const menuSealBarFillEl = document.getElementById("menu-seal-bar-fill");
+const menuSealHintEl = document.getElementById("menu-seal-hint");
+const menuUtilRowEl = document.getElementById("menu-util-row");
+const menuConfigBtn = document.getElementById("menu-config-btn");
+const menuConfigSummaryEl = document.getElementById("menu-config-summary");
+const menuConfigCtaEl = document.getElementById("menu-config-cta");
+const menuFullBtn = document.getElementById("menu-full-btn");
+
+const prepareModalEl = document.getElementById("prepare-modal");
+const prepHeaderTagEl = document.getElementById("prep-header-tag");
+const prepBalanceBarEl = document.getElementById("prep-balance-bar");
+const prepSealsStripEl = document.getElementById("prep-seals-strip");
+const prepSealsTextEl = document.getElementById("prep-seals-text");
+const prepSealsEditBtn = document.getElementById("prep-seals-edit-btn");
+const prepDemoStripEl = document.getElementById("prep-demo-strip");
+const prepFullBtn = document.getElementById("prep-full-btn");
+const prepFeedbackEl = document.getElementById("prep-feedback");
+const prepStartBtn = document.getElementById("prep-start-btn");
+const prepBackBtn = document.getElementById("prep-back-btn");
 
 // Piilotettu Bottistudio (#bot-modal)
 const botModalEl = document.getElementById("bot-modal");
@@ -98,10 +146,22 @@ const startBtn = document.getElementById("start-btn");
 const menuCompendiumBtn = document.getElementById("menu-compendium-btn");
 const menuMetaBtn = document.getElementById("menu-meta-btn");
 const menuSettingsBtn = document.getElementById("menu-settings-btn");
+const menuQuitBtn = document.getElementById("menu-quit-btn");
 const menuCampaignBoxEl = document.getElementById("menu-campaign-box");
+const singerPickerEl = document.getElementById("singer-picker");
+const singerHeadWpnEl = document.getElementById("singer-head-wpn");
+const singerRowEl = document.getElementById("singer-row");
+const singerInfoEl = document.getElementById("singer-info");
+const singerStatsEl = document.getElementById("singer-stats");
+const singerLoreEl = document.getElementById("singer-lore");
+const bookPickerEl = document.getElementById("book-picker");
+const bookHeadTagEl = document.getElementById("book-head-tag");
+const bookRowEl = document.getElementById("book-row");
+const bookDescEl = document.getElementById("book-desc");
 
 // TUI-Saavutuskokoelma & The Songbook (#compendium-modal)
 const compendiumModalEl = document.getElementById("compendium-modal");
+const compBodyEl = compendiumModalEl ? compendiumModalEl.querySelector(".tui-body") : null;
 const compHeadingEl = document.getElementById("comp-heading");
 const compHeaderTagEl = document.getElementById("comp-header-tag");
 const compModeDeedsBtn = document.getElementById("comp-mode-deeds");
@@ -120,6 +180,14 @@ const compBackBtn = document.getElementById("comp-back-btn");
 // TUI-Metakauppa
 const metaModalEl = document.getElementById("meta-modal");
 const metaBalanceTagEl = document.getElementById("meta-balance-tag");
+const metaModeSwitchEl = document.getElementById("meta-mode-switch");
+const metaTabUpgradesBtn = document.getElementById("meta-tab-upgrades");
+const metaTabSealsBtn = document.getElementById("meta-tab-seals");
+const metaUpgradesPaneEl = document.getElementById("meta-upgrades-pane");
+const metaSealsPaneEl = document.getElementById("meta-seals-pane");
+const metaSealsSummaryEl = document.getElementById("meta-seals-summary");
+const metaSealsListEl = document.getElementById("meta-seals-list");
+const metaSealsClearBtn = document.getElementById("meta-seals-clear-btn");
 const metaToggleBtn = document.getElementById("meta-toggle-btn");
 const metaSummaryLineEl = document.getElementById("meta-summary-line");
 const metaListEl = document.getElementById("meta-list");
@@ -133,6 +201,7 @@ const metaBackBtn = document.getElementById("meta-back-btn");
 
 // Pause-valikko
 const pauseMenuEl = document.getElementById("pause-menu");
+const pauseHeadingEl = document.getElementById("pause-heading");
 const pauseTimeTagEl = document.getElementById("pause-time-tag");
 const pauseSummaryEl = document.getElementById("pause-summary");
 const pauseCampaignBoxEl = document.getElementById("pause-campaign-box");
@@ -150,6 +219,9 @@ const setJoyGroupEl = document.getElementById("set-joy-group");
 const setDoubleTapBtn = document.getElementById("set-doubletap-btn");
 const setDprGroupEl = document.getElementById("set-dpr-group");
 const setPerfBtn = document.getElementById("set-perf-btn");
+const setDisplayGroupEl = document.getElementById("set-display-group");
+const setFullscreenBtn = document.getElementById("set-fullscreen-btn");
+const setSaveDirHintEl = document.getElementById("set-save-dir-hint");
 const setVfxGroupEl = document.getElementById("set-vfx-group");
 const setPostfxBtn = document.getElementById("set-postfx-btn");
 const setScanlinesBtn = document.getElementById("set-scanlines-btn");
@@ -187,32 +259,44 @@ const luLevelTagEl = document.getElementById("lu-level-tag");
 const luSubtitleEl = document.getElementById("lu-subtitle");
 const luVerseEl = document.getElementById("lu-verse");
 const luCardsEl = document.getElementById("lu-cards");
+const luRerollWrapEl = document.getElementById("lu-reroll-wrap");
+const luRerollBtn = document.getElementById("lu-reroll-btn");
 
 // Voitto / Loputon tila
 const victoryModalEl = document.getElementById("victory-modal");
 const vicWindowEl = document.getElementById("vic-window");
 const vicHeadingEl = document.getElementById("vic-heading");
+const vicBookTagEl = document.getElementById("vic-book-tag");
 const vicSubtitleEl = document.getElementById("vic-subtitle");
 const vicVerseEl = document.getElementById("vic-verse");
 const vicRecordTagEl = document.getElementById("vic-record-tag");
 const vicCreditsTagEl = document.getElementById("vic-credits-tag");
+const vicUnsealedBannerEl = document.getElementById("vic-unsealed-banner");
 const vicUnclaimedBannerEl = document.getElementById("vic-unclaimed-banner");
 const vicCampaignBoxEl = document.getElementById("vic-campaign-box");
 const vicTimeEl = document.getElementById("vic-time");
 const vicLevelEl = document.getElementById("vic-level");
 const vicKillsEl = document.getElementById("vic-kills");
 const vicBossesEl = document.getElementById("vic-bosses");
+const vicSilentThroatEl = document.getElementById("vic-silent-throat");
+const vicDemoBoxEl = document.getElementById("vic-demo-box");
+const vicDemoListEl = document.getElementById("vic-demo-list");
+const vicDemoCarryEl = document.getElementById("vic-demo-carry");
+const vicDemoStatusEl = document.getElementById("vic-demo-status");
 const vicNearWrapEl = document.getElementById("vic-near-wrap");
 const vicNearListEl = document.getElementById("vic-near-list");
 const vicEndlessBtn = document.getElementById("vic-endless-btn");
+const vicFullBtn = document.getElementById("vic-full-btn");
 const vicRestartBtn = document.getElementById("vic-restart-btn");
 const vicMenuBtn = document.getElementById("vic-menu-btn");
 
 // Game Over
 const gameOverEl = document.getElementById("game-over");
 const goWindowEl = document.getElementById("go-window");
+const goSubtitleEl = document.getElementById("go-subtitle");
 const goRecordTagEl = document.getElementById("go-record-tag");
 const goCreditsTagEl = document.getElementById("go-credits-tag");
+const goUnsealedBannerEl = document.getElementById("go-unsealed-banner");
 const goUnclaimedBannerEl = document.getElementById("go-unclaimed-banner");
 const goCampaignBoxEl = document.getElementById("go-campaign-box");
 const goTimeEl = document.getElementById("go-time");
@@ -231,6 +315,7 @@ const compendium = new CompendiumManager(storage);
 const initialSettings = storage.getSettings();
 
 const grid = new GridBuffer(canvas, initialSettings.zoomCols, GRID_CONFIG.aspectRatio);
+const menuArt = new MenuArtCanvas(menuArtCanvasEl);
 const particles = new ParticleManager();
 const audio = new AudioManager();
 const sim = new GameSimulation({ particles, audio });
@@ -238,8 +323,11 @@ const { player, enemies, waves, weapons, pickups, upgrades } = sim;
 
 const keys = new Set();
 let pointerActive = false;
-let pointerStart = null;
-let pointerCurrent = null;
+let activePointerId = null;
+const pointerStart = { x: 0, y: 0 };
+const pointerCurrent = { x: 0, y: 0 };
+const moveVecOut = { x: 0, y: 0 };
+const ZERO_CAM_FX = Object.freeze({ shakeX: 0, shakeY: 0, rimColor: null, rimAlpha: 0 });
 let activeJoystickRadiusPx = INPUT_CONFIG.joystickRadiusPx;
 let activeJoystickDeadzonePx = INPUT_CONFIG.joystickDeadzonePx;
 let doubleTapSurgeEnabled = Boolean(SETTINGS_CONFIG.defaultDoubleTapSurge);
@@ -248,30 +336,54 @@ let lastTapTime = 0;
 let lastTapX = 0;
 let lastTapY = 0;
 let tapCandidate = null;
+let inputMode =
+  typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches
+    ? "touch"
+    : "pc";
 
-// Pelitila: "menu" | "compendium" | "meta" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover"
+// Pelitila: "menu" | "prepare" | "compendium" | "meta" | "playing" | "paused" | "settings" | "levelup" | "victory" | "gameover" | "echo_death"
 let gameState = "menu";
 let settingsReturnState = "menu";
+let metaReturnState = "menu";
 let upgradeModalMode = "levelup"; // "levelup" | "chest"
 let selectedCompMode = "deeds"; // "deeds" | "songbook"
 let selectedCompCategory = "survival";
 let selectedSongbookCategory = "foes";
+let selectedMetaTab = "upgrades"; // "upgrades" | "seals"
+
+function getFinalTimelineBossName() {
+  const tl = Array.isArray(WAVE_CONFIG.timeline) ? WAVE_CONFIG.timeline : [];
+  const last = tl[tl.length - 1];
+  if (last?.bossDisplayName) return last.bossDisplayName;
+  if (last?.bossType === "boss_forge_twins") return "THE FORGE TWINS";
+  return ENEMY_TYPES[last?.bossType || "boss_colossus"]?.name || ENEMY_TYPES.boss_colossus.name;
+}
 
 let currentChoices = [];
 let currentChestInfo = null;
-let lastVictoryBossName = ENEMY_TYPES.boss_colossus.name;
-let lastWeaponHudKey = "";
+let lastVictoryBossName = getFinalTimelineBossName();
+const WEAPON_IDS_LIST = Object.keys(WEAPONS);
+const prevWpnLv = new Int16Array(WEAPON_IDS_LIST.length);
+const prevWpnEvo = new Array(WEAPON_IDS_LIST.length).fill(null);
+const prevWpnRef = new Array(WEAPON_IDS_LIST.length).fill(null);
+let weaponHudDirty = true;
 let perfOverlayEnabled = false;
 const hudCache = {
   hp: "",
+  hpNum: -1,
+  maxHpNum: -1,
   lv: "",
   lvBeaten: null,
   time: "",
+  timeSec: -1,
   timeBest: "",
   timeBestBeaten: null,
   timeEndless: null,
   timeBot: null,
   kills: "",
+  killsNum: -1,
+  xpVal: -1,
+  xpMax: -1,
   xpWidth: "",
   progWidth: "",
   progEndless: null,
@@ -297,8 +409,12 @@ const hudCache = {
   bossLabel: "",
   thumbPauseVisible: null,
   thumbSurgeVisible: null,
+  hudSurgeVisible: null,
   surgeReady: null,
+  surgeGlyph: "",
+  surgeAccent: "",
   surgeLabel: "",
+  surgeBadgeText: "",
   surgeFill: "",
 };
 const perf = {
@@ -327,6 +443,9 @@ let pauseArmedAction = null; // null | "restart" | "abandon"
 let pauseArmTimer = null;
 let menuOverwriteArmed = false;
 let menuOverwriteTimer = null;
+let prepOverwriteArmed = false;
+let prepOverwriteTimer = null;
+let pendingMenuUnsealedRite = null;
 
 // Rundin alun ennätysrajat (tavoitteet eivät karkaa kesken rundin)
 let runBaselineBestTime = 0;
@@ -389,6 +508,297 @@ const stageNoticeQueue = [];
 let achNotice = null;   // { text, timer, maxTimer }
 const achNoticeQueue = [];
 
+// v1.9d-3: Diegeettiset vinkit & Easter egg -tilat (0-GC, erillään sim.rng:stä)
+const stageVerseVisitCount = new Map();
+const FORBIDDEN_STANZA_RESPONSES = {
+  SAMPO: "ERR: ARTIFACT FRAGMENTED [3 PIECES MISSING]",
+  JOUKAHAINEN: "ERR: SINKING DEPTH EXCEEDED",
+  KALEVALA: "ERR: RUNO BUFFER OVERFLOW [50/50 STANZAS LOCKED]",
+};
+let eggGridSweep = null;
+let metaVisitRefundCount = 0;
+let metaIronTiresActive = false;
+const pauseEggTimestamps = [];
+let pauseTuningTimer = null;
+let runoOverscrollCount = 0;
+let runoRevealed = false;
+let runoLastBumpAt = 0;
+let runoTouchStartY = null;
+let echoDeathState = null;
+
+// Pomoareenan puhdas renderöintitila (v1.9d-4: 0-GC, erillään sim.rng:stä)
+const BOSS_NAME_TO_ARENA_KEY = new Map();
+for (const entry of Object.values(ENEMY_TYPES)) {
+  if (!entry || !entry.isBoss) continue;
+  const k = entry.bossArchetype || BOSS_ARENA_CONFIG.bossIdToKey[entry.id];
+  if (k) {
+    if (entry.name) BOSS_NAME_TO_ARENA_KEY.set(entry.name.toUpperCase(), k);
+    if (entry.shortName) BOSS_NAME_TO_ARENA_KEY.set(entry.shortName.toUpperCase(), k);
+  }
+}
+BOSS_NAME_TO_ARENA_KEY.set("THE FORGE TWINS", "forge_twin");
+
+const bossArenaState = {
+  active: false,
+  key: null,
+  mode: "idle", // "idle" | "warning" | "active" | "defeated"
+  ax: 0,
+  ay: 0,
+  targetX: 0,
+  targetY: 0,
+  recenterPhase: "none", // "none" | "out" | "in"
+  recenterTimer: 0,
+  scale: 1,
+  alpha: 0,
+  defeatTimer: 0,
+  animTime: 0,
+  phase: 1,
+  enraged: false,
+};
+
+function resetBossArenaState() {
+  bossArenaState.active = false;
+  bossArenaState.key = null;
+  bossArenaState.mode = "idle";
+  bossArenaState.ax = 0;
+  bossArenaState.ay = 0;
+  bossArenaState.targetX = 0;
+  bossArenaState.targetY = 0;
+  bossArenaState.recenterPhase = "none";
+  bossArenaState.recenterTimer = 0;
+  bossArenaState.scale = 1;
+  bossArenaState.alpha = 0;
+  bossArenaState.defeatTimer = 0;
+  bossArenaState.animTime = 0;
+  bossArenaState.phase = 1;
+  bossArenaState.enraged = false;
+}
+
+function resolveWarningBossArenaKey(banner) {
+  const stage = waves.getCurrentStage();
+  if (stage && stage.bossType && BOSS_ARENA_CONFIG.bossIdToKey[stage.bossType]) {
+    return BOSS_ARENA_CONFIG.bossIdToKey[stage.bossType];
+  }
+  if (banner && banner.bossName) {
+    const mapped = BOSS_NAME_TO_ARENA_KEY.get(String(banner.bossName).toUpperCase());
+    if (mapped) return mapped;
+  }
+  return "warden";
+}
+
+function updateBossArenaState(dt) {
+  const s = bossArenaState;
+  if (!BOSS_ARENA_CONFIG.enabled) {
+    if (s.active) resetBossArenaState();
+    return;
+  }
+  const safeDt = dt > 0 ? dt : 0;
+  s.animTime += safeDt;
+
+  let primaryBoss = null;
+  let bossCount = 0;
+  let bossSumX = 0;
+  let bossSumY = 0;
+  let anyEnraged = false;
+  let sampoPhase = 1;
+  const elist = enemies.list;
+  for (let i = 0; i < elist.length; i++) {
+    const e = elist[i];
+    if (!e.isBoss) continue;
+    if (!primaryBoss) primaryBoss = e;
+    bossCount += 1;
+    bossSumX += e.x;
+    bossSumY += e.y;
+    if (e.enraged) anyEnraged = true;
+    if (e.bossArchetype === "sampo" && e.sampoPhase > sampoPhase) {
+      sampoPhase = e.sampoPhase;
+    }
+  }
+
+  // 1. Aktiivinen pomo
+  if (primaryBoss) {
+    const nextKey =
+      primaryBoss.bossArchetype ||
+      BOSS_ARENA_CONFIG.bossIdToKey[primaryBoss.type] ||
+      "warden";
+    const cfg = BOSS_ARENA_CONFIG.arenas[nextKey] || BOSS_ARENA_CONFIG.arenas.warden;
+    const bossCx = bossSumX / bossCount;
+    const bossCy = bossSumY / bossCount;
+    const fightCx = (player.x + bossCx) * 0.5;
+    const fightCy = (player.y + bossCy) * 0.5;
+    const outSec = Math.max(0.05, BOSS_ARENA_CONFIG.recenterFadeOutSec || 0.35);
+    const inSec = Math.max(0.05, BOSS_ARENA_CONFIG.recenterFadeInSec || 0.45);
+
+    if (!s.active || s.key !== nextKey || s.mode === "defeated") {
+      s.active = true;
+      s.key = nextKey;
+      s.mode = "active";
+      s.scale = 1;
+      if (cfg.anchor === "boss_follow") {
+        s.ax = bossCx;
+        s.ay = bossCy;
+      } else if (cfg.anchor === "river_channel") {
+        s.ax = player.x;
+        s.ay = player.y;
+      } else {
+        s.ax = fightCx;
+        s.ay = fightCy;
+      }
+      s.recenterPhase = "in";
+      s.recenterTimer = inSec;
+      s.alpha = 0.05;
+    } else if (s.mode === "warning") {
+      s.mode = "active";
+      s.scale = 1;
+      s.alpha = 1;
+      s.recenterPhase = "none";
+      s.recenterTimer = 0;
+    }
+
+    s.phase = sampoPhase;
+    s.enraged = anyEnraged;
+
+    if (cfg.anchor === "boss_follow") {
+      const dx = bossCx - s.ax;
+      const dy = bossCy - s.ay;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 32) {
+        s.ax = bossCx;
+        s.ay = bossCy;
+      } else if (dist > 0.01 && safeDt > 0) {
+        const step = Math.min(dist, (BOSS_ARENA_CONFIG.bossFollowMaxSpeed || 3.5) * safeDt);
+        s.ax += (dx / dist) * step;
+        s.ay += (dy / dist) * step;
+      }
+      if (s.recenterPhase === "in") {
+        s.recenterTimer -= safeDt;
+        if (s.recenterTimer <= 0) {
+          s.recenterPhase = "none";
+          s.recenterTimer = 0;
+          s.alpha = 1;
+        } else {
+          s.alpha = Math.max(0.05, Math.min(1, 1 - s.recenterTimer / inSec));
+        }
+      } else {
+        s.alpha = 1;
+      }
+    } else if (cfg.anchor === "river_channel") {
+      s.ax = player.x;
+      const maxY = BOSS_ARENA_CONFIG.riverRecenterY || 14.0;
+      if (s.recenterPhase === "none") {
+        s.alpha = 1;
+        if (Math.abs(player.y - s.ay) > maxY) {
+          s.recenterPhase = "out";
+          s.recenterTimer = outSec;
+          s.targetY = player.y;
+        }
+      } else if (s.recenterPhase === "out") {
+        s.recenterTimer -= safeDt;
+        if (s.recenterTimer <= 0) {
+          s.ay = player.y;
+          s.recenterPhase = "in";
+          s.recenterTimer = inSec;
+          s.alpha = 0.05;
+        } else {
+          s.alpha = Math.max(0, s.recenterTimer / outSec);
+        }
+      } else if (s.recenterPhase === "in") {
+        s.recenterTimer -= safeDt;
+        if (s.recenterTimer <= 0) {
+          s.recenterPhase = "none";
+          s.recenterTimer = 0;
+          s.alpha = 1;
+        } else {
+          s.alpha = Math.max(0.05, Math.min(1, 1 - s.recenterTimer / inSec));
+        }
+      }
+    } else {
+      // world_recenter: pysyy vakaana syöksyissä, uudelleenpiirtyy kun taistelu karkaa
+      const maxDist = BOSS_ARENA_CONFIG.recenterDist || 22.0;
+      if (s.recenterPhase === "none") {
+        s.alpha = 1;
+        const fdx = fightCx - s.ax;
+        const fdy = fightCy - s.ay;
+        if (fdx * fdx + fdy * fdy > maxDist * maxDist) {
+          s.recenterPhase = "out";
+          s.recenterTimer = outSec;
+          s.targetX = fightCx;
+          s.targetY = fightCy;
+        }
+      } else if (s.recenterPhase === "out") {
+        s.recenterTimer -= safeDt;
+        if (s.recenterTimer <= 0) {
+          s.ax = fightCx;
+          s.ay = fightCy;
+          s.recenterPhase = "in";
+          s.recenterTimer = inSec;
+          s.alpha = 0.05;
+        } else {
+          s.alpha = Math.max(0, s.recenterTimer / outSec);
+        }
+      } else if (s.recenterPhase === "in") {
+        s.recenterTimer -= safeDt;
+        if (s.recenterTimer <= 0) {
+          s.recenterPhase = "none";
+          s.recenterTimer = 0;
+          s.alpha = 1;
+        } else {
+          s.alpha = Math.max(0.05, Math.min(1, 1 - s.recenterTimer / inSec));
+        }
+      }
+    }
+    return;
+  }
+
+  // 2. Pomovaroitus (3.5 s): areena laajenee pelaajan ympärille
+  if (waves.bossState === "warning") {
+    const banner = waves.getBannerState(enemies);
+    const warnKey = resolveWarningBossArenaKey(banner);
+    if (!s.active || s.key !== warnKey || s.mode !== "warning") {
+      s.active = true;
+      s.key = warnKey;
+      s.mode = "warning";
+      s.ax = player.x;
+      s.ay = player.y;
+      s.recenterPhase = "none";
+      s.recenterTimer = 0;
+      s.phase = 1;
+      s.enraged = false;
+    } else if (safeDt > 0) {
+      const follow = Math.min(1, safeDt * 1.5);
+      s.ax += (player.x - s.ax) * follow;
+      s.ay += (player.y - s.ay) * follow;
+    }
+    const warnDur = Math.max(0.1, WAVE_CONFIG.bossWarningDuration || 3.5);
+    const timeLeft = Math.max(0, banner?.timeLeft ?? warnDur);
+    const prog = Math.max(0, Math.min(1, 1 - timeLeft / warnDur));
+    s.scale = 0.35 + 0.65 * prog;
+    s.alpha = Math.min(1, 0.25 + 0.75 * prog);
+    return;
+  }
+
+  // 3. Pomo kaadettu -> liukeneminen takaisin Act-maastoon (2.2 s)
+  if (s.active) {
+    if (s.mode === "active") {
+      s.mode = "defeated";
+      s.defeatTimer = Math.max(0.1, BOSS_ARENA_CONFIG.defeatFadeSec || 2.2);
+      s.recenterPhase = "none";
+      s.recenterTimer = 0;
+      s.scale = 1;
+      s.alpha = 1;
+    } else if (s.mode === "warning") {
+      resetBossArenaState();
+    } else if (s.mode === "defeated") {
+      s.defeatTimer -= safeDt;
+      if (s.defeatTimer <= 0) {
+        resetBossArenaState();
+      } else {
+        s.alpha = Math.max(0, s.defeatTimer / Math.max(0.1, BOSS_ARENA_CONFIG.defeatFadeSec || 2.2));
+      }
+    }
+  }
+}
+
 // Aloitusvalikon, kokoelman ja metakaupan taustaruudukon rauhallinen kameran liuku
 let menuCamX = 0;
 let menuCamY = 0;
@@ -403,12 +813,20 @@ let runRevivesUsed = 0;
 let runSavedTime = 0;
 let runSavedKills = 0;
 let runSavedBosses = 0;
+let runSealBrokenThisRun = false;
+let runUnsealedRite = null;
+let runResonanceEarned = 0;
+let runSavedResonance = 0;
 
 function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds));
   const mins = String(Math.floor(total / 60)).padStart(2, "0");
   const secs = String(total % 60).padStart(2, "0");
   return `${mins}:${secs}`;
+}
+
+function cleanUiSep(text) {
+  return typeof text === "string" ? text.replace(/\s*\/\/\s*/g, " · ") : text;
 }
 
 function clearModalGuard() {
@@ -449,12 +867,28 @@ function resetMenuOverwriteArm() {
   menuOverwriteArmed = false;
   const hasSave = storage.hasSavedRun();
   if (startBtn) {
-    startBtn.textContent = hasSave ? "▸ [N] NEW RUN" : "▸ [ENTER] START RUN";
+    startBtn.className = hasSave ? "menu-subtle-link" : "kal-btn kal-gold";
+    startBtn.textContent = hasSave ? "NEW RUN" : "START RUN";
     startBtn.classList.remove("confirm-armed");
-    startBtn.classList.toggle("primary", !hasSave);
   }
   if (menuFeedbackEl) {
     menuFeedbackEl.textContent = "";
+  }
+}
+
+function resetPrepOverwriteArm() {
+  if (prepOverwriteTimer !== null) {
+    clearTimeout(prepOverwriteTimer);
+    prepOverwriteTimer = null;
+  }
+  prepOverwriteArmed = false;
+  const hasSave = storage.hasSavedRun();
+  if (prepStartBtn) {
+    prepStartBtn.textContent = hasSave ? "▸ [ENTER] NEW RUN" : "▸ [ENTER] START RUN";
+    prepStartBtn.classList.remove("confirm-armed");
+  }
+  if (prepFeedbackEl) {
+    prepFeedbackEl.textContent = "";
   }
 }
 
@@ -469,11 +903,11 @@ function handleStartNewRunClick() {
     resetMenuOverwriteArm();
     menuOverwriteArmed = true;
     if (startBtn) {
-      startBtn.textContent = "▲ OVERWRITE SAVED RUN? [PRESS AGAIN / N]";
+      startBtn.textContent = "OVERWRITE SAVED RUN?";
       startBtn.classList.add("confirm-armed");
     }
     if (menuFeedbackEl) {
-      menuFeedbackEl.textContent = "▲ Press again within 3.5s to discard saved run and start fresh.";
+      menuFeedbackEl.textContent = "Press again to discard saved run.";
     }
     audio.playUiClick();
     menuOverwriteTimer = setTimeout(() => {
@@ -482,6 +916,87 @@ function handleStartNewRunClick() {
     return;
   }
   startNewRun();
+}
+
+function handlePrepStartClick() {
+  audio.unlock();
+  if (storage.hasSavedRun()) {
+    if (prepOverwriteArmed) {
+      resetPrepOverwriteArm();
+      startNewRun();
+      return;
+    }
+    resetPrepOverwriteArm();
+    prepOverwriteArmed = true;
+    if (prepStartBtn) {
+      prepStartBtn.textContent = "▲ CONFIRM OVERWRITE?";
+      prepStartBtn.classList.add("confirm-armed");
+    }
+    if (prepFeedbackEl) {
+      prepFeedbackEl.textContent = "▲ Press again within 3.5s to discard saved run and launch.";
+    }
+    audio.playUiClick();
+    prepOverwriteTimer = setTimeout(() => {
+      resetPrepOverwriteArm();
+    }, PAUSE_CONFIRM_MS);
+    return;
+  }
+  startNewRun();
+}
+
+function renderUnsealedBanner(el, rite, { allowDismiss = false } = {}) {
+  if (!el) return;
+  if (!rite) {
+    el.classList.remove("visible");
+    el.innerHTML = "";
+    return;
+  }
+  const dismissHtml = allowDismiss ? `<span class="unsealed-dismiss">[TAP / ESC]</span>` : "";
+  el.innerHTML = `
+    <div class="unsealed-kicker">
+      <span>❖ SEAL ${rite.roman} BROKEN · RITE UNSEALED</span>
+      ${dismissHtml}
+    </div>
+    <div class="unsealed-title">${rite.icon || "✦"} ${rite.revealTitle} · ${rite.revealLabel}</div>
+    <div class="unsealed-desc">${rite.revealDesc}</div>
+  `;
+  el.classList.add("visible");
+}
+
+function getSealIndexForRite(rite) {
+  if (!rite) return 0;
+  const seals = getAvailableMenuSeals();
+  const idx = seals.findIndex((s) => s.id === rite.id);
+  return idx >= 0 ? idx : 0;
+}
+
+function dismissMenuUnsealedBanner() {
+  if (!pendingMenuUnsealedRite) return;
+  pendingMenuUnsealedRite = null;
+  renderUnsealedBanner(menuUnsealedBannerEl, null);
+}
+
+function openPrepareModal() {
+  if (!prepareModalEl) return;
+  clearInputs();
+  dismissMenuUnsealedBanner();
+  hideAllModals();
+  updateMenuStatsUi();
+  resetPrepOverwriteArm();
+  prepareModalEl.classList.add("visible");
+  gameState = "prepare";
+  updateThumbPauseUi();
+}
+
+function closePrepareModal() {
+  if (gameState !== "prepare") return;
+  resetPrepOverwriteArm();
+  prepareModalEl.classList.remove("visible");
+  updateMenuStatsUi();
+  startMenuEl.classList.add("visible");
+  gameState = "menu";
+  updateThumbPauseUi();
+  audio.playUiClick("back");
 }
 
 function resetPauseArm() {
@@ -591,17 +1106,24 @@ function saveCurrentRunSnapshot() {
   } else if (gameState === "victory") {
     pendingModal = {
       mode: "victory",
-      bossName: lastVictoryBossName || ENEMY_TYPES.boss_colossus.name,
+      bossName: lastVictoryBossName || getFinalTimelineBossName(),
     };
   }
 
   const stageInfo = waves.getStageSummary();
-  return storage.saveActiveRun({
+  const activeSinger = sim.getSinger();
+  const activeBook = sim.getBookMode();
+  const savedOk = storage.saveActiveRun({
     summary: {
+      singerId: activeSinger.id,
+      singerName: activeSinger.shortName || activeSinger.name.toUpperCase(),
+      bookMode: activeBook.id,
+      bookLabel: activeBook.shortLabel,
+      sealsCount: (sim.sealModifiers?.seals || []).length,
       elapsedTime: sim.elapsedTime,
       level: upgrades.level,
       stageIndex: stageInfo.index,
-      stageTotal: stageInfo.total,
+      stageTotal: (stageInfo.endStageIndex ?? stageInfo.total - 1) + 1,
       endlessMode: Boolean(stageInfo.endlessMode),
       hp: player.hp,
       maxHp: player.maxHp,
@@ -622,11 +1144,15 @@ function saveCurrentRunSnapshot() {
       runBaselineBestLevel,
       runBaselineBestStageIndex,
       runBaselineTimelineCleared,
+      runSealBrokenThisRun,
+      runUnsealedRiteId: runUnsealedRite?.id || null,
+      runResonanceEarned,
+      runSavedResonance,
     },
     pendingModal,
   });
   perf.frameSaveMs += performance.now() - saveT0;
-  return true;
+  return savedOk;
 }
 
 function saveAndExitToMenu() {
@@ -658,19 +1184,29 @@ function resumeSavedRun() {
   liveBotMetaOverride = null;
   liveBotMetaLabel = null;
   sandboxRun = false;
+  pendingMenuUnsealedRite = null;
   clearInputs();
   resetMenuOverwriteArm();
 
   upgradeModalMode = "levelup";
   currentChoices = [];
   currentChestInfo = null;
-  lastWeaponHudKey = "";
+  weaponHudDirty = true;
   hudCache.hp = "";
+  hudCache.hpNum = -1;
+  hudCache.maxHpNum = -1;
+  hudCache.killsNum = -1;
+  hudCache.timeSec = -1;
+  hudCache.xpVal = -1;
+  hudCache.xpMax = -1;
   fieldNotice = null;
   stageNotice = null;
   stageNoticeQueue.length = 0;
   achNotice = null;
   achNoticeQueue.length = 0;
+  pauseEggTimestamps.length = 0;
+  echoDeathState = null;
+  resetBossArenaState();
   simAccumulator = 0;
 
   const ok = sim.importState(saved.sim);
@@ -697,6 +1233,12 @@ function resumeSavedRun() {
   runSavedTime = Math.max(0, Number(mt.runSavedTime) || sim.elapsedTime);
   runSavedKills = Math.max(0, Math.floor(Number(mt.runSavedKills) || weapons.kills));
   runSavedBosses = Math.max(0, Math.floor(Number(mt.runSavedBosses) || sim.runBossesDefeated));
+  runSealBrokenThisRun = Boolean(mt.runSealBrokenThisRun);
+  runUnsealedRite = mt.runUnsealedRiteId
+    ? (MENU_PROGRESSION_CONFIG.seals || []).find((s) => s.id === mt.runUnsealedRiteId) || null
+    : null;
+  runResonanceEarned = Math.max(0, Number(mt.runResonanceEarned) || 0);
+  runSavedResonance = Math.max(0, Math.floor(Number(mt.runSavedResonance) || 0));
 
   const fallbackStats = storage.getStats();
   runBaselineBestTime = Number.isFinite(Number(mt.runBaselineBestTime))
@@ -729,14 +1271,14 @@ function resumeSavedRun() {
       chestInfo: pending.chestInfo || null,
     });
   } else if (pending && pending.mode === "victory") {
-    triggerVictoryModal(pending.bossName || ENEMY_TYPES.boss_colossus.name, { fromRestore: true });
+    triggerVictoryModal(pending.bossName || getFinalTimelineBossName(), { fromRestore: true });
   } else {
     gameState = "playing";
     openPauseMenu({ skipSave: true });
   }
 
   syncGameMusic(true);
-  audio.playUiClick();
+  audio.playUiClick("confirm");
   updateHud();
   return true;
 }
@@ -755,6 +1297,7 @@ function getCampaignLayout() {
     if (isBoss) bossNum += 1;
     return {
       index: idx,
+      book: s.book || 1,
       id: s.id,
       type: s.type,
       isBoss,
@@ -768,23 +1311,68 @@ function getCampaignLayout() {
   for (const st of stages) {
     st.endRatio = st.endSec / safeTotal;
   }
+
+  const bookMetaMap = new Map(
+    (BOOK_LORE.books || []).map((b) => [b.book, b])
+  );
+  const books = [];
+  for (const st of stages) {
+    let grp = books.find((b) => b.book === st.book);
+    if (!grp) {
+      const metaBook = bookMetaMap.get(st.book);
+      grp = {
+        book: st.book,
+        shortTitle: metaBook?.shortTitle || `BOOK ${st.book}`,
+        title: metaBook?.title || `BOOK ${st.book}`,
+        startIndex: st.index,
+        endIndex: st.index,
+        startRatio: st.startSec / safeTotal,
+        endRatio: st.endRatio,
+        stages: [],
+      };
+      books.push(grp);
+    }
+    grp.endIndex = st.index;
+    grp.endRatio = st.endRatio;
+    grp.stages.push(st);
+  }
+
   cachedCampaignLayout = {
     stages,
+    books,
     bossStages: stages.filter((s) => s.isBoss),
     totalDuration: safeTotal,
   };
   return cachedCampaignLayout;
 }
 
-function getRunCampaignRatio() {
+function getRunCampaignSpan() {
   const layout = getCampaignLayout();
+  const lastIdx = Math.max(0, layout.stages.length - 1);
+  const startIdx = Math.max(0, Math.min(lastIdx, waves.startStageIndex || 0));
+  const endIdx = Math.max(startIdx, Math.min(lastIdx, waves.endStageIndex ?? lastIdx));
+  const startSec = layout.stages[startIdx]?.startSec || 0;
+  const endSec = layout.stages[endIdx]?.endSec || layout.totalDuration;
+  return {
+    layout,
+    startIdx,
+    endIdx,
+    startSec,
+    endSec,
+    duration: Math.max(1, endSec - startSec),
+    stages: layout.stages.slice(startIdx, endIdx + 1),
+  };
+}
+
+function getRunCampaignRatio() {
+  const span = getRunCampaignSpan();
   if (waves.completedTimeline || waves.endlessMode) return 1;
-  const idx = Math.max(0, Math.min(layout.stages.length - 1, waves.stageIndex || 0));
-  const cur = layout.stages[idx];
+  const idx = Math.max(span.startIdx, Math.min(span.endIdx, waves.stageIndex || span.startIdx));
+  const cur = span.layout.stages[idx];
   if (!cur) return 0;
   const maxFrac = cur.isBoss ? 0.94 : 1.0;
   const stageFrac = Math.max(0, Math.min(maxFrac, (waves.stageTimer || 0) / cur.duration));
-  return Math.max(0, Math.min(1, (cur.startSec + cur.duration * stageFrac) / layout.totalDuration));
+  return Math.max(0, Math.min(1, (cur.startSec - span.startSec + cur.duration * stageFrac) / span.duration));
 }
 
 function getBestCampaignRatio(bestTime, bestTimelineCleared) {
@@ -792,6 +1380,34 @@ function getBestCampaignRatio(bestTime, bestTimelineCleared) {
   const layout = getCampaignLayout();
   if (!bestTime || bestTime <= 0) return 0;
   return Math.max(0, Math.min(1, bestTime / layout.totalDuration));
+}
+
+function buildCampaignRowsHtml(layout, getSegClasses, getBookState) {
+  if (layout.books.length <= 1) {
+    const segHtml = layout.stages
+      .map((st) => `<div class="${getSegClasses(st).join(" ")}">${st.shortLabel}</div>`)
+      .join("");
+    return `<div class="campaign-segs" style="grid-template-columns:repeat(${layout.stages.length}, minmax(0, 1fr))">${segHtml}</div>`;
+  }
+
+  const rowsHtml = layout.books
+    .map((bk) => {
+      const state = getBookState(bk);
+      const segHtml = bk.stages
+        .map((st) => `<div class="${getSegClasses(st).join(" ")}">${st.shortLabel}</div>`)
+        .join("");
+      return `
+        <div class="campaign-book-row">
+          <div class="campaign-book-head${state.cls ? ` ${state.cls}` : ""}">
+            <span>${cleanUiSep(bk.title)}</span>
+            <span>${state.label}</span>
+          </div>
+          <div class="campaign-segs" style="grid-template-columns:repeat(${bk.stages.length}, minmax(0, 1fr))">${segHtml}</div>
+        </div>
+      `;
+    })
+    .join("");
+  return `<div class="campaign-books">${rowsHtml}</div>`;
 }
 
 function renderCampaignBox(containerEl, mode = "menu") {
@@ -802,6 +1418,8 @@ function renderCampaignBox(containerEl, mode = "menu") {
 
   const stats = storage.getStats();
   const isMenu = mode === "menu";
+  const multiBook = layout.books.length > 1;
+  const bossTotal = layout.bossStages.length;
 
   let titleText = "";
   let titleCleared = false;
@@ -811,36 +1429,41 @@ function renderCampaignBox(containerEl, mode = "menu") {
   let footRight = "";
 
   const currentIdx = Math.max(0, Math.min(totalStages - 1, waves.stageIndex || 0));
+  const currentBook = layout.stages[currentIdx]?.book || 1;
   const currentCleared = Boolean(waves.completedTimeline || waves.endlessMode);
 
   if (isMenu) {
     const hasRuns = stats.bestTime > 0 || stats.bestStageIndex >= 0;
     const bestIdx = Math.max(-1, Math.min(totalStages - 1, stats.bestStageIndex ?? -1));
+    const bestBook = bestIdx >= 0 ? layout.stages[bestIdx]?.book || 1 : 1;
     const bestPct = stats.bestTimelineCleared
       ? 100
       : Math.round(getBestCampaignRatio(stats.bestTime, false) * 100);
 
+    const booksSpanLabel =
+      layout.books.length >= 3 ? "BOOKS I–III" : multiBook ? "BOOKS I–II" : "TIMELINE";
     titleCleared = Boolean(stats.bestTimelineCleared);
     titleText = stats.bestTimelineCleared
-      ? `★ TIMELINE CLEARED (${totalStages}/${totalStages})`
+      ? `★ ${booksSpanLabel} CLEARED (${totalStages}/${totalStages})`
       : hasRuns
-        ? `CAMPAIGN BEST // STAGE ${bestIdx + 1}/${totalStages} (${bestPct}%)`
-        : `CAMPAIGN // 0/${totalStages} STAGES`;
+        ? `CAMPAIGN BEST · ${multiBook ? `B${bestBook} ` : ""}STAGE ${bestIdx + 1}/${totalStages} (${bestPct}%)`
+        : `CAMPAIGN · 0/${totalStages} STAGES`;
 
     targetText = hasRuns
       ? `GOAL: ${formatTime(stats.bestTime)} • LV ${stats.highestLevel}`
-      : `CONTENT: ${formatTime(layout.totalDuration)} • 3 BOSSES`;
+      : `CONTENT: ${formatTime(layout.totalDuration)} • ${bossTotal} BOSSES`;
     targetBeaten = Boolean(stats.bestTimelineCleared);
 
-    footLeft = `TOTAL CONTENT: ${totalStages} STAGES (${formatTime(layout.totalDuration)})`;
+    footLeft = `${totalStages} STAGES (${formatTime(layout.totalDuration)}) • ${bossTotal} BOSSES`;
     footRight = stats.bestTimelineCleared
       ? `<strong>∞ ENDLESS UNLOCKED</strong>`
       : hasRuns
         ? `BEAT <strong>${formatTime(stats.bestTime)}</strong> &amp; <strong>LV ${stats.highestLevel}</strong>`
         : `START TO SET RECORD`;
 
-    const segHtml = layout.stages
-      .map((st) => {
+    const bodyHtml = buildCampaignRowsHtml(
+      layout,
+      (st) => {
         const cls = ["camp-seg"];
         if (st.isBoss) cls.push("boss");
         if (stats.bestTimelineCleared) {
@@ -849,16 +1472,25 @@ function renderCampaignBox(containerEl, mode = "menu") {
           if (st.index < bestIdx) cls.push("reached");
           else if (st.index === bestIdx) cls.push("current", "best-edge");
         }
-        return `<div class="${cls.join(" ")}">${st.shortLabel}</div>`;
-      })
-      .join("");
+        return cls;
+      },
+      (bk) => {
+        if (stats.bestTimelineCleared || bestIdx > bk.endIndex) {
+          return { cls: "cleared", label: "★ CLEARED" };
+        }
+        if (bestIdx >= bk.startIndex && bestIdx <= bk.endIndex) {
+          return { cls: "active", label: `BEST V${bestIdx + 1}` };
+        }
+        return { cls: "", label: `V${bk.startIndex + 1}–V${bk.endIndex + 1}` };
+      }
+    );
 
     containerEl.innerHTML = `
       <div class="campaign-head">
         <span class="campaign-title${titleCleared ? " cleared" : ""}">${titleText}</span>
         <span class="campaign-target${targetBeaten ? " beaten" : ""}">${targetText}</span>
       </div>
-      <div class="campaign-segs" style="grid-template-columns:repeat(${totalStages}, minmax(0, 1fr))">${segHtml}</div>
+      ${bodyHtml}
       <div class="campaign-foot">
         <span>${footLeft}</span>
         <span>${footRight}</span>
@@ -868,15 +1500,26 @@ function renderCampaignBox(containerEl, mode = "menu") {
   }
 
   // Run-tila (Pause, Victory, Game Over): vertaa nykyistä rundia rundin alun ennätyksiin
+  const span = getRunCampaignSpan();
+  const activeBookMode = sim.getBookMode();
+  const isSingleBookRun = activeBookMode.id !== "full" && layout.books.length > 1;
+  const displayEndStage = span.endIdx + 1;
   const runPct = Math.round(getRunCampaignRatio() * 100);
   const beatTime = runBaselineBestTime > 0 && sim.elapsedTime > runBaselineBestTime;
   const beatLevel = runBaselineBestLevel > 1 && upgrades.level > runBaselineBestLevel;
   const baseIdx = Math.max(-1, Math.min(totalStages - 1, runBaselineBestStageIndex));
 
+  const booksSpanLabelRun = isSingleBookRun
+    ? activeBookMode.shortLabel
+    : layout.books.length >= 3
+      ? "BOOKS I–III"
+      : multiBook
+        ? "BOOKS I–II"
+        : "TIMELINE";
   titleCleared = currentCleared;
   titleText = currentCleared
-    ? `★ TIMELINE CLEARED (100%)${waves.endlessMode ? " • ∞" : ""}`
-    : `PROGRESS // STAGE ${currentIdx + 1}/${totalStages} (${runPct}%)`;
+    ? `★ ${booksSpanLabelRun} CLEARED (100%)${waves.endlessMode ? " • ∞" : ""}`
+    : `${multiBook ? `BOOK ${currentBook}` : "PROGRESS"} · STAGE ${currentIdx + 1}/${displayEndStage} (${runPct}%)`;
 
   if (runBaselineBestTime > 0) {
     targetText = beatTime
@@ -888,13 +1531,14 @@ function renderCampaignBox(containerEl, mode = "menu") {
     targetBeaten = true;
   }
 
-  footLeft = `TIME ${formatTime(sim.elapsedTime)} / ${formatTime(layout.totalDuration)}`;
+  footLeft = `TIME ${formatTime(sim.elapsedTime)} / ${formatTime(span.duration)}`;
   footRight = beatLevel
     ? `<strong>★ NEW LV ${upgrades.level}</strong> (PREV ${runBaselineBestLevel})`
     : `LV ${upgrades.level} / BEST <strong>LV ${Math.max(runBaselineBestLevel, upgrades.level)}</strong>`;
 
-  const segHtml = layout.stages
-    .map((st) => {
+  const bodyHtml = buildCampaignRowsHtml(
+    layout,
+    (st) => {
       const cls = ["camp-seg"];
       if (st.isBoss) cls.push("boss");
       if (currentCleared) {
@@ -907,16 +1551,25 @@ function renderCampaignBox(containerEl, mode = "menu") {
       if (!runBaselineTimelineCleared && baseIdx >= 0 && st.index === baseIdx) {
         cls.push("best-edge");
       }
-      return `<div class="${cls.join(" ")}">${st.shortLabel}</div>`;
-    })
-    .join("");
+      return cls;
+    },
+    (bk) => {
+      if (currentCleared || currentIdx > bk.endIndex) {
+        return { cls: "cleared", label: "★ CLEARED" };
+      }
+      if (currentIdx >= bk.startIndex && currentIdx <= bk.endIndex) {
+        return { cls: "active", label: `ACTIVE • V${currentIdx + 1}` };
+      }
+      return { cls: "", label: `V${bk.startIndex + 1}–V${bk.endIndex + 1}` };
+    }
+  );
 
   containerEl.innerHTML = `
     <div class="campaign-head">
       <span class="campaign-title${titleCleared ? " cleared" : ""}">${titleText}</span>
       <span class="campaign-target${targetBeaten ? " beaten" : ""}">${targetText}</span>
     </div>
-    <div class="campaign-segs" style="grid-template-columns:repeat(${totalStages}, minmax(0, 1fr))">${segHtml}</div>
+    ${bodyHtml}
     <div class="campaign-foot">
       <span>${footLeft}</span>
       <span>${footRight}</span>
@@ -946,7 +1599,7 @@ function updateUnclaimedBanner(bannerEl) {
 function formatGameOverCreditsBanner(earned, currency) {
   const sym = META_CONFIG.currencySymbol || "¢";
   if (sandboxRun) {
-    return `TEST RUN (SANDBOX) // +${earned} ${sym} (NOT SAVED)`;
+    return `TEST RUN (SANDBOX) · +${earned} ${sym} (NOT SAVED)`;
   }
   if (runLastResumeReason === "revive") {
     return `${sym} +${earned} CREDITS AFTER REVIVE • BALANCE: ${currency} ${sym}`;
@@ -974,6 +1627,7 @@ function applyPlayerCosmetic() {
     menuLogoGlyphEl.textContent = equipped.glyph || "@";
     menuLogoGlyphEl.style.color = equipped.color || PALETTE.weaponIce;
   }
+  syncMenuArtState();
 }
 
 function updatePerfOverlayVisibility() {
@@ -987,6 +1641,7 @@ function updatePerfOverlayVisibility() {
 function applySettings(settings) {
   grid.setTargetCols(settings.zoomCols);
   grid.setMaxDpr(settings.maxDpr ?? 2);
+  menuArt.setMaxDpr(settings.maxDpr ?? 2);
   perfOverlayEnabled = Boolean(settings.showPerf);
   particles.setQuality(settings.vfxQuality || SETTINGS_CONFIG.defaultVfxQuality || "high");
   const postFxOn = settings.postFx !== false;
@@ -1087,7 +1742,7 @@ function enqueueAchievementToast(ach) {
   const sym = META_CONFIG.currencySymbol || "¢";
   const rewardPart = ach.rewardCredits > 0 ? ` +${ach.rewardCredits} ${sym}` : "";
   achNoticeQueue.push({
-    text: `★ DEED COMPLETE // ${ach.name} (${rewardPart.trim() || "REWARD"} — CLAIM IN COMPENDIUM)`,
+    text: `★ DEED COMPLETE · ${ach.name} (${rewardPart.trim() || "REWARD"} — CLAIM IN COMPENDIUM)`,
     duration: 3.4,
   });
   pumpAchievementQueue();
@@ -1139,7 +1794,7 @@ function renderNearCompletion(wrapEl, listEl) {
     return;
   }
 
-  const near = compendium.getNearCompletion(3);
+  const near = compendium.getNearCompletion(2);
   if (near.length === 0) {
     wrapEl.classList.remove("visible");
     listEl.innerHTML = "";
@@ -1169,14 +1824,50 @@ let preMuteAllMemory = null;
 
 function updateMuteUi() {
   const allMuted = audio.isAllMuted();
-  hudMuteBtn.textContent = allMuted ? "[×]" : "[♪]";
+  hudMuteBtn.textContent = allMuted ? "×" : "♪";
   hudMuteBtn.classList.toggle("muted", allMuted);
 }
 
-let lastMusicSyncKey = "";
+function getCurrentWorldAct() {
+  if (waves.endlessMode) {
+    const maxAct = IS_FULL_EDITION ? 9 : 3;
+    const w = Math.max(0, (waves.endlessWave || 1) - 1);
+    return (w % maxAct) + 1;
+  }
+  const curStage = waves.getCurrentStage();
+  const mapped =
+    curStage?.trackId && WORLD_BUILDING_CONFIG.trackToAct
+      ? WORLD_BUILDING_CONFIG.trackToAct[curStage.trackId]
+      : 0;
+  if (mapped >= 1 && mapped <= 9) return mapped;
+  const idx = waves.stageIndex || 0;
+  if (idx < 4) return 1;
+  if (idx < 8) return 2;
+  if (idx < 11) return 3;
+  if (idx < 15) return 4;
+  if (idx < 19) return 5;
+  if (idx < 22) return 6;
+  if (idx < 26) return 7;
+  if (idx < 30) return 8;
+  return 9;
+}
+
+function getCurrentVisualBook() {
+  if (waves.endlessMode) return IS_FULL_EDITION ? 3 : 1;
+  const curStage = waves.getCurrentStage();
+  if (curStage && Number(curStage.book) >= 1) return Number(curStage.book);
+  const idx = waves.stageIndex || 0;
+  return idx >= 22 ? 3 : idx >= 11 ? 2 : 1;
+}
+
+let lastMusicTrackId = "";
+let lastMusicIntensity = "";
+let lastMusicDucked = null;
+let lastMusicPaused = null;
 function syncGameMusic(immediate = false) {
   const inMenu =
     gameState === "menu" ||
+    gameState === "prepare" ||
     gameState === "compendium" ||
     gameState === "meta" ||
     gameState === "botstudio" ||
@@ -1215,7 +1906,7 @@ function syncGameMusic(immediate = false) {
       (waves.stageTimer || 0) < introSec;
 
     intensity = "action";
-    if (gameState === "gameover" || gameState === "victory") {
+    if (gameState === "gameover" || gameState === "victory" || gameState === "echo_death") {
       intensity = "ambient";
     } else if (isBossPhase || isOverdrive) {
       intensity = "high";
@@ -1227,13 +1918,24 @@ function syncGameMusic(immediate = false) {
       gameState === "paused" ||
       gameState === "levelup" ||
       gameState === "gameover" ||
+      gameState === "echo_death" ||
       (gameState === "settings" && settingsReturnState === "paused");
     paused = liveBotActive && timeScale >= 4;
   }
 
-  const syncKey = `${trackId}|${intensity}|${ducked ? 1 : 0}|${paused ? 1 : 0}`;
-  if (!immediate && syncKey === lastMusicSyncKey) return;
-  lastMusicSyncKey = syncKey;
+  if (
+    !immediate &&
+    trackId === lastMusicTrackId &&
+    intensity === lastMusicIntensity &&
+    ducked === lastMusicDucked &&
+    paused === lastMusicPaused
+  ) {
+    return;
+  }
+  lastMusicTrackId = trackId;
+  lastMusicIntensity = intensity;
+  lastMusicDucked = ducked;
+  lastMusicPaused = paused;
 
   audio.syncMusicState({
     trackId,
@@ -1244,48 +1946,341 @@ function syncGameMusic(immediate = false) {
   });
 }
 
+function setInputMode(mode) {
+  const next = mode === "touch" ? "touch" : "pc";
+  if (inputMode === next) return;
+  inputMode = next;
+  updateThumbPauseUi();
+  syncHudSafeTopRows();
+}
+
+function syncHudSafeTopRows() {
+  if (!hudWrapEl || hudWrapEl.classList.contains("hidden")) {
+    grid.hudTopRows = 3;
+    return;
+  }
+  const rows = Math.max(1, grid.rows || 30);
+  const viewH = canvas.clientHeight || window.innerHeight || 600;
+  const cellH = Math.max(8, viewH / rows);
+  const hudPx = hudWrapEl.offsetHeight || 0;
+  const maxSafe = Math.max(3, Math.floor(rows * 0.35));
+  grid.hudTopRows = Math.max(3, Math.min(maxSafe, Math.ceil(hudPx / cellH) + 1));
+}
+
 function queueVerseSurge() {
   if (gameState !== "playing" || liveBotActive) return;
   surgeQueued = true;
 }
 
 function updateThumbSurgeUi() {
-  if (!thumbSurgeBtn) return;
-  const showSurge = gameState === "playing" && !liveBotActive;
-  if (hudCache.thumbSurgeVisible !== showSurge) {
-    hudCache.thumbSurgeVisible = showSurge;
-    thumbSurgeBtn.classList.toggle("hidden", !showSurge);
-  }
-  if (!showSurge) return;
+  const canShowSurge = gameState === "playing" && !liveBotActive;
+  const showTouchSurge = canShowSurge && inputMode === "touch";
+  const showHudSurge = canShowSurge && inputMode !== "touch";
 
+  if (thumbSurgeBtn && hudCache.thumbSurgeVisible !== showTouchSurge) {
+    hudCache.thumbSurgeVisible = showTouchSurge;
+    thumbSurgeBtn.classList.toggle("hidden", !showTouchSurge);
+  }
+  if (hudSurgeBadgeEl && hudCache.hudSurgeVisible !== showHudSurge) {
+    hudCache.hudSurgeVisible = showHudSurge;
+    hudSurgeBadgeEl.classList.toggle("hidden", !showHudSurge);
+  }
+  if (!canShowSurge) return;
+
+  const surgeCfg = sim.getSinger().surge || VERSE_SURGE_CONFIG;
+  const glyphStr = surgeCfg.icon || "♪";
+  const accentStr = surgeCfg.color || "#5eead4";
   const cd = Math.max(0, player.surgeCooldown || 0);
-  const maxCd = Math.max(0.1, player.surgeMaxCooldown || VERSE_SURGE_CONFIG.cooldown);
+  const maxCd = Math.max(0.1, player.surgeMaxCooldown || surgeCfg.cooldown || VERSE_SURGE_CONFIG.cooldown);
   const ready = cd <= 0;
   const fillStr = ready ? "100%" : quantizeWidth(1 - cd / maxCd);
-  const labelStr = ready ? "SURGE" : cd.toFixed(1) + "s";
+  const shortLbl = surgeCfg.shortLabel || "SURGE";
+  const labelStr = ready ? shortLbl : cd.toFixed(1) + "s";
+  const keyHint = gpState.connected ? "[A]" : "[SPC]";
+  const badgeTextStr = ready ? `${shortLbl} ${keyHint}` : `${shortLbl} ${cd.toFixed(1)}s`;
 
+  if (hudCache.surgeGlyph !== glyphStr) {
+    hudCache.surgeGlyph = glyphStr;
+    if (thumbSurgeGlyphEl) thumbSurgeGlyphEl.textContent = glyphStr;
+    if (hudSurgeGlyphEl) hudSurgeGlyphEl.textContent = glyphStr;
+    if (thumbSurgeBtn) thumbSurgeBtn.setAttribute("aria-label", surgeCfg.name || "Verse Surge");
+  }
+  if (hudCache.surgeAccent !== accentStr) {
+    hudCache.surgeAccent = accentStr;
+    if (thumbSurgeBtn) thumbSurgeBtn.style.setProperty("--surge-accent", accentStr);
+    if (hudSurgeBadgeEl) hudSurgeBadgeEl.style.setProperty("--surge-accent", accentStr);
+  }
   if (hudCache.surgeReady !== ready) {
     hudCache.surgeReady = ready;
-    thumbSurgeBtn.classList.toggle("ready", ready);
-    thumbSurgeBtn.classList.toggle("charging", !ready);
+    if (thumbSurgeBtn) {
+      thumbSurgeBtn.classList.toggle("ready", ready);
+      thumbSurgeBtn.classList.toggle("charging", !ready);
+    }
+    if (hudSurgeBadgeEl) {
+      hudSurgeBadgeEl.classList.toggle("ready", ready);
+      hudSurgeBadgeEl.classList.toggle("charging", !ready);
+    }
   }
-  if (hudCache.surgeFill !== fillStr && thumbSurgeFillEl) {
+  if (hudCache.surgeFill !== fillStr) {
     hudCache.surgeFill = fillStr;
-    thumbSurgeFillEl.style.height = fillStr;
+    if (thumbSurgeFillEl) thumbSurgeFillEl.style.height = fillStr;
+    if (hudSurgeFillEl) hudSurgeFillEl.style.width = fillStr;
   }
   if (hudCache.surgeLabel !== labelStr && thumbSurgeLabelEl) {
     hudCache.surgeLabel = labelStr;
     thumbSurgeLabelEl.textContent = labelStr;
   }
+  if (hudCache.surgeBadgeText !== badgeTextStr && hudSurgeTextEl) {
+    hudCache.surgeBadgeText = badgeTextStr;
+    hudSurgeTextEl.textContent = badgeTextStr;
+  }
 }
 
 function updateThumbPauseUi() {
-  const showPause = gameState === "playing" || gameState === "paused";
+  const showPause = (gameState === "playing" || gameState === "paused") && inputMode === "touch";
   if (hudCache.thumbPauseVisible !== showPause) {
     hudCache.thumbPauseVisible = showPause;
     thumbPauseBtn.classList.toggle("hidden", !showPause);
   }
   updateThumbSurgeUi();
+}
+
+function getEffectiveSelectedSinger() {
+  if (!storage.isMenuUnlocked("singers")) return DEFAULT_SINGER_ID;
+  const saved = storage.getSelectedSinger();
+  return compendium.isSingerUnlocked(saved) ? saved : DEFAULT_SINGER_ID;
+}
+
+function getEffectiveSelectedBook() {
+  if (!storage.isMenuUnlocked("books")) return DEFAULT_BOOK_MODE;
+  return storage.getSelectedBook();
+}
+
+function formatMysteryGaugeLine(gauge, unsealedRite = null) {
+  if (unsealedRite) {
+    return `❖ SEAL ${unsealedRite.roman} BROKEN · ${unsealedRite.revealTitle} (${unsealedRite.revealLabel})`;
+  }
+  if (!gauge || gauge.allUnlocked || !gauge.nextSeal) return "";
+  const steps = 10;
+  const filled = Math.round(Math.max(0, Math.min(1, gauge.ratio)) * steps);
+  const bar = "█".repeat(filled) + "░".repeat(steps - filled);
+  return `❖ ${cleanUiSep(gauge.nextSeal.mysteryLabel)} [${bar}] ${gauge.pct}%`;
+}
+
+function selectSinger(singerId, { playSound = true } = {}) {
+  if (!storage.isMenuUnlocked("singers")) return DEFAULT_SINGER_ID;
+  const info = compendium.getSingerUnlockInfo(singerId);
+  if (!info.unlocked) {
+    if (playSound) {
+      audio.unlock();
+      audio.playUiError();
+    }
+    const target = SINGERS[singerId];
+    if (singerLoreEl && target) {
+      singerLoreEl.textContent = info.readyToClaim
+        ? `▲ Ready! Claim "${info.achievementName}" in Deeds to unlock ${target.name}.`
+        : `▲ Locked — Complete Deed "${info.achievementName}": ${info.achievementDesc}`;
+    }
+    return getEffectiveSelectedSinger();
+  }
+  const nextId = storage.setSelectedSinger(singerId);
+  renderSingerPicker();
+  updateMenuConfigSummary();
+  syncMenuArtState();
+  if (playSound) {
+    audio.unlock();
+    audio.playUiClick("toggle");
+  }
+  return nextId;
+}
+
+function cycleSelectedSinger(delta = 1) {
+  if (!storage.isMenuUnlocked("singers")) return;
+  const list = compendium.getUnlockedSingers();
+  if (list.length <= 1) return;
+  const curId = getEffectiveSelectedSinger();
+  const idx = Math.max(0, list.findIndex((s) => s.id === curId));
+  const next = list[(idx + delta + list.length) % list.length];
+  if (next) {
+    selectSinger(next.id, { playSound: true });
+  }
+}
+
+function renderSingerPicker() {
+  if (!singerPickerEl || !singerRowEl) return;
+  const list = getAvailableSingers();
+  if (list.length <= 1 || !storage.isMenuUnlocked("singers")) {
+    singerPickerEl.classList.add("hidden");
+    return;
+  }
+  singerPickerEl.classList.remove("hidden");
+
+  const activeId = getEffectiveSelectedSinger();
+  const active = resolveSinger(activeId);
+  const startWpn = WEAPONS[active.startWeapon];
+
+  if (singerHeadWpnEl) {
+    singerHeadWpnEl.textContent = startWpn
+      ? `${startWpn.icon} ${startWpn.name.toUpperCase()}`
+      : "✦ RUNE BOLT";
+    singerHeadWpnEl.style.color = active.color || PALETTE.weaponIce;
+  }
+
+  singerRowEl.innerHTML = "";
+  list.forEach((s, idx) => {
+    const info = compendium.getSingerUnlockInfo(s.id);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "radio";
+    const isActive = info.unlocked && s.id === active.id;
+    btn.setAttribute("aria-checked", String(isActive));
+    btn.className = `singer-chip${isActive ? " active" : ""}${info.unlocked ? "" : " locked"}`;
+    btn.style.setProperty("--accent", s.color || PALETTE.weaponIce);
+    if (!info.unlocked) {
+      btn.style.opacity = info.readyToClaim ? "0.85" : "0.45";
+    }
+    btn.title = info.unlocked
+      ? `[${idx + 1}] ${s.name} — ${s.title}`
+      : info.readyToClaim
+        ? `Ready: claim "${info.achievementName}" in Deeds`
+        : `Locked: ${info.achievementName} (${info.achievementDesc})`;
+    const iconText = info.unlocked ? s.icon : info.readyToClaim ? "!" : "·";
+    btn.innerHTML = `<span class="singer-chip-icon" aria-hidden="true">${iconText}</span><span class="singer-chip-name">${s.shortName || s.name.toUpperCase()}</span>`;
+    btn.addEventListener("click", () => {
+      selectSinger(s.id, { playSound: true });
+    });
+    singerRowEl.appendChild(btn);
+  });
+
+  if (singerInfoEl) {
+    singerInfoEl.style.setProperty("--singer-accent", active.color || PALETTE.weaponIce);
+  }
+  if (singerStatsEl) {
+    singerStatsEl.textContent = `${active.name.toUpperCase()} • ${active.profileTag}`;
+  }
+  if (singerLoreEl) {
+    singerLoreEl.textContent = `${active.lore} ${active.surge.name}: ${active.surge.desc}`;
+  }
+}
+
+function selectBookMode(bookModeId, { playSound = true } = {}) {
+  if (!storage.isMenuUnlocked("books")) return DEFAULT_BOOK_MODE;
+  const nextId = storage.setSelectedBook(bookModeId);
+  renderBookPicker();
+  updateMenuConfigSummary();
+  if (playSound) {
+    audio.unlock();
+    audio.playUiClick();
+  }
+  return nextId;
+}
+
+function cycleSelectedBookMode(delta = 1) {
+  if (!storage.isMenuUnlocked("books")) return;
+  const list = getAvailableBookModes();
+  if (list.length <= 1) return;
+  const curId = getEffectiveSelectedBook();
+  const idx = Math.max(0, list.findIndex((b) => b.id === curId));
+  const next = list[(idx + delta + list.length) % list.length];
+  if (next) {
+    selectBookMode(next.id, { playSound: true });
+  }
+}
+
+function renderBookPicker() {
+  if (!bookPickerEl || !bookRowEl) return;
+  const list = getAvailableBookModes();
+  if (list.length <= 1 || !storage.isMenuUnlocked("books")) {
+    bookPickerEl.classList.add("hidden");
+    return;
+  }
+  bookPickerEl.classList.remove("hidden");
+
+  const active = resolveBookMode(storage.getSelectedBook());
+  if (bookHeadTagEl) {
+    bookHeadTagEl.textContent = active.tag;
+  }
+  bookRowEl.innerHTML = "";
+  for (const mode of list) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "radio";
+    const isActive = mode.id === active.id;
+    btn.setAttribute("aria-checked", String(isActive));
+    btn.className = `book-chip${isActive ? " active" : ""}`;
+    btn.textContent = mode.shortLabel;
+    btn.title = mode.summary;
+    btn.addEventListener("click", () => {
+      selectBookMode(mode.id, { playSound: true });
+    });
+    bookRowEl.appendChild(btn);
+  }
+  if (bookDescEl) {
+    bookDescEl.textContent = active.summary;
+  }
+}
+
+function syncMenuArtState() {
+  if (!menuArt) return;
+  const seals = getAvailableMenuSeals();
+  const sealStates = seals.map((s) => storage.isMenuUnlocked(s.id));
+  const unlockedSeals = sealStates.filter(Boolean).length;
+  const gauge = storage.getMysteryGaugeState();
+  const singer = resolveSinger(getEffectiveSelectedSinger());
+  const equipped = compendium.getEquippedCosmetic();
+  menuArt.setState({
+    unlockedSeals,
+    totalSeals: Math.max(1, seals.length),
+    sealStates,
+    nextSealRatio: gauge?.allUnlocked ? 1 : (gauge?.ratio || 0),
+    playerGlyph: equipped?.glyph || "@",
+    singerIcon: singer?.icon || "♪",
+    singerColor: singer?.color || PALETTE.weaponIce,
+  });
+}
+
+function updateMenuConfigSummary() {
+  const seals = getAvailableMenuSeals();
+  const unlockedCount = seals.filter((s) => storage.isMenuUnlocked(s.id)).length;
+  const gauge = storage.getMysteryGaugeState();
+  const allUnlocked = Boolean(gauge?.allUnlocked) || unlockedCount >= seals.length;
+
+  const singersOpen = storage.isMenuUnlocked("singers") && getAvailableSingers().length > 1;
+  const booksOpen = storage.isMenuUnlocked("books") && getAvailableBookModes().length > 1;
+  const runicSealsOpen = IS_FULL_EDITION && storage.isMenuUnlocked("seals");
+  const showConfigBar = singersOpen || booksOpen || allUnlocked;
+
+  const activeSinger = resolveSinger(getEffectiveSelectedSinger());
+  const activeBook = resolveBookMode(getEffectiveSelectedBook());
+  const activeSealsCount = runicSealsOpen ? meta.getActiveSeals().length : 0;
+  const enabled = meta.isEnabled();
+
+  if (menuConfigBtn) {
+    menuConfigBtn.classList.toggle("hidden", !showConfigBar);
+  }
+  if (showConfigBar && menuConfigSummaryEl) {
+    const parts = [activeSinger.shortName || activeSinger.name.toUpperCase()];
+    if (booksOpen) {
+      parts.push(activeBook.shortLabel);
+    } else if (!IS_FULL_EDITION) {
+      parts.push("BOOK I");
+    }
+    if (runicSealsOpen && activeSealsCount > 0) {
+      parts.push(`${activeSealsCount} ${activeSealsCount === 1 ? "SEAL" : "SEALS"}`);
+    }
+    if (!enabled && storage.isMenuUnlocked("meta")) {
+      parts.push("0-META");
+    }
+    menuConfigSummaryEl.textContent = parts.join(" · ");
+  }
+  if (menuConfigCtaEl) {
+    menuConfigCtaEl.textContent = "· PREPARE";
+  }
+  if (prepHeaderTagEl) {
+    prepHeaderTagEl.textContent = booksOpen
+      ? `${activeSinger.shortName || activeSinger.name.toUpperCase()} · ${activeBook.shortLabel}`
+      : activeSinger.shortName || activeSinger.name.toUpperCase();
+  }
 }
 
 function updateMenuStatsUi() {
@@ -1297,47 +2292,186 @@ function updateMenuStatsUi() {
   const enabled = meta.isEnabled();
   const compSum = compendium.getSummary();
 
-  menuCreditsEl.textContent = `${sym} ${META_CONFIG.currencyShort || "CRED."} ${currency}`;
-  menuMetaLevelsEl.textContent = enabled
-    ? `META ${levels}/${maxLevels}`
-    : `META OFF (${levels}/${maxLevels})`;
-  menuMetaLevelsEl.classList.toggle("off", !enabled);
+  const seals = getAvailableMenuSeals();
+  const sealStates = seals.map((s) => storage.isMenuUnlocked(s.id));
+  const unlockedCount = sealStates.filter(Boolean).length;
+  const gauge = storage.getMysteryGaugeState();
+  const allUnlocked = Boolean(gauge?.allUnlocked) || unlockedCount >= seals.length;
 
-  const sbSum = compendium.getSongbookSummary();
-  if (compSum.unclaimedCount > 0) {
-    menuCompendiumBtn.textContent = `▸ [C] COMPENDIUM (${compSum.unlockedCount}/${compSum.totalCount} • !${compSum.unclaimedCount} CLAIM)`;
-    menuCompendiumBtn.classList.add("gold-btn");
-  } else {
-    menuCompendiumBtn.textContent = `▸ [C] COMPENDIUM (${compSum.unlockedCount}/${compSum.totalCount} • ♪ ${sbSum.discoveredCount}/${sbSum.totalCount})`;
-    menuCompendiumBtn.classList.remove("gold-btn");
+  const metaOpen = storage.isMenuUnlocked("meta");
+  const compOpen = storage.isMenuUnlocked("compendium");
+  const singersOpen = storage.isMenuUnlocked("singers") && getAvailableSingers().length > 1;
+  const booksOpen = storage.isMenuUnlocked("books") && getAvailableBookModes().length > 1;
+  const runicSealsOpen = IS_FULL_EDITION && storage.isMenuUnlocked("seals");
+  const showConfigBar = singersOpen || booksOpen || allUnlocked;
+
+  const activeSealsCount = runicSealsOpen ? meta.getActiveSeals().length : 0;
+  const sealTag = activeSealsCount > 0 ? ` • ${activeSealsCount} SEALS` : "";
+
+  if (menuTaglineEl) {
+    menuTaglineEl.textContent = IS_FULL_EDITION
+      ? "BOOKS I–III · SING DOWN THE SAMPO"
+      : "BOOK I · FREE DEMO · SING DOWN THE SWARM";
   }
-  menuMetaBtn.textContent = enabled
-    ? `▸ [U] META SHOP (${sym} ${currency})`
-    : `▸ [U] META SHOP (${sym} ${currency} • OFF)`;
+  if (menuVersionTagEl && !IS_FULL_EDITION) {
+    menuVersionTagEl.textContent = "v2.0.0 · DEMO";
+  }
 
-  menuBestTimeEl.textContent = formatTime(stats.bestTime);
-  menuHighestLevelEl.textContent = `LV ${stats.highestLevel}`;
-  menuBestKillsEl.textContent = String(stats.bestKills);
-  menuTotalKillsEl.textContent = String(stats.totalKills);
-  menuTotalRunsEl.textContent = String(stats.totalRuns);
-  menuBossesEl.textContent = String(stats.bossesDefeated);
+  // Hillitty 5-portainen sinettiviiva pohjalla (piilotetaan, kun kaikki 5 auki)
+  if (menuSealGaugeEl) {
+    const showGauge = !allUnlocked && Boolean(gauge?.nextSeal);
+    menuSealGaugeEl.classList.toggle("hidden", !showGauge);
+    if (showGauge) {
+      const next = gauge.nextSeal;
+      if (menuSealPipsEl) {
+        menuSealPipsEl.innerHTML = sealStates
+          .map((opened, idx) => {
+            if (opened) return "◆";
+            if (idx === unlockedCount) return `<span class="seal-pip-next">◈</span>`;
+            return `<span class="seal-pip-dim">◇</span>`;
+          })
+          .join("");
+      }
+      if (menuSealPctEl) {
+        menuSealPctEl.textContent = `${next.roman} · ${gauge.pct}%`;
+      }
+      if (menuSealBarFillEl) {
+        menuSealBarFillEl.style.width = `${Math.max(0, Math.min(100, gauge.pct))}%`;
+      }
+    }
+  }
+
+  // Paamenun "SEAL BROKEN // RITE UNSEALED" -ilmoitus
+  renderUnsealedBanner(menuUnsealedBannerEl, pendingMenuUnsealedRite, { allowDismiss: true });
+
+  // Alarivin avatut napit (0/5: yksi tayslevea SETTINGS; 1/5+: 2-3 rinnakkaista)
+  const visibleUtilCount = 1 + (metaOpen ? 1 : 0) + (compOpen ? 1 : 0);
+  if (menuUtilRowEl) {
+    menuUtilRowEl.classList.toggle("multi", visibleUtilCount > 1);
+  }
+  if (menuMetaBtn) {
+    menuMetaBtn.classList.toggle("hidden", !metaOpen);
+    menuMetaBtn.textContent = enabled ? "META" : "META·OFF";
+    menuMetaBtn.title = `Meta Shop (${sym}${currency})`;
+  }
+  if (menuCompendiumBtn) {
+    menuCompendiumBtn.classList.toggle("hidden", !compOpen);
+    if (compSum.unclaimedCount > 0) {
+      menuCompendiumBtn.textContent = `DEEDS·${compSum.unclaimedCount}`;
+      menuCompendiumBtn.classList.add("kal-alert");
+    } else {
+      menuCompendiumBtn.textContent = "DEEDS";
+      menuCompendiumBtn.classList.remove("kal-alert");
+    }
+  }
+
+  // PREPARE-ikkunan krediitti-, sinetti- ja tilastotiedot
+  if (prepBalanceBarEl) {
+    prepBalanceBarEl.classList.toggle("hidden", !metaOpen);
+  }
+  if (menuCreditsEl) {
+    menuCreditsEl.textContent = `${sym} ${META_CONFIG.currencyShort || "CRED."} ${currency}`;
+  }
+  if (menuMetaLevelsEl) {
+    menuMetaLevelsEl.textContent = enabled
+      ? `META ${levels}/${maxLevels}${sealTag}`
+      : `META OFF (${levels}/${maxLevels})${sealTag}`;
+    menuMetaLevelsEl.classList.toggle("off", !enabled);
+  }
+  if (prepSealsStripEl) {
+    const sealMods = meta.getSealModifiers();
+    const bonusPct = Math.round((sealMods.currencyBonus || 0) * 100);
+    prepSealsStripEl.classList.toggle("hidden", !runicSealsOpen);
+    if (prepSealsTextEl) {
+      prepSealsTextEl.textContent = `❖ RUNIC SEALS: ${sealMods.count}/${meta.getSealCatalog().length} (+${bonusPct}% ${sym})`;
+    }
+  }
+
+  if (menuBestTimeEl) menuBestTimeEl.textContent = formatTime(stats.bestTime);
+  if (menuHighestLevelEl) menuHighestLevelEl.textContent = `LV ${stats.highestLevel}`;
+  if (menuBestKillsEl) menuBestKillsEl.textContent = String(stats.bestKills);
+  if (menuTotalKillsEl) menuTotalKillsEl.textContent = String(stats.totalKills);
+  if (menuTotalRunsEl) menuTotalRunsEl.textContent = String(stats.totalRuns);
+  if (menuBossesEl) menuBossesEl.textContent = String(stats.bossesDefeated);
   renderCampaignBox(menuCampaignBoxEl, "menu");
 
   const savedRun = storage.loadSavedRun();
   if (resumeBtn) {
     if (savedRun && savedRun.summary) {
       const s = savedRun.summary;
-      const stagePart = s.endlessMode
-        ? "∞"
-        : `STG ${(s.stageIndex || 0) + 1}/${Math.max(1, s.stageTotal || 11)}`;
-      resumeBtn.textContent = `▸ [ENTER] RESUME RUN (${formatTime(s.elapsedTime || 0)} • LV ${s.level || 1} • ${stagePart})`;
+      const totalStg = Math.max(1, s.stageTotal || WAVE_CONFIG.timeline.length || 11);
+      const stgIdx = Math.max(0, s.stageIndex || 0);
+      const stagePart = s.endlessMode ? "∞" : `S${stgIdx + 1}/${totalStg}`;
+      const singerTag = IS_FULL_EDITION && s.singerName ? ` · ${s.singerName}` : "";
+      resumeBtn.innerHTML = `<span>RESUME RUN</span><span class="kal-btn-sub">${formatTime(s.elapsedTime || 0)}${singerTag} · ${stagePart}</span>`;
       resumeBtn.classList.remove("hidden");
     } else {
       resumeBtn.classList.add("hidden");
     }
   }
+
+  renderSingerPicker();
+  renderBookPicker();
+  updateMenuConfigSummary();
+  syncDemoStoreUi();
   resetMenuOverwriteArm();
+  resetPrepOverwriteArm();
   applyPlayerCosmetic();
+}
+
+function getDemoStoreAction() {
+  const cfg = DEMO_STORE_CONFIG || {};
+  const url = String(cfg.steamUrl || cfg.itchUrl || "").trim();
+  const status = String(cfg.status || "coming_soon").toLowerCase();
+  if (url && status === "wishlist") {
+    return {
+      url,
+      menuLabel: "❖ WISHLIST ON STEAM",
+      vicLabel: "❖ WISHLIST ON STEAM (BOOKS I–III)",
+      shortLabel: "WISHLIST",
+    };
+  }
+  if (url && status === "live") {
+    return {
+      url,
+      menuLabel: "❖ GET FULL EDITION",
+      vicLabel: "❖ GET FULL EDITION (BOOKS I–III)",
+      shortLabel: "FULL EDITION",
+    };
+  }
+  return {
+    url: "",
+    menuLabel: "❖ FULL EDITION · BOOKS I–III",
+    vicLabel: "❖ FULL EDITION · COMING SOON",
+    shortLabel: "FULL EDITION",
+  };
+}
+
+function openDemoStoreLink(feedbackEl = null) {
+  const action = getDemoStoreAction();
+  if (action.url) {
+    window.open(action.url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (feedbackEl) {
+    feedbackEl.textContent =
+      "❖ Full Edition (Books I–III) coming soon to Steam & itch.io — your STU1 save carries over.";
+  }
+}
+
+function syncDemoStoreUi() {
+  const showDemo = !IS_FULL_EDITION;
+  const action = getDemoStoreAction();
+  if (menuFullBtn) {
+    menuFullBtn.classList.toggle("hidden", !showDemo);
+    if (showDemo) menuFullBtn.textContent = action.menuLabel;
+  }
+  if (prepDemoStripEl) {
+    prepDemoStripEl.classList.toggle("hidden", !showDemo);
+  }
+  if (prepFullBtn && showDemo) {
+    prepFullBtn.textContent = action.shortLabel;
+  }
 }
 
 function renderVolumeBar(volume, muted) {
@@ -1345,7 +2479,7 @@ function renderVolumeBar(volume, muted) {
   const filled = Math.round(Math.max(0, Math.min(1, volume)) * steps);
   const bar = "█".repeat(filled) + "░".repeat(steps - filled);
   const pct = Math.round(Math.max(0, Math.min(1, volume)) * 100);
-  return muted ? `${bar} ${pct}% (MUTE)` : `${bar} ${pct}%`;
+  return muted ? `${bar} OFF` : `${bar} ${pct}%`;
 }
 
 function buildSettingsOptionButtons() {
@@ -1459,13 +2593,14 @@ function updateSettingsUi() {
     setScanlinesBtn.textContent = on ? "▸ CRT SCANLINES: ON" : "▸ CRT SCANLINES: OFF";
     setScanlinesBtn.classList.toggle("primary", on);
   }
+  syncDesktopDisplayUi();
 
-  setMuteBtn.textContent = s.muted ? "▸ [×] SFX: MUTED" : "▸ [♪] SFX: ON";
+  setMuteBtn.textContent = s.muted ? "× SFX" : "♪ SFX";
   setMuteBtn.classList.toggle("primary", !s.muted);
   setVolBarEl.textContent = renderVolumeBar(s.volume, s.muted);
   setVolBarEl.classList.toggle("muted", s.muted);
   if (setMusicMuteBtn) {
-    setMusicMuteBtn.textContent = s.musicMuted ? "▸ [×] MUSIC: MUTED" : "▸ [♪] MUSIC: ON";
+    setMusicMuteBtn.textContent = s.musicMuted ? "× MUS" : "♪ MUS";
     setMusicMuteBtn.classList.toggle("primary", !s.musicMuted);
   }
   if (setMusicVolBarEl) {
@@ -1536,7 +2671,7 @@ function toggleMetaEnabledUi() {
   applyMetaToCurrentRun();
   updateMenuStatsUi();
   renderMetaShop();
-  audio.playUiClick();
+  audio.playUiClick("toggle");
   setMetaFeedback(
     nextEnabled
       ? "✓ Meta bonuses ON — purchased upgrades apply to runs."
@@ -1546,21 +2681,71 @@ function toggleMetaEnabledUi() {
 }
 
 // --- KOKOELMA- & SONGBOOK-IKKUNA (#compendium-modal) ---
+function resetRunoEggState() {
+  runoOverscrollCount = 0;
+  runoRevealed = false;
+  runoTouchStartY = null;
+}
+
+function appendRunoLCardIfRevealed() {
+  if (!runoRevealed || selectedCompMode !== "songbook" || !compListEl) return;
+  if (compListEl.querySelector(".runo-unwritten")) return;
+  const card = document.createElement("div");
+  card.className = "lore-card runo-unwritten";
+  card.innerHTML = `
+    <div class="lore-glyph" aria-hidden="true"><span>L</span></div>
+    <div class="lore-body">
+      <div class="lore-top">
+        <span class="lore-name">[L] · THE SINGER DEPARTS</span>
+      </div>
+      <div class="lore-verse">The copper boat is launched.<br/>The kantele remains on the shore.<br/>Sing on.</div>
+    </div>
+  `;
+  compListEl.appendChild(card);
+}
+
+function isCompBodyAtBottom() {
+  if (!compBodyEl) return false;
+  return compBodyEl.scrollTop + compBodyEl.clientHeight >= compBodyEl.scrollHeight - 5;
+}
+
+function registerRunoOverscroll() {
+  if (gameState !== "compendium" || selectedCompMode !== "songbook" || runoRevealed) return;
+  if (!isCompBodyAtBottom()) return;
+  const now = performance.now();
+  if (now - runoLastBumpAt < 200) return;
+  runoLastBumpAt = now;
+  runoOverscrollCount += 1;
+  if (runoOverscrollCount >= 3) {
+    runoRevealed = true;
+    appendRunoLCardIfRevealed();
+    audio.unlock();
+    audio.playEggRunoBell();
+    if (compBodyEl) {
+      compBodyEl.scrollTop = compBodyEl.scrollHeight;
+    }
+  }
+}
+
 function setCompendiumMode(mode) {
   const next = mode === "songbook" ? "songbook" : "deeds";
   if (selectedCompMode === next) return;
   selectedCompMode = next;
+  if (next !== "songbook") {
+    resetRunoEggState();
+  }
   compFeedbackEl.textContent = "";
   renderCompendiumModal();
 }
 
 function renderSongbookView(sbSummary) {
-  if (compHeadingEl) compHeadingEl.textContent = "COMPENDIUM // THE SONGBOOK";
-  compHeaderTagEl.textContent = `BOOK I • ${sbSummary.discoveredCount}/${sbSummary.totalCount} (${sbSummary.pct}%)`;
-  compSummaryCountEl.textContent = `BOOK I DISCOVERED: ${sbSummary.discoveredCount}/${sbSummary.totalCount} • ${sbSummary.pct}%`;
+  const scopeLabel = IS_FULL_EDITION ? "BOOKS I–III" : "BOOK I";
+  if (compHeadingEl) compHeadingEl.textContent = "COMPENDIUM · THE SONGBOOK";
+  compHeaderTagEl.textContent = `${scopeLabel} • ${sbSummary.discoveredCount}/${sbSummary.totalCount} (${sbSummary.pct}%)`;
+  compSummaryCountEl.textContent = `${scopeLabel} DISCOVERED: ${sbSummary.discoveredCount}/${sbSummary.totalCount} • ${sbSummary.pct}%`;
   compSummaryCreditsEl.textContent = IS_FULL_EDITION
-    ? "BOOKS I–III // FULL"
-    : "BOOK I // FREE EDITION";
+    ? "BOOKS I–III · FULL EDITION"
+    : "BOOK I · FREE EDITION";
   compSummaryFillEl.style.width = `${sbSummary.pct}%`;
 
   if (compCosmeticBoxEl) compCosmeticBoxEl.classList.add("hidden");
@@ -1624,8 +2809,8 @@ function renderSongbookView(sbSummary) {
         <div class="lore-glyph" aria-hidden="true"><span>?</span></div>
         <div class="lore-body">
           <div class="lore-top">
-            <span class="lore-name">??? // UNDISCOVERED</span>
-            <span class="lore-badge">BOOK I</span>
+            <span class="lore-name">??? · UNDISCOVERED</span>
+            <span class="lore-badge">${item.bookLabel || "BOOK I"}</span>
           </div>
           <div class="lore-role">${item.hint}</div>
         </div>
@@ -1637,7 +2822,7 @@ function renderSongbookView(sbSummary) {
   if (!IS_FULL_EDITION && Array.isArray(sbSummary.sealedBooks) && sbSummary.sealedBooks.length > 0) {
     const div = document.createElement("div");
     div.className = "lore-sealed-divider";
-    div.textContent = "— SEALED VOLUMES // FULL EDITION —";
+    div.textContent = "— SEALED VOLUMES · FULL EDITION —";
     compListEl.appendChild(div);
 
     for (const book of sbSummary.sealedBooks) {
@@ -1648,8 +2833,8 @@ function renderSongbookView(sbSummary) {
         <div class="lore-glyph" aria-hidden="true"><span>${book.glyph || "❖"}</span></div>
         <div class="lore-body">
           <div class="lore-top">
-            <span class="lore-name">${book.title}</span>
-            <span class="lore-badge">[${book.badge}]</span>
+            <span class="lore-name">${cleanUiSep(book.title)}</span>
+            <span class="lore-badge">${cleanUiSep(book.badge)}</span>
           </div>
           <div class="lore-role">${book.role}</div>
           <div class="lore-text">${book.lore}</div>
@@ -1657,7 +2842,30 @@ function renderSongbookView(sbSummary) {
       `;
       compListEl.appendChild(card);
     }
+
+    const demoAction = getDemoStoreAction();
+    const ctaRow = document.createElement("div");
+    ctaRow.className = "lore-demo-cta";
+    const ctaText = document.createElement("span");
+    ctaText.className = "lore-demo-cta-text";
+    ctaText.textContent =
+      DEMO_STORE_CONFIG?.carryOverNote ||
+      "Your progress carries over to the Full Edition.";
+    const ctaBtn = document.createElement("button");
+    ctaBtn.type = "button";
+    ctaBtn.className = "prep-seals-btn";
+    ctaBtn.textContent = demoAction.shortLabel;
+    ctaBtn.addEventListener("click", () => {
+      audio.unlock();
+      audio.playUiClick();
+      openDemoStoreLink(document.getElementById("comp-feedback"));
+    });
+    ctaRow.appendChild(ctaText);
+    ctaRow.appendChild(ctaBtn);
+    compListEl.appendChild(ctaRow);
   }
+
+  appendRunoLCardIfRevealed();
 }
 
 function renderCompendiumModal() {
@@ -1682,7 +2890,7 @@ function renderCompendiumModal() {
     return;
   }
 
-  if (compHeadingEl) compHeadingEl.textContent = "COMPENDIUM // DEEDS";
+  if (compHeadingEl) compHeadingEl.textContent = "COMPENDIUM · DEEDS";
   if (compCosmeticBoxEl) compCosmeticBoxEl.classList.remove("hidden");
   compListEl.classList.remove("songbook-mode");
 
@@ -1767,7 +2975,7 @@ function renderCompendiumModal() {
     compTabsEl.appendChild(btn);
   }
 
-  // Saavutuskortit (lunastamattomat kärjessä yksittäisellä CLAIM-napilla)
+  // Saavutuskortit kategorian luonnollisessa järjestyksessä (lunastamattomat pysyvät omalla paikallaan)
   const horizonLabels = { short: "SHORT", medium: "MID", long: "MASTERY" };
   const items = compendium.getAchievements(selectedCompCategory);
   compListEl.innerHTML = "";
@@ -1792,6 +3000,11 @@ function renderCompendiumModal() {
     const cosmTag = ach.cosmetic
       ? `<span class="ach-cosmetic-tag">GLYPH: ${ach.unlocked ? `${ach.cosmetic.glyph} ${ach.cosmetic.name}` : "?"}</span>`
       : "";
+    const singerDef =
+      ach.unlocksSinger && IS_FULL_EDITION ? SINGERS[ach.unlocksSinger] : null;
+    const singerTag = singerDef
+      ? `<span class="ach-cosmetic-tag">SINGER: ${singerDef.icon} ${singerDef.name.toUpperCase()}</span>`
+      : "";
     const metaTag = `${horizonLabels[ach.horizon] || "GOAL"} • CHAIN: ${(ach.chain || "-").toUpperCase()}`;
     const statusText = ach.claimed ? "CLAIMED" : ach.unclaimed ? "READY" : ach.progressText;
 
@@ -1812,6 +3025,7 @@ function renderCompendiumModal() {
         <div class="ach-tags">
           <span>${metaTag}</span>
           ${cosmTag}
+          ${singerTag}
         </div>
       </div>
     `;
@@ -1821,7 +3035,8 @@ function renderCompendiumModal() {
       claimBtn.type = "button";
       claimBtn.className = "ach-claim-btn";
       const cosmExtra = ach.cosmetic ? ` + GLYPH ${ach.cosmetic.glyph}` : "";
-      claimBtn.textContent = `▸ CLAIM +${ach.rewardCredits} ${sym}${cosmExtra}`;
+      const singerExtra = singerDef ? ` + SINGER ${singerDef.shortName || singerDef.name.toUpperCase()}` : "";
+      claimBtn.textContent = `▸ CLAIM +${ach.rewardCredits} ${sym}${cosmExtra}${singerExtra}`;
       claimBtn.addEventListener("click", () => {
         audio.unlock();
         const res = compendium.claimAchievement(ach.id);
@@ -1833,7 +3048,10 @@ function renderCompendiumModal() {
           const glyphNote = res.cosmetic
             ? ` • Glyph unlocked: ${res.cosmetic.glyph} ${res.cosmetic.name}`
             : "";
-          compFeedbackEl.textContent = `✓ Claimed "${ach.name}" (+${res.rewardCredits} ${sym} • Balance: ${res.currency} ${sym})${glyphNote}`;
+          const singerNote = res.unlockedSinger
+            ? ` • Singer unlocked: ${res.unlockedSinger.icon} ${res.unlockedSinger.name}`
+            : "";
+          compFeedbackEl.textContent = `✓ Claimed "${ach.name}" (+${res.rewardCredits} ${sym} • Balance: ${res.currency} ${sym})${glyphNote}${singerNote}`;
         }
       });
       card.querySelector(".ach-body").appendChild(claimBtn);
@@ -1845,7 +3063,9 @@ function renderCompendiumModal() {
 
 function openCompendiumModal() {
   clearInputs();
+  dismissMenuUnsealedBanner();
   hideAllModals();
+  resetRunoEggState();
   compFeedbackEl.textContent = "";
   renderCompendiumModal();
   compendiumModalEl.classList.add("visible");
@@ -1855,16 +3075,24 @@ function openCompendiumModal() {
 
 function closeCompendiumModal() {
   if (gameState !== "compendium") return;
+  resetRunoEggState();
   compendiumModalEl.classList.remove("visible");
   compFeedbackEl.textContent = "";
   updateMenuStatsUi();
   startMenuEl.classList.add("visible");
   gameState = "menu";
   updateThumbPauseUi();
-  audio.playUiClick();
+  audio.playUiClick("back");
 }
 
 // --- METAKAUPPA ---
+function setMetaShopTab(tab) {
+  const next = tab === "seals" && IS_FULL_EDITION ? "seals" : "upgrades";
+  selectedMetaTab = next;
+  hideMetaRefundConfirmation();
+  renderMetaShop();
+}
+
 function renderMetaShop() {
   const sym = META_CONFIG.currencySymbol || "¢";
   const currency = meta.getCurrency();
@@ -1873,8 +3101,76 @@ function renderMetaShop() {
   const maxLevels = meta.getMaxTotalLevels();
   const enabled = meta.isEnabled();
   const items = meta.getShopItems();
+  const sealCatalog = meta.getSealCatalog();
+  const sealMods = meta.getSealModifiers();
 
   metaBalanceTagEl.textContent = `${sym} ${currency}`;
+
+  if (metaModeSwitchEl) {
+    const showSeals = IS_FULL_EDITION && sealCatalog.length > 0 && storage.isMenuUnlocked("seals");
+    metaModeSwitchEl.classList.toggle("hidden", !showSeals);
+    if (!showSeals) selectedMetaTab = "upgrades";
+  }
+  if (metaTabUpgradesBtn) {
+    metaTabUpgradesBtn.textContent = `✦ UPGRADES (${levels}/${maxLevels})`;
+    metaTabUpgradesBtn.classList.toggle("active", selectedMetaTab === "upgrades");
+    metaTabUpgradesBtn.setAttribute("aria-selected", String(selectedMetaTab === "upgrades"));
+  }
+  if (metaTabSealsBtn) {
+    metaTabSealsBtn.textContent = `❖ RUNIC SEALS (${sealMods.count}/${sealCatalog.length})`;
+    metaTabSealsBtn.classList.toggle("active", selectedMetaTab === "seals");
+    metaTabSealsBtn.setAttribute("aria-selected", String(selectedMetaTab === "seals"));
+  }
+  if (metaUpgradesPaneEl) {
+    metaUpgradesPaneEl.classList.toggle("hidden", selectedMetaTab !== "upgrades");
+  }
+  if (metaSealsPaneEl) {
+    metaSealsPaneEl.classList.toggle("hidden", selectedMetaTab !== "seals");
+  }
+
+  if (metaSealsSummaryEl) {
+    const bonusPct = Math.round((sealMods.currencyBonus || 0) * 100);
+    metaSealsSummaryEl.textContent = `▸ Active Seals: ${sealMods.count}/${sealCatalog.length} • Bonus Credits: +${bonusPct}% ${sym}`;
+  }
+  if (metaSealsListEl) {
+    metaSealsListEl.innerHTML = "";
+    for (const seal of sealCatalog) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `seal-card${seal.active ? " active" : ""}`;
+      btn.style.setProperty("--accent", seal.color || PALETTE.dangerOrange);
+      btn.innerHTML = `
+        <span class="meta-icon" aria-hidden="true">${seal.icon}</span>
+        <span class="meta-body">
+          <span class="meta-top">
+            <span class="meta-name">${seal.name}</span>
+            <span class="meta-cost">${seal.active ? `ACTIVE • ${seal.rewardLabel}` : `OFF • ${seal.rewardLabel}`}</span>
+          </span>
+          <span class="meta-desc">${seal.desc}</span>
+        </span>
+      `;
+      btn.addEventListener("click", () => {
+        audio.unlock();
+        const res = meta.toggleSeal(seal.id);
+        if (res.ok) {
+          audio.playUiClick();
+          setMetaFeedback(
+            res.active
+              ? `✓ ${seal.name} ACTIVATED (${seal.rewardLabel} on next run).`
+              : `✓ ${seal.name} deactivated.`,
+            false
+          );
+          updateMenuStatsUi();
+          renderMetaShop();
+        }
+      });
+      metaSealsListEl.appendChild(btn);
+    }
+  }
+  if (metaSealsClearBtn) {
+    metaSealsClearBtn.classList.toggle("disabled", sealMods.count <= 0);
+  }
+
   metaToggleBtn.textContent = enabled
     ? "▸ [T] META BONUSES: ON"
     : "▸ [T] META BONUSES: OFF (0-META CHALLENGE)";
@@ -1950,15 +3246,28 @@ function renderMetaShop() {
     metaListEl.appendChild(btn);
   }
 
-  metaRefundAskBtn.textContent = `▸ [X] REFUND ALL (100% FREE • +${invested} ${sym})`;
+  metaRefundAskBtn.textContent = metaIronTiresActive
+    ? "▸ [X] THE IRON TIRES"
+    : `▸ [X] REFUND ALL (100% FREE • +${invested} ${sym})`;
   metaRefundAskBtn.classList.toggle("disabled", invested <= 0 && levels <= 0);
 }
 
-function openMetaModal() {
+function openMetaModal({ tab = null, returnTo = "menu" } = {}) {
   clearInputs();
+  dismissMenuUnsealedBanner();
   hideAllModals();
   hideMetaRefundConfirmation();
+  metaVisitRefundCount = 0;
+  metaIronTiresActive = false;
   setMetaFeedback("");
+  metaReturnState = returnTo === "prepare" ? "prepare" : "menu";
+  if (tab) {
+    selectedMetaTab = tab === "seals" && IS_FULL_EDITION && storage.isMenuUnlocked("seals") ? "seals" : "upgrades";
+  }
+  if (metaBackBtn) {
+    metaBackBtn.textContent =
+      metaReturnState === "prepare" ? "▸ [ESC] BACK TO PREPARE" : "▸ [ESC] BACK TO MAIN MENU";
+  }
   renderMetaShop();
   metaModalEl.classList.add("visible");
   gameState = "meta";
@@ -1969,12 +3278,20 @@ function closeMetaModal() {
   if (gameState !== "meta") return;
   metaModalEl.classList.remove("visible");
   hideMetaRefundConfirmation();
+  metaVisitRefundCount = 0;
+  metaIronTiresActive = false;
   setMetaFeedback("");
   updateMenuStatsUi();
-  startMenuEl.classList.add("visible");
-  gameState = "menu";
+  if (metaReturnState === "prepare" && prepareModalEl) {
+    prepareModalEl.classList.add("visible");
+    gameState = "prepare";
+  } else {
+    startMenuEl.classList.add("visible");
+    gameState = "menu";
+  }
+  metaReturnState = "menu";
   updateThumbPauseUi();
-  audio.playUiClick();
+  audio.playUiClick("back");
 }
 
 // --- PIILOTETTU BOTTISTUDIO (10 napautusta [v1.1]-tunnisteeseen) ---
@@ -2178,31 +3495,67 @@ function consumeWaveEvents(events) {
   if (!Array.isArray(events) || events.length === 0) return;
   for (const ev of events) {
     const isVerse = ev.kind === "boss_death";
-    const label = isVerse && ev.subtitle
-      ? `« ${ev.subtitle} »`
-      : ev.subtitle
-        ? `${ev.title} • ${ev.subtitle}`
-        : ev.title;
-    showStageNotice(label, ev.color || PALETTE.weaponIce, ev.duration || 3.2, isVerse);
+    let subtitle = ev.subtitle || "";
+    let duration = ev.duration || 3.2;
+
+    if (ev.kind === "stage" || ev.kind === "boss_stage") {
+      const curStage = waves.getCurrentStage();
+      if (curStage && curStage.hintVerse) {
+        const visits = stageVerseVisitCount.get(curStage.id) || 0;
+        stageVerseVisitCount.set(curStage.id, visits + 1);
+        const runParity = storage.getStats().totalRuns || 0;
+        if ((runParity + visits) % 2 === 0) {
+          subtitle = curStage.hintVerse;
+        }
+      }
+      duration = Math.max(5.2, duration + 2.0);
+    } else if (isVerse) {
+      duration = Math.max(5.5, duration + 1.5);
+    }
+
+    const cleanTitle = cleanUiSep(ev.title);
+    const label = isVerse && subtitle
+      ? `« ${subtitle} »`
+      : subtitle
+        ? `${cleanTitle} • ${subtitle}`
+        : cleanTitle;
+    showStageNotice(label, ev.color || PALETTE.weaponIce, duration, isVerse);
   }
 }
 
 function updateWeaponHud() {
-  let key = "";
   const lvls = upgrades.weaponLevels;
   const evos = upgrades.evolutions;
-  for (const id in lvls) {
-    const lv = lvls[id];
-    if (lv > 0) key += `${id}:${lv}:${evos[id] ? 1 : 0}|`;
+  const refs = upgrades.reforges || {};
+  let changed = weaponHudDirty;
+  for (let i = 0; i < WEAPON_IDS_LIST.length; i++) {
+    const id = WEAPON_IDS_LIST[i];
+    const lv = lvls[id] || 0;
+    const ev = evos[id] || null;
+    const rf = refs[id] || null;
+    if (prevWpnLv[i] !== lv || prevWpnEvo[i] !== ev || prevWpnRef[i] !== rf) {
+      prevWpnLv[i] = lv;
+      prevWpnEvo[i] = ev;
+      prevWpnRef[i] = rf;
+      changed = true;
+    }
   }
-  if (key === lastWeaponHudKey) return;
-  lastWeaponHudKey = key;
+  if (!changed) return;
+  weaponHudDirty = false;
   const active = weapons.getActiveWeapons();
 
   hudWeaponsEl.innerHTML = active
     .map((w) => {
-      const cls = w.evolved ? "hud-wpn evolved" : "hud-wpn";
-      const title = w.evolved ? `${w.name} (EVOLUTION)` : `${w.name} Lv ${w.level}`;
+      const cls = w.reforged
+        ? "hud-wpn evolved reforged"
+        : w.evolved
+          ? "hud-wpn evolved"
+          : "hud-wpn";
+      const title = w.reforged
+        ? `${w.name} (SAMPO REFORGE)`
+        : w.evolved
+          ? `${w.name} (EVOLUTION)`
+          : `${w.name} Lv ${w.level}`;
       return `<span class="${cls}" style="--accent:${w.color}" title="${title}">${w.icon}${w.level}</span>`;
     })
     .join("");
@@ -2214,9 +3567,26 @@ function quantizeWidth(ratio) {
 }
 
 function updateStatusHud() {
+  const hexCaster = enemies.getActiveHexCantor ? enemies.getActiveHexCantor() : null;
+  const hasHexBrand = Boolean(hexCaster);
   const hasOverdrive = sim.overdriveTimer > 0;
+  const hasSampo = sim.sampoShardTimer > 0;
+  const hasEcho = Boolean(sim.echoMirror && sim.echoMirror.timer > 0);
+  const topAnchor =
+    sim.sinkingAnchors && sim.sinkingAnchors.length > 0
+      ? sim.sinkingAnchors[sim.sinkingAnchors.length - 1]
+      : null;
+  const hasAnchor = Boolean(topAnchor && topAnchor.timer > 0);
+  const hasSurgeBuff = sim.surgeBuffTimer > 0;
   const hasNotice = Boolean(fieldNotice && fieldNotice.timer > 0);
-  const visible = hasOverdrive || hasNotice;
+  const visible =
+    hasHexBrand ||
+    hasOverdrive ||
+    hasSampo ||
+    hasEcho ||
+    hasAnchor ||
+    hasSurgeBuff ||
+    hasNotice;
 
   if (hudCache.statusVisible !== visible) {
     hudCache.statusVisible = visible;
@@ -2228,16 +3598,99 @@ function updateStatusHud() {
   let accent;
   let label;
 
-  if (hasOverdrive) {
+  if (hasHexBrand) {
+    const brandCd = Math.max(0.1, hexCaster.cfg?.brandCooldown || 2.8);
+    const ratio =
+      hexCaster.windupTimer > 0
+        ? 1
+        : Math.max(0.05, Math.min(1, 1 - (hexCaster.brandTimer || 0) / brandCd));
+    widthStr = quantizeWidth(ratio);
+    accent = hexCaster.windupTimer > 0 ? PALETTE.dangerWarning : PALETTE.dangerOrange;
+    const buffTail = hasOverdrive
+      ? `  │  » ${sim.overdriveTimer.toFixed(1)}s`
+      : hasSampo
+        ? `  │  ✧ ${sim.sampoShardTimer.toFixed(1)}s`
+        : "";
+    label = `§ BRANDED · SLAY HEX-CANTOR (§) TO CLEANSE${buffTail}`;
+  } else if (hasOverdrive && hasSampo) {
+    const ratio = Math.min(
+      sim.overdriveTimer / Math.max(0.1, sim.overdriveMaxDuration),
+      sim.sampoShardTimer / Math.max(0.1, sim.sampoShardMaxDuration)
+    );
+    widthStr = quantizeWidth(ratio);
+    accent = PALETTE.goldBright;
+    label = `» ${sim.overdriveTimer.toFixed(1)}s  │  ✧ SAMPO ${sim.sampoShardTimer.toFixed(1)}s`;
+  } else if (hasOverdrive && hasEcho) {
+    const ratio = Math.min(
+      sim.overdriveTimer / Math.max(0.1, sim.overdriveMaxDuration),
+      sim.echoMirror.timer / Math.max(0.1, sim.echoMirror.maxDuration)
+    );
+    widthStr = quantizeWidth(ratio);
+    accent = PALETTE.weaponIce;
+    label = `» ${sim.overdriveTimer.toFixed(1)}s  │  ◈ ECHO ${sim.echoMirror.timer.toFixed(1)}s`;
+  } else if (hasSampo) {
+    const ratio = sim.sampoShardTimer / Math.max(0.1, sim.sampoShardMaxDuration);
+    widthStr = quantizeWidth(ratio);
+    if (hasNotice && fieldNotice.itemId !== "sampo_shard") {
+      accent = fieldNotice.color;
+      label = `✧ ${sim.sampoShardTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
+    } else if (hasAnchor) {
+      accent = PALETTE.goldBright;
+      label = `✧ SAMPO ${sim.sampoShardTimer.toFixed(1)}s  │  ╩ ANCHOR ${topAnchor.timer.toFixed(1)}s`;
+    } else if (hasEcho) {
+      accent = PALETTE.goldBright;
+      label = `✧ SAMPO ${sim.sampoShardTimer.toFixed(1)}s  │  ◈ ECHO ${sim.echoMirror.timer.toFixed(1)}s`;
+    } else {
+      accent = sim.sampoShardTimer <= 2.0 ? PALETTE.weaponSpark : PALETTE.goldBright;
+      label = `✧ SAMPO SHARD ${sim.sampoShardTimer.toFixed(1)}s • +25% DMG • +35% XP`;
+    }
+  } else if (hasOverdrive) {
     const ratio = sim.overdriveTimer / Math.max(0.1, sim.overdriveMaxDuration);
     widthStr = quantizeWidth(ratio);
     if (hasNotice && fieldNotice.itemId !== "overdrive") {
       accent = fieldNotice.color;
       label = `» ${sim.overdriveTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
+    } else if (hasSurgeBuff) {
+      accent = sim.surgeBuffColor || PALETTE.weaponIce;
+      label = `» ${sim.overdriveTimer.toFixed(1)}s  │  ${sim.surgeBuffLabel} ${sim.surgeBuffTimer.toFixed(1)}s`;
     } else {
       accent = sim.overdriveTimer <= 2.0 ? PALETTE.weaponSpark : PALETTE.weaponIce;
       const tempoTag = (FIELD_ITEMS.overdrive.shortName || "GALE-TEMPO").toUpperCase();
       label = `» ${tempoTag} ${sim.overdriveTimer.toFixed(1)}s • +35% SPEED & RATE`;
+    }
+  } else if (hasEcho) {
+    const ratio = sim.echoMirror.timer / Math.max(0.1, sim.echoMirror.maxDuration);
+    widthStr = quantizeWidth(ratio);
+    if (hasNotice && fieldNotice.itemId !== "echo_mirror") {
+      accent = fieldNotice.color;
+      label = `◈ ${sim.echoMirror.timer.toFixed(1)}s  │  ${fieldNotice.text}`;
+    } else if (hasSurgeBuff) {
+      accent = sim.surgeBuffColor || PALETTE.weaponIce;
+      label = `◈ ${sim.echoMirror.timer.toFixed(1)}s  │  ${sim.surgeBuffLabel} ${sim.surgeBuffTimer.toFixed(1)}s`;
+    } else {
+      accent = sim.echoMirror.timer <= 2.0 ? PALETTE.weaponSpark : (FIELD_ITEMS.echo_mirror?.color || "#38bdf8");
+      const wName = sim.echoMirror.weaponName ? ` • ${sim.echoMirror.weaponName.toUpperCase()}` : "";
+      label = `◈ ECHO MIRROR ${sim.echoMirror.timer.toFixed(1)}s${wName}`;
+    }
+  } else if (hasAnchor) {
+    const ratio = topAnchor.timer / Math.max(0.1, topAnchor.maxDuration);
+    widthStr = quantizeWidth(ratio);
+    if (hasNotice && fieldNotice.itemId !== "sinking_anchor") {
+      accent = fieldNotice.color;
+      label = `╩ ${topAnchor.timer.toFixed(1)}s  │  ${fieldNotice.text}`;
+    } else {
+      accent = topAnchor.timer <= 1.8 ? PALETTE.weaponSpark : "#5eead4";
+      label = `╩ SINKING ANCHOR ${topAnchor.timer.toFixed(1)}s • SLOW FIELD`;
+    }
+  } else if (hasSurgeBuff) {
+    const ratio = sim.surgeBuffTimer / Math.max(0.1, sim.surgeBuffMaxDuration || 1);
+    widthStr = quantizeWidth(ratio);
+    if (hasNotice) {
+      accent = fieldNotice.color;
+      label = `${sim.surgeBuffLabel} ${sim.surgeBuffTimer.toFixed(1)}s  │  ${fieldNotice.text}`;
+    } else {
+      accent = sim.surgeBuffColor || PALETTE.weaponIce;
+      label = `${sim.surgeBuffLabel} ${sim.surgeBuffTimer.toFixed(1)}s`;
     }
   } else {
     const noticeRatio = fieldNotice.timer / Math.max(0.1, fieldNotice.maxTimer);
@@ -2332,15 +3785,53 @@ function updateBossHud() {
   }
 
   const widthStr = isWarning ? "100%" : quantizeWidth(banner.hp / Math.max(1, banner.maxHp));
-  const stateTag =
-    banner.shieldPylons > 0
+  const activeBossObj = enemies.getActiveBoss();
+  const jawPillars =
+    activeBossObj?.bossArchetype === "pike" && activeBossObj.shieldActive
+      ? enemies.countJawbonePillarsForBoss(activeBossObj.id)
+      : 0;
+  const swanDived =
+    activeBossObj?.bossArchetype === "swan" &&
+    (activeBossObj.aiState === "submerged" || activeBossObj.aiState === "emerge_windup");
+  const isSampo = activeBossObj?.bossArchetype === "sampo";
+  const sampoStateTag = isSampo
+    ? banner.finalVerseActive
+      ? ` [P3 FINAL VERSE • ♪ ${banner.finalVerseCount}/${banner.finalVerseTarget}]`
+      : banner.sampoPhase === 2
+        ? banner.sampoPillarsLeft > 0
+          ? ` [P2 GRAIN • PILLARS ╫×${banner.sampoPillarsLeft}]`
+          : banner.stunned
+            ? " [P2 GRAIN • STUNNED]"
+            : " [P2 GRAIN]"
+        : banner.breakerPadsLeft > 0
+          ? ` [P1 SALT • PADS ◈×${banner.breakerPadsLeft}]`
+          : banner.stunned
+            ? " [P1 SALT • STUNNED]"
+            : " [P1 SALT]"
+    : "";
+  const stateTag = isSampo
+    ? sampoStateTag
+    : banner.shieldPylons > 0
       ? ` [SHIELD ╫×${banner.shieldPylons}]`
-      : banner.stunned
-        ? " [STUNNED 1.5x]"
-        : "";
+      : jawPillars > 0
+        ? ` [SHIELD ╥×${jawPillars}]`
+        : banner.breakerPadsLeft > 0
+          ? ` [PADS ◈×${banner.breakerPadsLeft}]`
+          : swanDived
+            ? activeBossObj.emergeRevealed
+              ? " [BREACH MARKED]"
+              : " [DIVED • STAND ON ▒]"
+            : banner.stunned
+              ? " [STUNNED]"
+              : banner.enraged
+                ? " [ENRAGED]"
+                : "";
+  const isMulti = banner.bossCount > 1 && Array.isArray(banner.segments);
   const label = isWarning
-    ? `▲ WARNING // ${banner.bossName} INCOMING [${banner.timeLeft.toFixed(1)}s] ▲`
-    : `[BOSS] ${banner.bossName}${stateTag}  HP ${banner.hp}/${banner.maxHp}`;
+    ? `▲ WARNING · ${banner.bossName} INCOMING [${banner.timeLeft.toFixed(1)}s] ▲`
+    : isMulti
+      ? `[BOSS] ${banner.bossName}  ${banner.segments.map((s) => `${s.name} ${s.hp}`).join(" │ ")}`
+      : `[BOSS] ${banner.bossName}${stateTag}  HP ${banner.hp}/${banner.maxHp}`;
 
   if (hudCache.bossWidth !== widthStr) {
     hudCache.bossWidth = widthStr;
@@ -2367,9 +3858,19 @@ function renderHeartsHtml(hp, maxHp) {
 }
 
 function updateHud() {
-  const hpKey = `${player.hp}/${player.maxHp}`;
-  if (hudCache.hp !== hpKey) {
-    hudCache.hp = hpKey;
+  const prevHp = hudCache.hp;
+  const prevStatusVis = hudCache.statusVisible;
+  const prevStageVis = hudCache.stageVisible;
+  const prevStageVerse = hudCache.stageIsVerse;
+  const prevStageLbl = hudCache.stageLabel;
+  const prevAchVis = hudCache.achVisible;
+  const prevBossVis = hudCache.bossVisible;
+  const prevHudSurgeVis = hudCache.hudSurgeVisible;
+
+  if (hudCache.hpNum !== player.hp || hudCache.maxHpNum !== player.maxHp) {
+    hudCache.hpNum = player.hp;
+    hudCache.maxHpNum = player.maxHp;
+    hudCache.hp = `${player.hp}/${player.maxHp}`;
     if (hudHeartsEl) {
       hudHeartsEl.innerHTML = renderHeartsHtml(player.hp, player.maxHp);
       hudHeartsEl.setAttribute("aria-label", `HP ${player.hp} of ${player.maxHp}`);
@@ -2392,19 +3893,27 @@ function updateHud() {
     hudLvEl.classList.toggle("beaten", lvBeat);
   }
 
-  const baseTime = waves.endlessMode
-    ? `∞ ${formatTime(sim.elapsedTime)}`
-    : formatTime(sim.elapsedTime);
+  const wholeSec = Math.max(0, Math.floor(sim.elapsedTime));
+  const isEndless = Boolean(waves.endlessMode);
   const showBotBadge = liveBotActive && !liveBotHideBadge;
-  const speedTag = showBotBadge
-    ? ` [BOT ${timeScale}x]`
-    : !liveBotActive && timeScale !== 1
-      ? ` [${timeScale}x]`
-      : "";
-  const timeText = `${baseTime}${speedTag}`;
-  if (hudCache.time !== timeText) {
-    hudCache.time = timeText;
-    hudTimeEl.textContent = timeText;
+  const isBotTime = !isEndless && (showBotBadge || (!liveBotActive && timeScale !== 1));
+  if (
+    hudCache.timeSec !== wholeSec ||
+    hudCache.timeEndless !== isEndless ||
+    hudCache.timeBot !== isBotTime
+  ) {
+    hudCache.timeSec = wholeSec;
+    const baseTime = isEndless ? `∞ ${formatTime(wholeSec)}` : formatTime(wholeSec);
+    const speedTag = showBotBadge
+      ? ` [BOT ${timeScale}x]`
+      : !liveBotActive && timeScale !== 1
+        ? ` [${timeScale}x]`
+        : "";
+    const timeText = `${baseTime}${speedTag}`;
+    if (hudCache.time !== timeText) {
+      hudCache.time = timeText;
+      hudTimeEl.textContent = timeText;
+    }
   }
 
   const timeBeat = runBaselineBestTime > 0 && sim.elapsedTime > runBaselineBestTime;
@@ -2423,28 +3932,29 @@ function updateHud() {
     if (hudTimeBestEl) hudTimeBestEl.classList.toggle("beaten", timeBeat);
   }
 
-  const isEndless = Boolean(waves.endlessMode);
   if (hudCache.timeEndless !== isEndless) {
     hudCache.timeEndless = isEndless;
     hudTimeEl.classList.toggle("endless", isEndless);
   }
-
-  const isBotTime = !isEndless && (showBotBadge || (!liveBotActive && timeScale !== 1));
   if (hudCache.timeBot !== isBotTime) {
     hudCache.timeBot = isBotTime;
     hudTimeEl.classList.toggle("bot", isBotTime);
   }
 
-  const killsText = `KO ${weapons.kills}`;
-  if (hudCache.kills !== killsText) {
-    hudCache.kills = killsText;
-    hudKillsEl.textContent = killsText;
+  if (hudCache.killsNum !== weapons.kills) {
+    hudCache.killsNum = weapons.kills;
+    hudCache.kills = `KO ${weapons.kills}`;
+    hudKillsEl.textContent = hudCache.kills;
   }
 
-  const xpWidth = quantizeWidth(upgrades.xp / Math.max(1, upgrades.xpToNext));
-  if (hudCache.xpWidth !== xpWidth) {
-    hudCache.xpWidth = xpWidth;
-    xpBarFillEl.style.width = xpWidth;
+  if (hudCache.xpVal !== upgrades.xp || hudCache.xpMax !== upgrades.xpToNext) {
+    hudCache.xpVal = upgrades.xp;
+    hudCache.xpMax = upgrades.xpToNext;
+    const xpWidth = quantizeWidth(upgrades.xp / Math.max(1, upgrades.xpToNext));
+    if (hudCache.xpWidth !== xpWidth) {
+      hudCache.xpWidth = xpWidth;
+      xpBarFillEl.style.width = xpWidth;
+    }
   }
 
   updateProgressHud();
@@ -2454,6 +3964,19 @@ function updateHud() {
   updateAchHud();
   updateBossHud();
   updateThumbPauseUi();
+  if (
+    !grid.hudTopRows ||
+    prevHp !== hudCache.hp ||
+    prevStatusVis !== hudCache.statusVisible ||
+    prevStageVis !== hudCache.stageVisible ||
+    prevStageVerse !== hudCache.stageIsVerse ||
+    prevStageLbl !== hudCache.stageLabel ||
+    prevAchVis !== hudCache.achVisible ||
+    prevBossVis !== hudCache.bossVisible ||
+    prevHudSurgeVis !== hudCache.hudSurgeVisible
+  ) {
+    syncHudSafeTopRows();
+  }
 }
 
 function updateProgressHud() {
@@ -2480,24 +4003,38 @@ function updateProgressHud() {
     progressBarWrapEl.classList.toggle("beaten", timeBeat);
   }
 
-  // Pomomerkit kampanjajanalla (piilotetaan Endless-tilassa)
-  const bossStages = layout.bossStages;
+  // Pomomerkit kampanjajanalla (skaalautuu valittuun kirjaan, piilotetaan Endless-tilassa)
+  const span = getRunCampaignSpan();
+  const bossStages = span.stages.filter((s) => s.isBoss);
   const currentStageIdx = waves.stageIndex || 0;
   const clearedAll = Boolean(waves.completedTimeline || isEndless);
-  const bossKey = isEndless ? -1 : clearedAll ? 999 : currentStageIdx;
+  const bossKey = isEndless ? -1 : `${sim.bookMode}:${clearedAll ? 999 : currentStageIdx}`;
 
   if (hudCache.progBossKey !== bossKey && progressBossPipsEl) {
     hudCache.progBossKey = bossKey;
     if (isEndless) {
       progressBossPipsEl.innerHTML = "";
     } else {
-      progressBossPipsEl.innerHTML = bossStages
+      const bossHtml = bossStages
         .map((b) => {
           const cleared = clearedAll || currentStageIdx > b.index;
-          const pct = (b.endRatio * 100).toFixed(2);
+          const ratio = (b.endSec - span.startSec) / span.duration;
+          const pct = (Math.max(0, Math.min(1, ratio)) * 100).toFixed(2);
           return `<span class="prog-boss-pip${cleared ? " cleared" : ""}" style="left:${pct}%"></span>`;
         })
         .join("");
+      const showBookDivs = sim.bookMode === "full" && layout.books.length > 1;
+      const bookDivHtml = showBookDivs
+        ? layout.books
+            .slice(0, -1)
+            .map((bk) => {
+              const cleared = clearedAll || currentStageIdx > bk.endIndex;
+              const pct = (bk.endRatio * 100).toFixed(2);
+              return `<span class="prog-book-pip${cleared ? " cleared" : ""}" style="left:${pct}%"></span>`;
+            })
+            .join("")
+        : "";
+      progressBossPipsEl.innerHTML = bossHtml + bookDivHtml;
     }
   }
 
@@ -2522,7 +4059,7 @@ function updateProgressHud() {
 function updateGameOverReviveUi() {
   const sym = META_CONFIG.currencySymbol || "¢";
   if (sandboxRun) {
-    reviveBtn.textContent = "▸ [V] REVIVE DISABLED IN TEST RUN (SANDBOX)";
+    reviveBtn.textContent = "[V] REVIVE OFF (SANDBOX)";
     reviveBtn.classList.add("disabled");
     return;
   }
@@ -2530,36 +4067,49 @@ function updateGameOverReviveUi() {
   const info = meta.getReviveInfo(runRevivesUsed, player.maxHp);
 
   if (info.remaining <= 0) {
-    reviveBtn.textContent = `▸ [V] REVIVE EXHAUSTED (0/${info.maxPerRun} LEFT)`;
+    reviveBtn.textContent = `[V] REVIVE EXHAUSTED (0/${info.maxPerRun})`;
     reviveBtn.classList.add("disabled");
     return;
   }
 
   if (!info.canAfford) {
     const missing = Math.max(1, info.cost - info.currency);
-    reviveBtn.textContent = `▸ [V] REVIVE (+${info.hpRestore} HP • ${info.cost} ${sym} — NEED ${missing} ${sym})`;
+    reviveBtn.textContent = `[V] REVIVE · ${info.cost}${sym} (NEED ${missing}${sym})`;
     reviveBtn.classList.add("disabled");
     return;
   }
 
-  reviveBtn.textContent = `▸ [V] REVIVE (+${info.hpRestore} HP • ${info.cost} ${sym} • ${info.remaining}/${info.maxPerRun})`;
+  reviveBtn.textContent = `[V] REVIVE (+${info.hpRestore} HP · ${info.cost}${sym} · ${info.remaining}/${info.maxPerRun})`;
   reviveBtn.classList.remove("disabled");
 }
 
 function clearInputs() {
   keys.clear();
   pointerActive = false;
-  pointerStart = null;
-  pointerCurrent = null;
+  activePointerId = null;
   surgeQueued = false;
   tapCandidate = null;
 }
 
+function clearPauseTuningFlash() {
+  if (pauseTuningTimer !== null) {
+    clearTimeout(pauseTuningTimer);
+    pauseTuningTimer = null;
+  }
+  if (pauseHeadingEl) {
+    pauseHeadingEl.textContent = "PAUSE · HALTED";
+  }
+  audio.clearMusicSilence();
+}
+
 function hideAllModals() {
   clearModalGuard();
+  clearPauseTuningFlash();
   resetPauseArm();
   resetMenuOverwriteArm();
+  resetPrepOverwriteArm();
   startMenuEl.classList.remove("visible");
+  if (prepareModalEl) prepareModalEl.classList.remove("visible");
   compendiumModalEl.classList.remove("visible");
   metaModalEl.classList.remove("visible");
   if (botModalEl) botModalEl.classList.remove("visible");
@@ -2568,6 +4118,8 @@ function hideAllModals() {
   levelUpEl.classList.remove("visible");
   luWindowEl.classList.remove("gold");
   victoryModalEl.classList.remove("visible");
+  if (vicWindowEl) vicWindowEl.classList.remove("silent-throat");
+  if (vicSilentThroatEl) vicSilentThroatEl.classList.remove("visible");
   gameOverEl.classList.remove("visible");
 }
 
@@ -2609,9 +4161,34 @@ function commitRunProgress({ deferSave = false } = {}) {
     runLevel: upgrades.level,
     runKills: weapons.kills,
     runStageIndex: waves.stageIndex || 0,
-    runClearedTimeline: Boolean(waves.completedTimeline || sim.runVictoryEarned),
+    runClearedTimeline: Boolean(
+      (waves.completedTimeline || sim.runVictoryEarned) &&
+        (sim.bookMode === "full" || !IS_FULL_EDITION)
+    ),
     deferSave: true,
   });
+
+  const rawResDelta =
+    deltaTime * (MENU_PROGRESSION_CONFIG.resonancePerSec ?? 1.0) +
+    deltaKills * (MENU_PROGRESSION_CONFIG.resonancePerKill ?? 0.4) +
+    deltaBosses * (MENU_PROGRESSION_CONFIG.resonancePerBoss ?? 45);
+  if (rawResDelta > 0) {
+    runResonanceEarned += rawResDelta;
+    const wholeResDelta = Math.floor(runResonanceEarned) - runSavedResonance;
+    if (wholeResDelta > 0) {
+      runSavedResonance += wholeResDelta;
+      if (!runSealBrokenThisRun) {
+        const sealRes = storage.advanceMenuSeal(wholeResDelta, {
+          allowBreak: true,
+          deferSave: true,
+        });
+        if (sealRes.brokeSeal) {
+          runSealBrokenThisRun = true;
+          runUnsealedRite = sealRes.brokeSeal;
+        }
+      }
+    }
+  }
 
   const creditCalc = meta.calculateRunCredits({
     runTime: sim.elapsedTime,
@@ -2642,18 +4219,29 @@ function commitRunProgress({ deferSave = false } = {}) {
   };
 }
 
-function resetWorldState(metaModsOverride = null) {
+function resetWorldState(metaModsOverride = null, singerId = null, bookModeId = null, sealsOverride = null) {
   upgradeModalMode = "levelup";
   currentChoices = [];
   currentChestInfo = null;
-  lastVictoryBossName = ENEMY_TYPES.boss_colossus.name;
-  lastWeaponHudKey = "";
+  lastVictoryBossName = getFinalTimelineBossName();
+  weaponHudDirty = true;
   hudCache.hp = "";
+  hudCache.hpNum = -1;
+  hudCache.maxHpNum = -1;
+  hudCache.killsNum = -1;
+  hudCache.timeSec = -1;
+  hudCache.xpVal = -1;
+  hudCache.xpMax = -1;
+  hudCache.surgeGlyph = "";
+  hudCache.surgeAccent = "";
   fieldNotice = null;
   stageNotice = null;
   stageNoticeQueue.length = 0;
   achNotice = null;
   achNoticeQueue.length = 0;
+  pauseEggTimestamps.length = 0;
+  echoDeathState = null;
+  resetBossArenaState();
   simAccumulator = 0;
 
   runAwardedCredits = 0;
@@ -2664,11 +4252,29 @@ function resetWorldState(metaModsOverride = null) {
   runSavedTime = 0;
   runSavedKills = 0;
   runSavedBosses = 0;
+  runSealBrokenThisRun = false;
+  runUnsealedRite = null;
+  runResonanceEarned = 0;
+  runSavedResonance = 0;
   perf.spikes.length = 0;
   perf.lastSpike = null;
 
   const activeMods = metaModsOverride || meta.getModifiers();
-  sim.reset(activeMods);
+  const resolvedSingerId = resolveSinger(singerId || getEffectiveSelectedSinger()).id;
+  const resolvedBookId = resolveBookMode(bookModeId || getEffectiveSelectedBook()).id;
+  const activeSeals =
+    sealsOverride !== null
+      ? sealsOverride
+      : metaModsOverride
+        ? metaModsOverride.seals || []
+        : storage.isMenuUnlocked("seals")
+          ? meta.getActiveSeals()
+          : [];
+  sim.reset(activeMods, {
+    singerId: resolvedSingerId,
+    bookMode: resolvedBookId,
+    seals: activeSeals,
+  });
   applyPlayerCosmetic();
 }
 
@@ -2689,6 +4295,7 @@ function startNewRun(opts = null) {
   }
 
   cancelBackgroundSave();
+  pendingMenuUnsealedRite = null;
   sandboxRun = isSandbox;
   const prevStats = storage.getStats();
   runBaselineBestTime = prevStats.bestTime || 0;
@@ -2696,13 +4303,30 @@ function startNewRun(opts = null) {
   runBaselineBestStageIndex = prevStats.bestStageIndex ?? -1;
   runBaselineTimelineCleared = Boolean(prevStats.bestTimelineCleared);
 
+  const activeSingerId = resolveSinger(
+    options.singerId || (options.keepBot ? DEFAULT_SINGER_ID : getEffectiveSelectedSinger())
+  ).id;
+  const activeBookId = resolveBookMode(
+    options.bookMode || (options.keepBot ? DEFAULT_BOOK_MODE : getEffectiveSelectedBook())
+  ).id;
+
   clearInputs();
-  resetWorldState(options.metaModifiers || liveBotMetaOverride || null);
+  resetWorldState(
+    options.metaModifiers || liveBotMetaOverride || null,
+    activeSingerId,
+    activeBookId,
+    Array.isArray(options.seals) ? options.seals : null
+  );
 
   const isZeroMeta = liveBotMetaOverride
     ? (liveBotMetaOverride._totalLevels || 0) === 0
     : !meta.isEnabled() || meta.getTotalUpgradeLevels() === 0;
-  compendium.onRunStart({ isZeroMeta, sandbox: sandboxRun });
+  compendium.onRunStart({
+    isZeroMeta,
+    sandbox: sandboxRun,
+    singerId: activeSingerId,
+    bookMode: activeBookId,
+  });
 
   runActive = true;
   if (!sandboxRun) {
@@ -2717,7 +4341,14 @@ function startNewRun(opts = null) {
   syncGameMusic(true);
   updateThumbPauseUi();
   if (!liveBotActive || timeScale < 4) {
-    audio.playUiClick();
+    audio.playUiClick("confirm");
+  }
+  if (upgrades.pendingLevelUps > 0) {
+    if (liveBotActive) {
+      handleLiveBotUpgrades(null);
+    } else {
+      openUpgradeModal("levelup");
+    }
   }
   updateHud();
 }
@@ -2727,6 +4358,7 @@ function openMainMenu({ keepSavedRun = false } = {}) {
   if (runActive && !sandboxRun) {
     commitRunProgress();
   }
+  const justUnsealed = !sandboxRun ? runUnsealedRite : null;
   if (!keepSavedRun && !sandboxRun) {
     storage.clearSavedRun();
   }
@@ -2737,6 +4369,11 @@ function openMainMenu({ keepSavedRun = false } = {}) {
 
   clearInputs();
   resetWorldState(null);
+  if (justUnsealed) {
+    pendingMenuUnsealedRite = justUnsealed;
+    menuArt.triggerSealPulse(justUnsealed.color);
+    audio.playRiteUnsealed(getSealIndexForRite(justUnsealed));
+  }
   hideAllModals();
   hudWrapEl.classList.add("hidden");
   statusBarWrapEl.classList.remove("visible");
@@ -2753,11 +4390,16 @@ function openMainMenu({ keepSavedRun = false } = {}) {
 
 function buildPauseSummaryText() {
   const info = waves.getStageSummary();
+  const endDisplay = Math.max(1, (info.endStageIndex ?? info.total - 1) + 1);
+  const bookNum = info.index >= 22 ? 3 : info.index >= 11 ? 2 : 1;
+  const bookPrefix = !info.endlessMode && info.total > 11 ? `B${bookNum} ` : "";
   const stageTag = info.endlessMode
     ? `∞ Wave`
-    : `Stage ${info.index + 1}/${Math.max(1, info.total)}`;
+    : `${bookPrefix}Stage ${info.index + 1}/${endDisplay}`;
+  const sealsCount = (sim.sealModifiers?.seals || []).length;
+  const sealTag = sealsCount > 0 ? ` • SEALS ${sealsCount}` : "";
   const botTag = liveBotActive && !liveBotHideBadge ? ` • BOT ${timeScale}x` : "";
-  return `▸ ${stageTag} • Level ${upgrades.level} • KO ${weapons.kills} • HP ${player.hp}/${player.maxHp}${botTag}`;
+  return `▸ ${stageTag} • Level ${upgrades.level} • KO ${weapons.kills} • HP ${player.hp}/${player.maxHp}${sealTag}${botTag}`;
 }
 
 function openPauseMenu({ skipSave = false } = {}) {
@@ -2776,12 +4418,37 @@ function openPauseMenu({ skipSave = false } = {}) {
   updateThumbPauseUi();
   if (!skipSave) {
     saveCurrentRunSnapshot();
+    const hasPikeboneTrigger =
+      sim.singerId === "aino" || (upgrades.weaponLevels.kantele_string || 0) > 0;
+    if (hasPikeboneTrigger) {
+      const now = performance.now();
+      pauseEggTimestamps.push(now);
+      while (pauseEggTimestamps.length > 0 && now - pauseEggTimestamps[0] > 4000) {
+        pauseEggTimestamps.shift();
+      }
+      if (pauseEggTimestamps.length >= 3) {
+        pauseEggTimestamps.length = 0;
+        clearPauseTuningFlash();
+        audio.silenceMusicBriefly(1150);
+        audio.playEggPikeboneScale();
+        if (pauseHeadingEl) {
+          pauseHeadingEl.textContent = "TUNING...";
+        }
+        pauseTuningTimer = setTimeout(() => {
+          pauseTuningTimer = null;
+          if (pauseHeadingEl) {
+            pauseHeadingEl.textContent = "PAUSE · HALTED";
+          }
+        }, 1150);
+      }
+    }
   }
 }
 
 function resumeFromPause() {
   if (gameState !== "paused") return;
   clearInputs();
+  clearPauseTuningFlash();
   resetPauseArm();
   pauseMenuEl.classList.remove("visible");
   gameState = "playing";
@@ -2829,7 +4496,7 @@ function closeSettingsModal() {
     gameState = "menu";
   }
   updateThumbPauseUi();
-  audio.playUiClick();
+  audio.playUiClick("back");
 }
 
 function toggleMuteAndSave() {
@@ -2848,7 +4515,7 @@ function toggleMuteAndSave() {
     const nextSfxMuted = bothStillOff ? false : restoreSfxMuted;
     const nextMusicMuted = bothStillOff ? false : restoreMusicMuted;
     const nextSfxVol = !nextSfxMuted && cur.volume <= 0 ? SETTINGS_CONFIG.defaultVolume : cur.volume;
-    const nextMusicVol = !nextMusicMuted && cur.musicVolume <= 0 ? 0.7 : cur.musicVolume;
+    const nextMusicVol = !nextMusicMuted && cur.musicVolume <= 0 ? (SETTINGS_CONFIG.defaultMusicVolume ?? 0.7) : cur.musicVolume;
     next = storage.updateSettings({
       muted: nextSfxMuted,
       musicMuted: nextMusicMuted,
@@ -2895,7 +4562,7 @@ function toggleMusicMuteAndSave() {
   audio.unlock();
   const cur = storage.getSettings();
   const nextMuted = !cur.musicMuted;
-  const nextVol = !nextMuted && cur.musicVolume <= 0 ? 0.7 : cur.musicVolume;
+  const nextVol = !nextMuted && cur.musicVolume <= 0 ? (SETTINGS_CONFIG.defaultMusicVolume ?? 0.7) : cur.musicVolume;
   const next = storage.updateSettings({ musicMuted: nextMuted, musicVolume: nextVol });
   preMuteAllMemory = null;
   applySettings(next);
@@ -2940,16 +4607,28 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
 
     currentChoices = restored?.choices
       ? restored.choices.map((c) => ({ ...c }))
-      : upgrades.getChestChoices(3);
-    const hasEvolution = currentChoices.some((c) => c.isEvolution);
-    luHeadingEl.textContent = hasEvolution
-      ? "▣ BOSS CHEST // EVOLUTION READY"
-      : "▣ BOSS CHEST // REWARD";
-    luLevelTagEl.textContent = healed > 0 ? `+${healed} HP` : hasEvolution ? "EVOLUTION" : "LOOT";
+      : upgrades.getChestChoices(3, sim.getChestContext(chestInfo));
+    const hasReforge = currentChoices.some((c) => c.isReforge);
+    const hasEvolution = currentChoices.some((c) => c.isEvolution && !c.isReforge);
+    luHeadingEl.textContent = hasReforge
+      ? "❖ SAMPO CHEST · TIER-3 REFORGE"
+      : hasEvolution
+        ? "▣ BOSS CHEST · EVOLUTION READY"
+        : "▣ BOSS CHEST · REWARD";
+    luLevelTagEl.textContent =
+      healed > 0
+        ? `+${healed} HP`
+        : hasReforge
+          ? "REFORGE ❖"
+          : hasEvolution
+            ? "EVOLUTION"
+            : "LOOT";
     const healNote = healed > 0 ? ` (+${healed} HP restored)` : "";
-    luSubtitleEl.textContent = hasEvolution
-      ? `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — weapon evolution unlocked [1-3]`
-      : `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — choose a reward upgrade [1-3]`;
+    luSubtitleEl.textContent = hasReforge
+      ? `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — choose a Tier-3 Sampo Reforge branch [1-3]`
+      : hasEvolution
+        ? `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — weapon evolution unlocked [1-3]`
+        : `▸ ${chestInfo?.bossName || "Boss"} felled${healNote} — choose a reward upgrade [1-3]`;
     if (luVerseEl) {
       const bossEntry = Object.values(ENEMY_TYPES).find(
         (e) => e.isBoss && e.name === chestInfo?.bossName
@@ -2967,7 +4646,7 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
     currentChoices = restored?.choices
       ? restored.choices.map((c) => ({ ...c }))
       : upgrades.getChoices(3);
-    luHeadingEl.textContent = "LEVEL UP // UPGRADE";
+    luHeadingEl.textContent = "LEVEL UP · UPGRADE";
     luLevelTagEl.textContent = `LV ${upgrades.level}`;
     luSubtitleEl.textContent = `▸ Level ${upgrades.level} reached — choose 1 upgrade [1-3]`;
     if (luVerseEl) {
@@ -2976,6 +4655,59 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
     }
   }
 
+  renderUpgradeCards();
+  updateUpgradeRerollUi();
+
+  levelUpEl.classList.add("visible");
+  if (!restored) {
+    saveCurrentRunSnapshot();
+  }
+  updateHud();
+}
+
+function updateUpgradeRerollUi() {
+  if (!luRerollWrapEl || !luRerollBtn) return;
+  const show = IS_FULL_EDITION && upgradeModalMode === "levelup";
+  luRerollWrapEl.classList.toggle("hidden", !show);
+  if (!show) return;
+
+  const left = Math.max(0, upgrades.rerollsLeft || 0);
+  const max = Math.max(0, upgrades.maxRerolls || 0);
+  const hasRerolls = left > 0;
+
+  luRerollBtn.disabled = !hasRerolls;
+  luRerollBtn.classList.toggle("gold-btn", hasRerolls);
+  luRerollBtn.classList.toggle("disabled", !hasRerolls);
+
+  if (hasRerolls) {
+    luRerollBtn.textContent = `▸ [R] REROLL CHOICES (${left} LEFT)`;
+  } else if (max > 0) {
+    luRerollBtn.textContent = `▸ [R] REROLL CHOICES (0/${max} LEFT)`;
+  } else if (!sandboxRun && !meta.isEnabled() && meta.getUpgradeLevel("rerolls") > 0) {
+    luRerollBtn.textContent = "▸ REROLL OFF (0-META CHALLENGE)";
+  } else {
+    luRerollBtn.textContent = "▸ REROLL LOCKED (META SHOP: FATE-WEAVE)";
+  }
+}
+
+function rerollLevelUpChoices() {
+  if (gameState !== "levelup" || upgradeModalMode !== "levelup") return;
+  if (isModalGuarded()) return;
+  if ((upgrades.rerollsLeft || 0) <= 0) return;
+
+  const excludeIds = currentChoices.map((c) => c.id);
+  const next = upgrades.rerollChoices(3, excludeIds);
+  if (!next || next.length === 0) return;
+
+  currentChoices = next;
+  audio.unlock();
+  audio.playUiClick();
+  renderUpgradeCards();
+  updateUpgradeRerollUi();
+  saveCurrentRunSnapshot();
+}
+
+function renderUpgradeCards() {
   luCardsEl.innerHTML = "";
 
   currentChoices.forEach((choice, idx) => {
@@ -2989,11 +4721,16 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
       : "";
     let flavorText = "";
     if (choice.id.startsWith("weapon:")) {
-      flavorText = WEAPONS[choice.id.slice("weapon:".length)]?.flavor || "";
+      const wDef = WEAPONS[choice.id.slice("weapon:".length)];
+      flavorText = wDef?.hint || wDef?.flavor || "";
     } else if (choice.id.startsWith("passive:")) {
       flavorText = PASSIVES[choice.id.slice("passive:".length)]?.flavor || "";
     } else if (choice.id.startsWith("evolution:")) {
-      flavorText = EVOLUTIONS[choice.id.slice("evolution:".length)]?.flavor || "";
+      const eDef = EVOLUTIONS[choice.id.slice("evolution:".length)];
+      flavorText = eDef?.hint || eDef?.flavor || "";
+    } else if (choice.id.startsWith("reforge:")) {
+      const rDef = REFORGES[choice.id.slice("reforge:".length)];
+      flavorText = rDef?.hint || rDef?.flavor || "";
     }
     const flavorHtml = flavorText ? `<span class="lu-flavor">${flavorText}</span>` : "";
 
@@ -3016,12 +4753,6 @@ function openUpgradeModal(mode = "levelup", chestInfo = null, restored = null) {
     });
     luCardsEl.appendChild(btn);
   });
-
-  levelUpEl.classList.add("visible");
-  if (!restored) {
-    saveCurrentRunSnapshot();
-  }
-  updateHud();
 }
 
 function selectUpgrade(index) {
@@ -3038,7 +4769,24 @@ function selectUpgrade(index) {
     compendium.onUpgradeApplied({ choiceId: choice.id, upgrades, weapons })
   );
 
-  if (choice.id.startsWith("evolution:")) {
+  if (choice.id.startsWith("reforge:")) {
+    const refId = choice.id.slice("reforge:".length);
+    const refDef = REFORGES[refId];
+    const refRamp =
+      refDef?.vfx?.reforgeScreenPulse ||
+      refDef?.vfx?.ramp ||
+      "solar_gold";
+    audio.playReforge();
+    particles.spawnReforgeSpectacle(player.x, player.y, refRamp);
+    if (refDef) {
+      showFieldNotice(
+        `❖ REFORGED · ${refDef.name.toUpperCase()} (${refDef.ruleTag || "TIER 3"})`,
+        PALETTE.goldBright,
+        2.6,
+        "reforge"
+      );
+    }
+  } else if (choice.id.startsWith("evolution:")) {
     const evoId = choice.id.slice("evolution:".length);
     const evoRamp =
       EVOLUTIONS[evoId]?.vfx?.evoScreenPulse ||
@@ -3080,14 +4828,14 @@ function selectUpgrade(index) {
   }
 }
 
-function triggerVictoryModal(bossName = ENEMY_TYPES.boss_colossus.name, { fromRestore = false } = {}) {
+function triggerVictoryModal(bossName = getFinalTimelineBossName(), { fromRestore = false } = {}) {
   if (gameState === "victory") return;
   if (liveBotActive) {
     logLiveBotSummary("victory");
     stopLiveBot({ resetSpeed: true, restoreMeta: false });
   }
 
-  lastVictoryBossName = bossName || ENEMY_TYPES.boss_colossus.name;
+  lastVictoryBossName = bossName || getFinalTimelineBossName();
   gameState = "victory";
   sim.runVictoryEarned = true;
   clearInputs();
@@ -3104,29 +4852,76 @@ function triggerVictoryModal(bossName = ENEMY_TYPES.boss_colossus.name, { fromRe
   lastModalCreditsGain = newlyEarned;
   const sym = META_CONFIG.currencySymbol || "¢";
   audio.playVictory();
+  if (!fromRestore && !sandboxRun && runUnsealedRite) {
+    audio.playRiteUnsealed(getSealIndexForRite(runUnsealedRite), { delay: 0.52 });
+  }
   particles.spawnPickupEffect(player.x, player.y, "evolution");
 
   const achPart =
     vicUnlocked.length > 0
       ? ` • ★ DEED READY: ${vicUnlocked.map((a) => a.name).join(", ")}`
       : "";
+  const activeBook = sim.getBookMode();
+  const clearedLabel =
+    activeBook.id === "full"
+      ? "Books I–III cleared!"
+      : `${activeBook.shortLabel} cleared!`;
   if (vicHeadingEl) {
-    vicHeadingEl.textContent = BOOK_LORE.victoryHeading;
+    vicHeadingEl.textContent = cleanUiSep(activeBook.victoryHeading || BOOK_LORE.victoryHeading);
   }
-  vicSubtitleEl.textContent = `▸ ${lastVictoryBossName} sung under — Book I cleared!${achPart}`;
+  if (vicBookTagEl) {
+    vicBookTagEl.textContent = activeBook.tag || BOOK_LORE.victoryTag || "[BOOK I]";
+  }
+  const sealPart =
+    !sandboxRun && runUnsealedRite
+      ? ` • ❖ ${runUnsealedRite.revealTitle} (${runUnsealedRite.revealLabel})`
+      : "";
+  vicSubtitleEl.textContent = `▸ ${lastVictoryBossName} sung under — ${clearedLabel}${achPart}${sealPart}`;
   if (vicVerseEl) {
-    vicVerseEl.textContent = `« ${BOOK_LORE.victoryVerse} »`;
+    vicVerseEl.textContent = `« ${activeBook.victoryVerse || BOOK_LORE.victoryVerse} »`;
   }
   vicRecordTagEl.classList.toggle("visible", isNewBestTime);
   vicCreditsTagEl.textContent = sandboxRun
-    ? `TEST RUN (SANDBOX) // +${newlyEarned} ${sym} (NOT SAVED)`
+    ? `TEST RUN (SANDBOX) · +${newlyEarned} ${sym} (NOT SAVED)`
     : `${sym} +${newlyEarned} CREDITS (INCL. VICTORY BONUS) • BALANCE: ${currency} ${sym}`;
+  renderUnsealedBanner(vicUnsealedBannerEl, sandboxRun ? null : runUnsealedRite);
   updateUnclaimedBanner(vicUnclaimedBannerEl);
   renderCampaignBox(vicCampaignBoxEl, "run");
   vicTimeEl.textContent = formatTime(sim.elapsedTime);
   vicLevelEl.textContent = `LV ${upgrades.level}`;
   vicKillsEl.textContent = String(weapons.kills);
   vicBossesEl.textContent = String(sim.runBossesDefeated);
+
+  const isSilentThroat = sim.singerId === "vaino" && (sim.runSurgesUsed || 0) === 0;
+  if (vicWindowEl) vicWindowEl.classList.toggle("silent-throat", isSilentThroat);
+  if (vicSilentThroatEl) vicSilentThroatEl.classList.toggle("visible", isSilentThroat);
+
+  const showVicDemo = !IS_FULL_EDITION;
+  if (vicDemoBoxEl) {
+    vicDemoBoxEl.classList.toggle("hidden", !showVicDemo);
+    if (showVicDemo) {
+      if (vicDemoListEl) {
+        vicDemoListEl.textContent =
+          DEMO_STORE_CONFIG?.highlights ||
+          "Books II–III (33 Stages) · 9 Guardians & Arenas · 4 Singers · Tier-3 Sampo Reforges";
+      }
+      if (vicDemoCarryEl) {
+        vicDemoCarryEl.textContent =
+          DEMO_STORE_CONFIG?.carryOverNote ||
+          "Your progress carries over to the Full Edition.";
+      }
+      if (vicDemoStatusEl) {
+        vicDemoStatusEl.textContent = "";
+      }
+    }
+  }
+  if (vicFullBtn) {
+    vicFullBtn.classList.toggle("hidden", !showVicDemo);
+    if (showVicDemo) {
+      vicFullBtn.textContent = getDemoStoreAction().vicLabel;
+    }
+  }
+
   renderNearCompletion(vicNearWrapEl, vicNearListEl);
 
   victoryModalEl.classList.add("visible");
@@ -3155,8 +4950,100 @@ function continueEndlessMode() {
   updateHud();
 }
 
+function resolveDeathHint() {
+  const src = sim.lastDamageSource || {};
+  const kind = src.kind;
+  const detail = src.detail;
+
+  if (kind === "projectile" && detail === "mirror_shell_reflect") {
+    return DEATH_HINTS.mirror_shell_reflect;
+  }
+  if (kind === "projectile" && detail === "swan_emerge") {
+    return DEATH_HINTS.swan_emerge;
+  }
+  if (kind === "hazard_zone" && detail === "hex_brand") {
+    return DEATH_HINTS.hex_brand;
+  }
+  if (kind === "hazard_zone" && detail === "ichor_burst") {
+    return DEATH_HINTS.mire_leech_ichor;
+  }
+  if (kind === "shatter_blast") {
+    return DEATH_HINTS.shatter_hulk_blast;
+  }
+
+  const activeBosses = enemies.getActiveBosses();
+  const hasBoss = (type) => activeBosses.some((b) => b.type === type);
+
+  if (kind === "hazard_ring" && hasBoss("boss_colossus")) {
+    return DEATH_HINTS.boss_colossus_ring;
+  }
+  const enragedForge = activeBosses.some(
+    (b) => (b.type === "boss_forge_a" || b.type === "boss_forge_b") && b.enraged
+  );
+  if (
+    enragedForge &&
+    (src.enraged ||
+      kind === "hazard_ring" ||
+      (kind === "enemy" && (detail === "boss_forge_a" || detail === "boss_forge_b")))
+  ) {
+    return DEATH_HINTS.forge_twin_enraged;
+  }
+  const activeWarden = activeBosses.find((b) => b.type === "boss_warden");
+  if (activeWarden && enemies.countPylonsForBoss(activeWarden.id) > 0) {
+    return DEATH_HINTS.boss_warden_pylon;
+  }
+  const activePike = activeBosses.find((b) => b.type === "boss_pike");
+  if (activePike && enemies.countJawbonePillarsForBoss(activePike.id) > 0) {
+    return DEATH_HINTS.boss_pike_pillar;
+  }
+  if (hasBoss("boss_vortex")) {
+    return DEATH_HINTS.boss_vortex;
+  }
+
+  for (let i = 0; i < pickups.list.length; i++) {
+    const p = pickups.list[i];
+    if (p.type === "field_item" && p.itemId === "verse_shrine") {
+      const shrineR = (p.cfg?.ringRadius || 2.85) + 1.5;
+      if (Math.hypot(player.x - p.x, player.y - p.y) <= shrineR) {
+        return DEATH_HINTS.verse_shrine;
+      }
+    }
+  }
+
+  if (kind === "enemy" && (detail === "splitter" || detail === "shard")) {
+    return DEATH_HINTS.splitter_shard;
+  }
+  if (kind === "projectile" && detail === "shooter") {
+    return DEATH_HINTS.shooter_proj;
+  }
+
+  return null;
+}
+
+function startEchoDeathSequence() {
+  cancelBackgroundSave();
+  clearInputs();
+  gameState = "echo_death";
+  updateThumbPauseUi();
+  const sx = sim.echoMirror.x;
+  const sy = sim.echoMirror.y;
+  const dx = player.x - sx;
+  const dy = player.y - sy;
+  const len = Math.max(0.001, Math.hypot(dx, dy));
+  echoDeathState = {
+    timer: 0,
+    duration: 1.2,
+    x: sx,
+    y: sy,
+    stepX: sx + (dx / len) * Math.min(1.0, len),
+    stepY: sy + (dy / len) * Math.min(1.0, len),
+    shifted: false,
+  };
+}
+
 function triggerGameOver() {
   if (gameState === "gameover") return;
+  echoDeathState = null;
   if (liveBotActive) {
     logLiveBotSummary("gameover");
     stopLiveBot({ resetSpeed: true, restoreMeta: false });
@@ -3175,19 +5062,33 @@ function triggerGameOver() {
   runReportedCredits = runCreditsTotal;
   lastModalCreditsGain = newlyEarned;
   audio.playGameOver();
+  if (!sandboxRun && runUnsealedRite) {
+    audio.playRiteUnsealed(getSealIndexForRite(runUnsealedRite), { delay: 0.42 });
+  }
 
   levelUpEl.classList.remove("visible");
   luWindowEl.classList.remove("gold");
   victoryModalEl.classList.remove("visible");
+  if (goSubtitleEl) {
+    const deathHint = resolveDeathHint();
+    goSubtitleEl.textContent = deathHint
+      ? `▸ « ${deathHint} »`
+      : "▸ The mire claimed the refrain.";
+    goSubtitleEl.classList.toggle("hint-active", Boolean(deathHint));
+  }
   goRecordTagEl.classList.toggle("visible", isNewBestTime);
   goCreditsTagEl.textContent = formatGameOverCreditsBanner(newlyEarned, currency);
+  renderUnsealedBanner(goUnsealedBannerEl, sandboxRun ? null : runUnsealedRite);
   updateUnclaimedBanner(goUnclaimedBannerEl);
   renderCampaignBox(goCampaignBoxEl, "run");
   goTimeEl.textContent = formatTime(sim.elapsedTime);
   goKillsEl.textContent = String(weapons.kills);
   goLevelEl.textContent = String(upgrades.level);
   renderNearCompletion(goNearWrapEl, goNearListEl);
-  goFeedbackEl.textContent = "";
+  goFeedbackEl.textContent =
+    sandboxRun || runUnsealedRite
+      ? ""
+      : formatMysteryGaugeLine(storage.getMysteryGaugeState(), null);
   updateGameOverReviveUi();
   gameOverEl.classList.add("visible");
   armModalGuard(goWindowEl, MODAL_GUARD_MS);
@@ -3244,7 +5145,7 @@ function revivePlayer() {
   audio.playHeal();
   particles.spawnPickupEffect(player.x, player.y, "heal");
   showFieldNotice(
-    `+ REVIVE // +${player.hp} HP (-${paid.cost} ${sym})`,
+    `+ REVIVE · +${player.hp} HP (-${paid.cost} ${sym})`,
     PALETTE.healBright,
     2.2,
     "heal"
@@ -3262,14 +5163,23 @@ function revivePlayer() {
 }
 
 // ---------- TAPAHTUMANKÄSITTELIJÄT ----------
-window.addEventListener("resize", () => grid.resize());
+window.addEventListener("resize", () => {
+  grid.resize();
+  menuArt.resize();
+  syncHudSafeTopRows();
+});
 if (window.visualViewport) {
-  window.visualViewport.addEventListener("resize", () => grid.resize());
+  window.visualViewport.addEventListener("resize", () => {
+    grid.resize();
+    menuArt.resize();
+    syncHudSafeTopRows();
+  });
 }
 
 document.addEventListener("visibilitychange", () => {
   audio.setAppHidden(document.hidden);
   if (document.hidden) {
+    clearInputs();
     storage.flush();
     if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
       saveCurrentRunSnapshot();
@@ -3278,11 +5188,17 @@ document.addEventListener("visibilitychange", () => {
       openPauseMenu({ skipSave: true });
     }
   } else {
+    lastTime = performance.now();
     syncGameMusic(false);
   }
 });
 
+window.addEventListener("blur", () => {
+  clearInputs();
+});
+
 window.addEventListener("pagehide", () => {
+  clearInputs();
   audio.setAppHidden(true);
   storage.flush();
   if (runActive && !sandboxRun && !liveBotActive && player.hp > 0) {
@@ -3290,9 +5206,14 @@ window.addEventListener("pagehide", () => {
   }
 });
 
-window.addEventListener("pointerdown", () => {
+window.addEventListener("pointerdown", (e) => {
   audio.unlock();
   clearGamepadFocus();
+  if (e.pointerType === "touch") {
+    setInputMode("touch");
+  } else if (e.pointerType === "mouse") {
+    setInputMode("pc");
+  }
 }, { passive: true });
 
 hudMuteBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -3307,6 +5228,12 @@ if (thumbSurgeBtn) {
     e.preventDefault();
     audio.unlock();
     queueVerseSurge();
+  });
+  thumbSurgeBtn.addEventListener("pointerup", (e) => {
+    e.stopPropagation();
+  });
+  thumbSurgeBtn.addEventListener("pointercancel", (e) => {
+    e.stopPropagation();
   });
   thumbSurgeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -3329,6 +5256,36 @@ if (resumeBtn) {
   resumeBtn.addEventListener("click", () => resumeSavedRun());
 }
 startBtn.addEventListener("click", () => handleStartNewRunClick());
+if (menuConfigBtn) {
+  menuConfigBtn.addEventListener("click", () => {
+    audio.unlock();
+    openPrepareModal();
+    audio.playUiClick();
+  });
+}
+if (menuUnsealedBannerEl) {
+  menuUnsealedBannerEl.addEventListener("click", () => {
+    audio.unlock();
+    dismissMenuUnsealedBanner();
+    audio.playUiClick();
+  });
+}
+if (prepStartBtn) {
+  prepStartBtn.addEventListener("click", () => handlePrepStartClick());
+}
+if (prepBackBtn) {
+  prepBackBtn.addEventListener("click", () => {
+    audio.unlock();
+    closePrepareModal();
+  });
+}
+if (prepSealsEditBtn) {
+  prepSealsEditBtn.addEventListener("click", () => {
+    audio.unlock();
+    openMetaModal({ tab: "seals", returnTo: "prepare" });
+    audio.playUiClick();
+  });
+}
 menuCompendiumBtn.addEventListener("click", () => {
   audio.unlock();
   openCompendiumModal();
@@ -3352,6 +5309,37 @@ compBackBtn.addEventListener("click", () => {
   audio.unlock();
   closeCompendiumModal();
 });
+if (compBodyEl) {
+  compBodyEl.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.deltaY > 4) registerRunoOverscroll();
+    },
+    { passive: true }
+  );
+  compBodyEl.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches && e.touches.length === 1 && isCompBodyAtBottom()) {
+        runoTouchStartY = e.touches[0].clientY;
+      } else {
+        runoTouchStartY = null;
+      }
+    },
+    { passive: true }
+  );
+  compBodyEl.addEventListener(
+    "touchend",
+    (e) => {
+      if (runoTouchStartY !== null && e.changedTouches && e.changedTouches.length === 1) {
+        const dy = runoTouchStartY - e.changedTouches[0].clientY;
+        if (dy > 24) registerRunoOverscroll();
+      }
+      runoTouchStartY = null;
+    },
+    { passive: true }
+  );
+}
 menuMetaBtn.addEventListener("click", () => {
   audio.unlock();
   openMetaModal();
@@ -3362,9 +5350,69 @@ menuSettingsBtn.addEventListener("click", () => {
   openSettingsModal("menu");
   audio.playUiClick();
 });
+function syncDesktopDisplayUi() {
+  const desktop = window.stuDesktop;
+  if (!desktop || !desktop.isDesktop || !setFullscreenBtn) return;
+  const fs = Boolean(desktop.isFullscreen());
+  setFullscreenBtn.textContent = fs ? "▸ FULLSCREEN: ON" : "▸ FULLSCREEN: OFF";
+  setFullscreenBtn.classList.toggle("primary", fs);
+}
+if (window.stuDesktop && window.stuDesktop.isDesktop) {
+  if (menuQuitBtn) {
+    menuQuitBtn.classList.remove("hidden");
+    menuQuitBtn.addEventListener("click", () => {
+      storage.flush();
+      window.stuDesktop.quit();
+    });
+  }
+  if (setDisplayGroupEl) {
+    setDisplayGroupEl.classList.remove("hidden");
+  }
+  if (setSaveDirHintEl) {
+    const saveDir = window.stuDesktop.getSaveDir();
+    if (saveDir) setSaveDirHintEl.textContent = `SAVE DIR: ${saveDir}`;
+  }
+  if (setFullscreenBtn) {
+    setFullscreenBtn.addEventListener("click", () => {
+      audio.unlock();
+      window.stuDesktop.toggleFullscreen();
+      syncDesktopDisplayUi();
+      audio.playUiClick();
+    });
+  }
+  window.addEventListener("resize", () => {
+    if (setFullscreenBtn && setFullscreenBtn.offsetParent !== null) {
+      syncDesktopDisplayUi();
+    }
+  });
+  syncDesktopDisplayUi();
+}
 if (menuVersionTagEl) {
   menuVersionTagEl.addEventListener("click", handleVersionTagTap);
 }
+if (menuFullBtn) {
+  menuFullBtn.addEventListener("click", () => {
+    audio.unlock();
+    audio.playUiClick();
+    openDemoStoreLink(document.getElementById("menu-feedback"));
+  });
+}
+if (prepFullBtn) {
+  prepFullBtn.addEventListener("click", () => {
+    audio.unlock();
+    audio.playUiClick();
+    openDemoStoreLink(prepFeedbackEl);
+  });
+}
+if (vicFullBtn) {
+  vicFullBtn.addEventListener("click", () => {
+    if (isModalGuarded()) return;
+    audio.unlock();
+    audio.playUiClick();
+    openDemoStoreLink(vicDemoStatusEl);
+  });
+}
+syncDemoStoreUi();
 if (botHideBadgeBtn) {
   botHideBadgeBtn.addEventListener("click", () => {
     audio.unlock();
@@ -3380,6 +5428,42 @@ if (botBackBtn) {
   botBackBtn.addEventListener("click", () => {
     audio.unlock();
     closeBotStudioModal();
+  });
+}
+
+if (metaTabUpgradesBtn) {
+  metaTabUpgradesBtn.addEventListener("click", () => {
+    audio.unlock();
+    setMetaShopTab("upgrades");
+    audio.playUiClick();
+  });
+}
+if (metaTabSealsBtn) {
+  metaTabSealsBtn.addEventListener("click", () => {
+    audio.unlock();
+    setMetaShopTab("seals");
+    audio.playUiClick();
+  });
+}
+if (metaSealsClearBtn) {
+  metaSealsClearBtn.addEventListener("click", () => {
+    audio.unlock();
+    if (meta.getActiveSeals().length === 0) {
+      audio.playUiError();
+      setMetaFeedback("▲ No active Runic Seals to clear.", true);
+      return;
+    }
+    meta.clearSeals();
+    audio.playUiClick();
+    setMetaFeedback("✓ All Runic Seals cleared.", false);
+    updateMenuStatsUi();
+    renderMetaShop();
+  });
+}
+if (luRerollBtn) {
+  luRerollBtn.addEventListener("click", () => {
+    audio.unlock();
+    rerollLevelUpChoices();
   });
 }
 
@@ -3400,7 +5484,13 @@ metaRefundYesBtn.addEventListener("click", () => {
   const res = meta.refundAll();
   hideMetaRefundConfirmation();
   if (res.ok) {
-    audio.playMetaRefund();
+    metaVisitRefundCount += 1;
+    if (metaVisitRefundCount >= 3 && !metaIronTiresActive) {
+      metaIronTiresActive = true;
+      audio.playEggAnvilDouble();
+    } else {
+      audio.playMetaRefund();
+    }
     applyMetaToCurrentRun();
     const unlocked = handleCompendiumUnlocks(
       compendium.onMetaChanged({ meta, refunded: true }),
@@ -3510,6 +5600,11 @@ setResetYesBtn.addEventListener("click", () => {
   runSavedTime = sim.elapsedTime;
   runSavedKills = weapons.kills;
   runSavedBosses = sim.runBossesDefeated;
+  runSealBrokenThisRun = false;
+  runUnsealedRite = null;
+  pendingMenuUnsealedRite = null;
+  runResonanceEarned = 0;
+  runSavedResonance = 0;
   runAwardedCredits =
     meta.calculateRunCredits({
       runTime: sim.elapsedTime,
@@ -3521,7 +5616,7 @@ setResetYesBtn.addEventListener("click", () => {
   lastModalCreditsGain = 0;
   updateMenuStatsUi();
   hideResetConfirmation();
-  setFeedbackEl.textContent = "✓ Stats, credits, meta upgrades, and compendium reset.";
+  setFeedbackEl.textContent = "✓ Stats, credits, meta upgrades, seals, and compendium reset.";
   audio.playUiClick();
 });
 
@@ -3568,6 +5663,14 @@ if (setImportBtn) {
     audio.unlock();
     hideResetConfirmation();
     const raw = setSaveCodeEl ? setSaveCodeEl.value : "";
+    const eggKey = raw.trim().toUpperCase();
+    if (FORBIDDEN_STANZA_RESPONSES[eggKey]) {
+      hideImportConfirmation();
+      eggGridSweep = { timer: 0.9, duration: 0.9 };
+      audio.playEggForbiddenStanza();
+      setBackupFeedback(FORBIDDEN_STANZA_RESPONSES[eggKey], true);
+      return;
+    }
     const check = storage.validateSaveCode(raw);
     if (!check.ok) {
       hideImportConfirmation();
@@ -3644,8 +5747,10 @@ goMenuBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (e) => {
+  if (!e.key) return;
   audio.unlock();
   clearGamepadFocus();
+  setInputMode("pc");
   const targetTag = e.target && e.target.tagName;
   if (targetTag === "INPUT" || targetTag === "TEXTAREA") {
     if (e.key === "Escape") {
@@ -3668,21 +5773,86 @@ window.addEventListener("keydown", (e) => {
       } else {
         startNewRun();
       }
+    } else if (k === "1" || k === "2" || k === "3" || k === "4") {
+      if (storage.isMenuUnlocked("singers")) {
+        const singers = getAvailableSingers();
+        const picked = singers[Number(k) - 1];
+        if (picked) {
+          e.preventDefault();
+          selectSinger(picked.id, { playSound: true });
+        }
+      }
+    } else if (k === "arrowleft" || k === "arrowright") {
+      if (storage.isMenuUnlocked("singers") && getAvailableSingers().length > 1) {
+        e.preventDefault();
+        cycleSelectedSinger(k === "arrowright" ? 1 : -1);
+      }
+    } else if (k === "b") {
+      if (storage.isMenuUnlocked("books") && getAvailableBookModes().length > 1) {
+        e.preventDefault();
+        cycleSelectedBookMode(1);
+      }
     } else if (k === "n") {
       e.preventDefault();
       handleStartNewRunClick();
     } else if (k === "c") {
-      e.preventDefault();
-      openCompendiumModal();
-      audio.playUiClick();
+      if (storage.isMenuUnlocked("compendium")) {
+        e.preventDefault();
+        openCompendiumModal();
+        audio.playUiClick();
+      }
     } else if (k === "u") {
-      e.preventDefault();
-      openMetaModal();
-      audio.playUiClick();
+      if (storage.isMenuUnlocked("meta")) {
+        e.preventDefault();
+        openMetaModal();
+        audio.playUiClick();
+      }
+    } else if (k === "p") {
+      if (menuConfigBtn && !menuConfigBtn.classList.contains("hidden")) {
+        e.preventDefault();
+        openPrepareModal();
+        audio.playUiClick();
+      }
+    } else if (k === "escape") {
+      if (pendingMenuUnsealedRite) {
+        e.preventDefault();
+        dismissMenuUnsealedBanner();
+        audio.playUiClick();
+      }
     } else if (k === "s") {
       e.preventDefault();
       openSettingsModal("menu");
       audio.playUiClick();
+    }
+    return;
+  }
+
+  if (gameState === "prepare") {
+    if (k === "escape" || k === "q" || k === "p") {
+      e.preventDefault();
+      closePrepareModal();
+    } else if (k === "enter" || k === " ") {
+      e.preventDefault();
+      handlePrepStartClick();
+    } else if (k === "1" || k === "2" || k === "3" || k === "4") {
+      if (storage.isMenuUnlocked("singers")) {
+        const singers = getAvailableSingers();
+        const picked = singers[Number(k) - 1];
+        if (picked) {
+          e.preventDefault();
+          selectSinger(picked.id, { playSound: true });
+        }
+      }
+    } else if (k === "arrowleft" || k === "arrowright") {
+      if (storage.isMenuUnlocked("singers") && getAvailableSingers().length > 1) {
+        e.preventDefault();
+        cycleSelectedSinger(k === "arrowright" ? 1 : -1);
+      }
+    } else if (k === "b") {
+      if (storage.isMenuUnlocked("books") && getAvailableBookModes().length > 1) {
+        e.preventDefault();
+        cycleSelectedBookMode(1);
+      }
     }
     return;
   }
@@ -3703,6 +5873,8 @@ window.addEventListener("keydown", (e) => {
       e.preventDefault();
       setCompendiumMode("songbook");
       audio.playUiClick();
+    } else if (k === "arrowdown" && selectedCompMode === "songbook") {
+      registerRunoOverscroll();
     }
     return;
   }
@@ -3765,6 +5937,9 @@ window.addEventListener("keydown", (e) => {
     if (k === "1" || k === "2" || k === "3") {
       e.preventDefault();
       selectUpgrade(Number(k) - 1);
+    } else if (k === "r") {
+      e.preventDefault();
+      rerollLevelUpChoices();
     }
     return;
   }
@@ -3827,7 +6002,9 @@ window.addEventListener("keydown", (e) => {
   keys.add(k);
 });
 
-window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener("keyup", (e) => {
+  if (e.key) keys.delete(e.key.toLowerCase());
+});
 
 canvas.addEventListener("contextmenu", (e) => {
   if (gameState === "playing") e.preventDefault();
@@ -3841,6 +6018,11 @@ canvas.addEventListener("pointerdown", (e) => {
   // Hiiren oikea nappi -> Verse Surge (ei aloita joystickia)
   if (e.button === 2) {
     queueVerseSurge();
+    return;
+  }
+
+  // Toinen kosketus ei kaappaa aktiivista joystick-sormea
+  if (pointerActive && activePointerId !== null && activePointerId !== e.pointerId) {
     return;
   }
 
@@ -3865,14 +6047,19 @@ canvas.addEventListener("pointerdown", (e) => {
   }
 
   pointerActive = true;
-  pointerStart = { x: e.clientX, y: e.clientY };
-  pointerCurrent = { x: e.clientX, y: e.clientY };
+  activePointerId = e.pointerId;
+  pointerStart.x = e.clientX;
+  pointerStart.y = e.clientY;
+  pointerCurrent.x = e.clientX;
+  pointerCurrent.y = e.clientY;
 });
 
 canvas.addEventListener("pointermove", (e) => {
   if (!pointerActive || gameState !== "playing") return;
+  if (activePointerId !== null && e.pointerId !== activePointerId) return;
   e.preventDefault();
-  pointerCurrent = { x: e.clientX, y: e.clientY };
+  pointerCurrent.x = e.clientX;
+  pointerCurrent.y = e.clientY;
 
   if (tapCandidate && !tapCandidate.moved) {
     const maxPx = VERSE_SURGE_CONFIG.doubleTapMaxPx || 18;
@@ -3894,6 +6081,9 @@ canvas.addEventListener("pointermove", (e) => {
 });
 
 function clearPointer(e) {
+  if (e && activePointerId !== null && e.pointerId !== activePointerId) {
+    return;
+  }
   if (
     e &&
     e.type === "pointerup" &&
@@ -3908,8 +6098,7 @@ function clearPointer(e) {
   }
   tapCandidate = null;
   pointerActive = false;
-  pointerStart = null;
-  pointerCurrent = null;
+  activePointerId = null;
 }
 
 window.addEventListener("pointerup", clearPointer);
@@ -3944,6 +6133,7 @@ function getActiveModalEl() {
   if (gameState === "levelup") return levelUpEl;
   if (gameState === "paused") return pauseMenuEl;
   if (gameState === "menu") return startMenuEl;
+  if (gameState === "prepare") return prepareModalEl;
   if (gameState === "settings") return settingsModalEl;
   if (gameState === "meta") return metaModalEl;
   if (gameState === "compendium") return compendiumModalEl;
@@ -4036,6 +6226,8 @@ function handleGamepadBack() {
     } else {
       closeMetaModal();
     }
+  } else if (gameState === "prepare") {
+    closePrepareModal();
   } else if (gameState === "compendium") {
     closeCompendiumModal();
   } else if (gameState === "botstudio") {
@@ -4111,6 +6303,7 @@ function pollGamepad(now) {
 
   if (pressed !== 0) {
     audio.unlock();
+    setInputMode("pc");
   }
 
   const rawX = Number.isFinite(gp.axes?.[0]) ? gp.axes[0] : 0;
@@ -4127,6 +6320,7 @@ function pollGamepad(now) {
       const scaled = Math.min(1, (mag - GP_STICK_DEADZONE) / (1 - GP_STICK_DEADZONE));
       gpState.moveX = (rawX / mag) * scaled;
       gpState.moveY = (rawY / mag) * scaled;
+      setInputMode("pc");
     } else {
       gpState.moveX = 0;
       gpState.moveY = 0;
@@ -4183,6 +6377,12 @@ function pollGamepad(now) {
   }
   if (gameState === "compendium" && (lbPressed || rbPressed)) {
     cycleCompendiumTab(rbPressed ? 1 : -1);
+    return;
+  }
+  if ((gameState === "menu" || gameState === "prepare") && (lbPressed || rbPressed)) {
+    if (storage.isMenuUnlocked("singers")) {
+      cycleSelectedSinger(rbPressed ? 1 : -1);
+    }
     return;
   }
   if (gameState === "levelup" && (lbPressed || rbPressed)) {
@@ -4255,7 +6455,9 @@ function getMoveVector() {
     x = gpState.moveX;
     y = gpState.moveY;
   }
-  return { x, y };
+  moveVecOut.x = x;
+  moveVecOut.y = y;
+  return moveVecOut;
 }
 
 function refreshMetaUiEverywhere() {
@@ -4387,6 +6589,7 @@ window.survivorBot = {
     meta: metaPreset = "none",
     skill = "human_optimal",
     build = "adaptive",
+    singer = DEFAULT_SINGER_ID,
     hideBadge = false,
     sandbox = true,
   } = {}) {
@@ -4408,6 +6611,7 @@ window.survivorBot = {
     startNewRun({
       sandbox: Boolean(sandbox),
       metaModifiers: mods,
+      singerId: resolveSinger(singer).id,
       keepBot: true,
     });
     setTimeScaleValue(scale);
@@ -4482,11 +6686,120 @@ window.survivorDebug = {
     console.info("Verse Surge:", res);
     return res;
   },
-  surgeStatus() {
+  listSingers() {
+    const active = storage.getSelectedSinger();
+    const rows = getAvailableSingers().map((s) => ({
+      id: s.id,
+      name: s.name,
+      weapon: s.startWeapon,
+      surge: s.surge.name,
+      cd: `${s.surge.cooldown}s`,
+      selected: s.id === active,
+    }));
+    console.table(rows);
+    return rows;
+  },
+  setSinger(singerId = DEFAULT_SINGER_ID) {
+    const resolved = selectSinger(singerId, { playSound: false });
+    console.info(`Selected Singer: "${resolved}" (${SINGERS[resolved].name}). Start a new run to play.`);
+    return resolved;
+  },
+  listBooks() {
+    const active = storage.getSelectedBook();
+    const rows = getAvailableBookModes().map((b) => ({
+      id: b.id,
+      label: b.shortLabel,
+      stages: `${b.startStageIndex + 1}..${b.endStageIndex + 1}`,
+      starterKit: Boolean(b.starterKit),
+      selected: b.id === active,
+    }));
+    console.table(rows);
+    return rows;
+  },
+  setBook(bookModeId = DEFAULT_BOOK_MODE) {
+    const resolved = selectBookMode(bookModeId, { playSound: false });
+    console.info(`Selected Book Mode: "${resolved}" (${resolveBookMode(resolved).label}).`);
+    return resolved;
+  },
+  progressionInfo() {
+    const gauge = storage.getMysteryGaugeState();
+    const singers = getAvailableSingers().map((s) => ({
+      id: s.id,
+      name: s.name,
+      ...compendium.getSingerUnlockInfo(s.id),
+    }));
     const info = {
+      unlockedMenus: storage.getProgression().unlockedMenus,
+      gauge,
+      singers,
+    };
+    console.info("Progression:", info);
+    return info;
+  },
+  unlockAllMenus() {
+    const st = storage.unlockAllMenus();
+    refreshMetaUiEverywhere();
+    console.info(`All menu seals unlocked (${st.unlockedCount}/${st.totalCount}).`);
+    return st;
+  },
+  unlockAllSingers() {
+    for (const id of ["boss_warden_down", "boss_vortex_down", "boss_colossus_down"]) {
+      compendium.forceUnlock(id);
+      compendium.claimAchievement(id);
+    }
+    refreshMetaUiEverywhere();
+    console.info("All 4 Singers unlocked (claimed Boss 1–3 deeds).");
+    return compendium.getUnlockedSingers().map((s) => s.id);
+  },
+  resetProgression() {
+    pendingMenuUnsealedRite = null;
+    const st = storage.resetProgression();
+    refreshMetaUiEverywhere();
+    console.info(`Menu seals reset (${st.unlockedCount}/${st.totalCount}).`);
+    return st;
+  },
+  testSealReveal(sealIdx = 0) {
+    const seals = getAvailableMenuSeals();
+    const clampedIdx = Math.max(0, Math.min(seals.length - 1, Math.floor(sealIdx || 0)));
+    const rite = seals[clampedIdx];
+    if (!rite) return null;
+    audio.unlock();
+    pendingMenuUnsealedRite = rite;
+    runUnsealedRite = rite;
+    menuArt.triggerSealPulse(rite.color);
+    audio.playRiteUnsealed(clampedIdx);
+    updateMenuStatsUi();
+    if (gameState === "gameover") renderUnsealedBanner(goUnsealedBannerEl, rite);
+    if (gameState === "victory") renderUnsealedBanner(vicUnsealedBannerEl, rite);
+    console.info(`Previewing SEAL BROKEN // RITE UNSEALED for "${rite.id}" (${rite.revealTitle}).`);
+    return rite;
+  },
+  listSeals() {
+    const rows = meta.getSealCatalog().map((s) => ({
+      id: s.id,
+      name: s.name,
+      reward: s.rewardLabel,
+      active: s.active,
+    }));
+    console.table(rows);
+    return rows;
+  },
+  toggleSeal(sealId = "seal_gale") {
+    const res = meta.toggleSeal(sealId);
+    refreshMetaUiEverywhere();
+    console.info(`Seal "${sealId}": ${res.active ? "ON" : "OFF"}`, res.seals);
+    return res;
+  },
+  surgeStatus() {
+    const singer = sim.getSinger();
+    const info = {
+      singerId: singer.id,
+      surgeName: singer.surge.name,
+      variant: singer.surge.variant,
       cooldown: Math.round((player.surgeCooldown || 0) * 100) / 100,
       maxCooldown: player.surgeMaxCooldown,
       ready: player.canTriggerSurge(),
+      buffTimer: Math.round((sim.surgeBuffTimer || 0) * 100) / 100,
       runSurgesUsed: sim.runSurgesUsed,
       runSurgeProjectilesCleared: sim.runSurgeProjectilesCleared,
       doubleTapSurgeEnabled,
@@ -4575,6 +6888,58 @@ window.survivorDebug = {
     console.info("VFX & Atlas:", info);
     return info;
   },
+  worldBuildingInfo() {
+    const act = getCurrentWorldAct();
+    const cfg = WORLD_BUILDING_CONFIG.acts?.[act];
+    const info = {
+      enabled: Boolean(WORLD_BUILDING_CONFIG.enabled),
+      act,
+      actId: cfg?.id || null,
+      book: cfg?.book || 1,
+      pattern: cfg?.pattern || null,
+      chunkSize: WORLD_BUILDING_CONFIG.chunkSize,
+      props: cfg?.props?.length || 0,
+      verses: cfg?.verses?.length || 0,
+      drawnCells: grid.lastStats.drawnCells,
+      atlasGlyphs: grid.lastStats.atlasGlyphs,
+      atlasPages: grid.lastStats.atlasPages,
+      atlasMaxSlots: grid.lastStats.atlasMaxSlots,
+    };
+    console.info("World Building:", info);
+    return info;
+  },
+  bossArenaInfo() {
+    const info = {
+      enabled: Boolean(BOSS_ARENA_CONFIG.enabled),
+      active: bossArenaState.active,
+      key: bossArenaState.key,
+      mode: bossArenaState.mode,
+      ax: Math.round(bossArenaState.ax * 10) / 10,
+      ay: Math.round(bossArenaState.ay * 10) / 10,
+      scale: Math.round(bossArenaState.scale * 100) / 100,
+      alpha: Math.round(bossArenaState.alpha * 100) / 100,
+      recenterPhase: bossArenaState.recenterPhase,
+      phase: bossArenaState.phase,
+      enraged: bossArenaState.enraged,
+      atlasGlyphs: grid.lastStats.atlasGlyphs,
+      atlasPages: grid.lastStats.atlasPages,
+    };
+    console.info("Boss Arena:", info);
+    return info;
+  },
+  previewAct(actNum = 1) {
+    const stageByAct = [0, 4, 8, 11, 15, 19, 22, 26, 30];
+    const maxAct = IS_FULL_EDITION ? 9 : 3;
+    const clamped = Math.max(1, Math.min(maxAct, Math.floor(Number(actNum) || 1)));
+    this.jumpStage(stageByAct[clamped - 1]);
+    return this.worldBuildingInfo();
+  },
+  toggleWorldBuilding(enabled) {
+    WORLD_BUILDING_CONFIG.enabled =
+      enabled === undefined ? !WORLD_BUILDING_CONFIG.enabled : Boolean(enabled);
+    console.info(`World Building: ${WORLD_BUILDING_CONFIG.enabled ? "ON" : "OFF"}.`);
+    return WORLD_BUILDING_CONFIG.enabled;
+  },
   triggerEvolutionBurst(evoId = "supernova") {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     audio.unlock();
@@ -4583,15 +6948,42 @@ window.survivorDebug = {
     particles.spawnEvolutionSpectacle(player.x, player.y, ramp);
     console.info(`Triggered evolution spectacle ("${evoId}", ramp="${ramp}").`);
   },
+  triggerReforgeBurst(reforgeId = "overload_rail") {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    audio.unlock();
+    const ramp = REFORGES[reforgeId]?.vfx?.reforgeScreenPulse || REFORGES[reforgeId]?.vfx?.ramp || "solar_gold";
+    audio.playReforge();
+    particles.spawnReforgeSpectacle(player.x, player.y, ramp);
+    console.info(`Triggered Sampo Reforge spectacle ("${reforgeId}", ramp="${ramp}").`);
+  },
   triggerMultiKill(tier = 3) {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
-    particles.spawnMultiKillBurst(player.x, player.y, Math.max(1, Math.min(3, Math.floor(tier || 3))));
-    console.info(`Triggered Multi-Kill Resonance tier ${tier}.`);
+    audio.unlock();
+    const t = Math.max(1, Math.min(3, Math.floor(tier || 3)));
+    particles.spawnMultiKillBurst(player.x, player.y, t);
+    audio.playMultiKill(t);
+    console.info(`Triggered Multi-Kill Resonance tier ${t}.`);
   },
-  triggerBossDeathFx(rampId = "bismuth_prism") {
+  testAudioJuice() {
+    audio.unlock();
+    audio.xpStreak = 0;
+    audio.lastXpAt = 0;
+    for (let i = 0; i < 10; i++) {
+      setTimeout(() => audio.playXp(i === 9 ? 5 : 1), i * 85);
+    }
+    setTimeout(() => audio.playCritHit(true), 1050);
+    setTimeout(() => audio.playArmorBreak(), 1280);
+    setTimeout(() => audio.playMirrorShieldBreak(), 1520);
+    setTimeout(() => audio.playMultiKill(3), 1800);
+    setTimeout(() => audio.playRiteUnsealed(2), 2300);
+    console.info("Auditioning v1.9c-5 audio juice (10-note kantele XP, crit, armor break, mirror break, multikill T3, Rite Unsealed).");
+  },
+  triggerBossDeathFx(rampId = "bismuth_prism", archetype = "warden") {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    audio.unlock();
     particles.spawnBossDeathSequence(player.x, player.y - 4, rampId);
-    console.info(`Triggered Boss Death Supernova (ramp="${rampId}").`);
+    audio.playBossDefeated(archetype);
+    console.info(`Triggered Boss Death Supernova + Audio (ramp="${rampId}", archetype="${archetype}").`);
   },
   triggerStageSweep(rampId = "bismuth_prism") {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
@@ -4616,7 +7008,7 @@ window.survivorDebug = {
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
     const info = {
-      version: "v1.5",
+      version: "v1.9c-8f",
       standalone,
       swSupported: supported,
       swActive: Boolean(reg?.active),
@@ -4674,7 +7066,7 @@ window.survivorDebug = {
   unlockAllSongbook() {
     const sum = compendium.unlockAllSongbook();
     refreshMetaUiEverywhere();
-    console.info(`Songbook Book I fully inscribed (${sum.discoveredCount}/${sum.totalCount}).`);
+    console.info(`Songbook fully inscribed (${sum.discoveredCount}/${sum.totalCount}).`);
     return sum;
   },
   unlockAchievement(id = "surv_brink") {
@@ -4884,7 +7276,7 @@ window.survivorDebug = {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     audio.unlock();
     waves.completedTimeline = true;
-    triggerVictoryModal(ENEMY_TYPES.boss_colossus.name);
+    triggerVictoryModal(getFinalTimelineBossName());
     console.info("Victory modal opened (test).");
   },
   startEndless() {
@@ -4945,25 +7337,114 @@ window.survivorDebug = {
   },
   spawnBoss(bossId = "boss_warden") {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    if (bossId === "boss_forge_twins") {
+      const twins = enemies.spawnForgeTwins(grid.cols, grid.rows, player.x, player.y, 1, particles);
+      updateHud();
+      console.info(
+        `Spawned Forge Twins: ${twins.map((b) => `${b.name} (HP ${b.maxHp})`).join(" & ")}.`
+      );
+      return twins;
+    }
     const base = ENEMY_TYPES[bossId];
     if (!base || !base.isBoss) {
-      const valid = Object.values(ENEMY_TYPES)
-        .filter((t) => t.isBoss)
-        .map((t) => t.id);
+      const valid = [
+        ...Object.values(ENEMY_TYPES)
+          .filter((t) => t.isBoss)
+          .map((t) => t.id),
+        "boss_forge_twins",
+      ];
       console.warn("Unknown boss:", bossId, "Valid:", valid);
-      return;
+      return null;
     }
     const boss = enemies.spawnNearPlayer(player.x, player.y, bossId, 11.5, 1, -Math.PI / 2, particles);
     updateHud();
     console.info(`Spawned boss: ${boss.name} (${boss.type}, HP ${boss.maxHp}).`);
+    return boss;
   },
   clearEnemies() {
     waves.clearActiveBossTracking();
     enemies.list = [];
     enemies.projectiles = [];
     enemies.hazardRings = [];
+    enemies.hazardZones = [];
+    enemies.explodedZones = [];
+    enemies.shatterBombs = [];
+    enemies.detonatedShatterBlasts = [];
+    enemies.elkPillars = [];
+    enemies.breakerPads = [];
+    enemies.swanCurrent = null;
+    enemies.swanShoals = [];
+    enemies.pikePools = [];
+    enemies.sampoSectors = [];
+    enemies.sampoTiles = [];
+    enemies.pendingSungUnderBossIds = [];
+    resetBossArenaState();
     updateHud();
-    console.info("Cleared enemies, projectiles, and hazard rings.");
+    console.info("Cleared enemies, projectiles, hazard rings, zones, and boss obstacles.");
+  },
+  spawnHazard(typeId = "bog", dist = 5.0) {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    const h = sim.hazards.spawnNearPlayer(typeId, player.x, player.y, dist, 0, { telegraph: 0.4 });
+    if (!h) {
+      console.warn("Unknown hazard:", typeId, "Valid: bog | frost_lane | verse_wall | resonance_circle");
+      return null;
+    }
+    console.info(`Spawned hazard "${h.type}" (id=${h.id}) at (${h.x.toFixed(1)}, ${h.y.toFixed(1)}).`);
+    return h;
+  },
+  spawnAllHazards() {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    const types = ["bog", "frost_lane", "verse_wall", "resonance_circle"];
+    const spawned = types.map((t, idx) =>
+      sim.hazards.spawnNearPlayer(t, player.x, player.y, 7.5, (idx / types.length) * Math.PI * 2, {
+        telegraph: 0.6,
+      })
+    );
+    console.info("Spawned all 4 Book II terrain hazards around player:", spawned.map((h) => h?.type));
+    return spawned;
+  },
+  clearHazards() {
+    sim.hazards.reset();
+    player.setTerrainModifiers();
+    console.info("Cleared all terrain hazards.");
+  },
+  hazardStatus() {
+    const info = {
+      activeCount: sim.hazards.list.length,
+      hazards: sim.hazards.list.map((h) => ({
+        id: h.id,
+        type: h.type,
+        state: h.state,
+        life: Math.round(h.life * 10) / 10,
+        charge: Math.round((h.charge || 0) * 100),
+      })),
+      enemyZones: enemies.hazardZones.length,
+    };
+    console.info("Hazards:", info);
+    return info;
+  },
+  spawnBook2Pack() {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    this.spawnAllHazards();
+    this.spawnEnemy("cantor", 2);
+    this.spawnEnemy("mire_leech", 3);
+    this.spawnEnemy("mirror_shell", 2);
+    console.info("Spawned Book II showcase pack (4 hazards + 2 Cantors + 3 Mire-Leeches + 2 Mirror-Shells).");
+  },
+  spawnTetherPair(dist = 9.5) {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    const pair = enemies.spawnTetherPair(player.x, player.y, dist, 1, null, particles);
+    console.info(`Spawned Tether-Pair (○─○) linked ids: ${pair.map((e) => e.id).join(" <-> ")}.`);
+    return pair;
+  },
+  spawnBook3Enemies() {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    enemies.spawnTetherPair(player.x, player.y, 10.0, 1, 0, particles);
+    enemies.spawnNearPlayer(player.x, player.y, "burrower", 9.5, 1, 2.0, particles);
+    enemies.spawnNearPlayer(player.x, player.y, "burrower", 10.5, 1, -2.0, particles);
+    enemies.spawnNearPlayer(player.x, player.y, "shatter_hulk", 8.5, 1, Math.PI, particles);
+    enemies.spawnNearPlayer(player.x, player.y, "shatter_hulk", 11.2, 1, Math.PI + 0.25, particles);
+    console.info("Spawned Book III enemies pack (1 Tether-Pair + 2 Burrowers + 2 Shatter-Hulks).");
   },
   evolveNow(evoId = "overload") {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
@@ -5000,6 +7481,59 @@ window.survivorDebug = {
     particles.spawnPickupEffect(player.x, player.y, "evolution");
     updateHud();
   },
+  listReforges() {
+    const rows = Object.values(REFORGES).map((r) => ({
+      id: r.id,
+      base: r.baseWeaponId,
+      evolution: r.evolutionId,
+      branch: r.branch,
+      name: r.name,
+      rule: r.ruleTag,
+    }));
+    console.table(rows);
+    return rows;
+  },
+  prepReforge(weaponId = "pulse") {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    const wpn = WEAPONS[weaponId];
+    const evo = upgrades.getEvolutionForWeapon(weaponId);
+    if (!wpn || !evo) {
+      console.warn("Unknown weapon:", weaponId, "Valid:", Object.keys(WEAPONS));
+      return;
+    }
+    upgrades.weaponLevels[weaponId] = wpn.maxLevel;
+    upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
+    upgrades.evolutions[weaponId] = evo.id;
+    delete upgrades.reforges[weaponId];
+    upgrades.syncPlayerAndWeapons(player, weapons);
+    sim.chestsOpened = Math.max(sim.chestsOpened, 6);
+    pickups.spawnChest(player.x + 3.2, player.y, "SAMPO TEST BOSS", particles);
+    updateHud();
+    console.info(`Ready! ${evo.name} armed for Chest #7. Walk onto the golden ▣ chest to pick Branch A or B.`);
+  },
+  reforgeNow(reforgeId = "overload_rail") {
+    if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
+    const ref = REFORGES[reforgeId];
+    if (!ref) {
+      console.warn("Unknown reforge:", reforgeId, "Valid:", Object.keys(REFORGES));
+      return;
+    }
+    const evo = EVOLUTIONS[ref.evolutionId];
+    const wpn = WEAPONS[ref.baseWeaponId];
+    upgrades.weaponLevels[ref.baseWeaponId] = wpn.maxLevel;
+    upgrades.passiveLevels[evo.passiveId] = Math.max(1, upgrades.passiveLevels[evo.passiveId] || 0);
+    upgrades.evolutions[ref.baseWeaponId] = evo.id;
+    upgrades.reforges[ref.baseWeaponId] = ref.id;
+    upgrades.syncPlayerAndWeapons(player, weapons);
+    handleCompendiumUnlocks(
+      compendium.onUpgradeApplied({ choiceId: `reforge:${ref.id}`, upgrades, weapons })
+    );
+    storage.flush();
+    audio.playReforge();
+    particles.spawnReforgeSpectacle(player.x, player.y, ref.vfx?.reforgeScreenPulse || "solar_gold");
+    updateHud();
+    console.info(`Reforged ${evo.name} -> ${ref.name} (${ref.ruleTag}).`);
+  },
   addXp(amount = 30) {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
     upgrades.addXp(amount);
@@ -5019,12 +7553,14 @@ window.survivorDebug = {
   },
   spawnAllFieldItems() {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
-    const ids = Object.keys(FIELD_ITEMS);
+    const ids = Object.keys(FIELD_ITEMS).filter(
+      (id) => !FIELD_ITEMS[id].edition || FIELD_ITEMS[id].edition !== "full" || IS_FULL_EDITION
+    );
     ids.forEach((id, idx) => {
       const a = (idx / ids.length) * Math.PI * 2;
-      pickups.spawnFieldItem(player.x + Math.cos(a) * 5.0, player.y + Math.sin(a) * 5.0, id, particles);
+      pickups.spawnFieldItem(player.x + Math.cos(a) * 5.5, player.y + Math.sin(a) * 5.5, id, particles);
     });
-    console.info("Spawned all 4 field items around the player:", ids);
+    console.info(`Spawned all ${ids.length} field items around the player:`, ids);
   },
   triggerFieldItem(itemId = "overdrive") {
     if (gameState === "menu" || gameState === "compendium" || gameState === "meta") startNewRun();
@@ -5082,11 +7618,18 @@ let lastTime = performance.now();
 
 function handleLiveBotUpgrades(chestOpened) {
   if (chestOpened) {
-    const choices = upgrades.getChestChoices(3);
+    const choices = upgrades.getChestChoices(3, sim.getChestContext(chestOpened));
     const idx = liveBot.chooseUpgrade(choices, upgrades, player, "chest");
     if (choices[idx]) {
       upgrades.applyChoice(choices[idx].id, player, weapons, false);
-      if (choices[idx].id.startsWith("evolution:")) {
+      if (choices[idx].id.startsWith("reforge:")) {
+        const refId = choices[idx].id.slice("reforge:".length);
+        const refRamp =
+          REFORGES[refId]?.vfx?.reforgeScreenPulse ||
+          REFORGES[refId]?.vfx?.ramp ||
+          "solar_gold";
+        particles.spawnReforgeSpectacle(player.x, player.y, refRamp);
+      } else if (choices[idx].id.startsWith("evolution:")) {
         const evoId = choices[idx].id.slice("evolution:".length);
         const evoRamp =
           EVOLUTIONS[evoId]?.vfx?.evoScreenPulse ||
@@ -5220,7 +7763,7 @@ function loop(now) {
 
       if (!sandboxRun) {
         handleCompendiumUnlocks(
-          compendium.onTick({ dt: FIXED_DT, sim, tick })
+          compendium.onTick({ dt: FIXED_DT, sim, tick, runRevivesUsed })
         );
       }
 
@@ -5258,7 +7801,11 @@ function loop(now) {
       }
 
       if (tick.gameOver) {
-        triggerGameOver();
+        if (!liveBotActive && !CAPTURE_MODE && sim.echoMirror && sim.echoMirror.timer > 0) {
+          startEchoDeathSequence();
+        } else {
+          triggerGameOver();
+        }
         break;
       }
     }
@@ -5267,44 +7814,106 @@ function loop(now) {
     const hudT0 = performance.now();
     updateHud();
     hudMs = performance.now() - hudT0;
+  } else if (gameState === "echo_death" && echoDeathState) {
+    simAccumulator = 0;
+    echoDeathState.timer += frameDt;
+    if (!echoDeathState.shifted && echoDeathState.timer >= 0.42) {
+      echoDeathState.shifted = true;
+      echoDeathState.x = echoDeathState.stepX;
+      echoDeathState.y = echoDeathState.stepY;
+    }
+    if (echoDeathState.timer >= echoDeathState.duration) {
+      triggerGameOver();
+    }
   } else {
     simAccumulator = 0;
   }
 
   const atlasBefore = grid.atlasGlyphCount;
   const drawT0 = performance.now();
-  const showingMenuBackdrop =
+  const showingMenuArt =
     gameState === "menu" ||
+    gameState === "prepare" ||
     gameState === "compendium" ||
     gameState === "meta" ||
-    gameState === "botstudio" ||
-    (gameState === "settings" && settingsReturnState === "menu");
+    gameState === "botstudio";
+  const showingSettingsZoomBackdrop =
+    gameState === "settings" && settingsReturnState === "menu";
 
-  if (showingMenuBackdrop) {
+  if (menuArtCanvasEl) {
+    const isHidden = menuArtCanvasEl.classList.contains("hidden");
+    if (showingMenuArt && isHidden) {
+      menuArtCanvasEl.classList.remove("hidden");
+      menuArt.resize();
+    } else if (!showingMenuArt && !isHidden) {
+      menuArtCanvasEl.classList.add("hidden");
+    }
+  }
+
+  if (showingMenuArt) {
+    menuArt.render(frameDt);
+  } else if (showingSettingsZoomBackdrop) {
     menuCamX += frameDt * 1.3;
     menuCamY += frameDt * 0.55;
     grid.setShake(0, 0);
     grid.setRimFlash(null, 0);
     grid.clear();
     grid.drawTerrain(menuCamX, menuCamY);
+    if (eggGridSweep) {
+      eggGridSweep.timer -= frameDt;
+      if (eggGridSweep.timer <= 0) {
+        eggGridSweep = null;
+      } else {
+        const prog = 1 - eggGridSweep.timer / Math.max(0.05, eggGridSweep.duration);
+        const cx = Math.floor(prog * (grid.cols + 4)) - 2;
+        for (let y = 0; y < grid.rows; y++) {
+          if (cx >= 0 && cx < grid.cols) grid.setCell(cx, y, "▒", PALETTE.weaponIce, 8);
+          if (cx - 1 >= 0 && cx - 1 < grid.cols) grid.setCell(cx - 1, y, "░", PALETTE.gold, 7);
+        }
+      }
+    }
     grid.render();
   } else {
     const camX = player.x;
     const camY = player.y;
     const camFx =
-      gameState === "playing"
-        ? particles.consumeCameraFx(frameDt)
-        : { shakeX: 0, shakeY: 0, rimColor: null, rimAlpha: 0 };
+      gameState === "playing" ? particles.consumeCameraFx(frameDt) : ZERO_CAM_FX;
 
     grid.setShake(camFx.shakeX, camFx.shakeY);
     grid.setRimFlash(camFx.rimColor, camFx.rimAlpha);
     grid.clear();
-    grid.drawTerrain(camX, camY, waves.getCurrentBiomeTint());
+    updateBossArenaState(gameState === "playing" ? frameDt : 0);
+    grid.drawTerrain(camX, camY, waves.getCurrentBiomeTint(), getCurrentWorldAct());
+    grid.drawBossArena(camX, camY, bossArenaState);
+    sim.hazards.draw(grid, camX, camY);
+    sim.drawSinkingAnchors(grid, camX, camY);
+    const visualBook = getCurrentVisualBook();
     pickups.draw(grid, camX, camY);
-    particles.draw(grid, camX, camY);
-    enemies.draw(grid, camX, camY);
+    particles.draw(grid, camX, camY, visualBook);
+    enemies.draw(grid, camX, camY, visualBook);
     weapons.draw(grid, camX, camY, player.x, player.y);
-    player.draw(grid, camX, camY);
+    if (gameState === "echo_death" && echoDeathState) {
+      const ex = Math.floor(grid.cols / 2) + (echoDeathState.x - camX);
+      const ey = Math.floor(grid.rows / 2) + (echoDeathState.y - camY);
+      const ch = echoDeathState.shifted ? "?" : "◈";
+      grid.setCell(ex, ey, ch, "#5eead4", 9, "#072624", true);
+    } else {
+      weapons.drawEchoMirror(grid, camX, camY, sim.echoMirror);
+      player.draw(grid, camX, camY);
+    }
+    if (eggGridSweep) {
+      eggGridSweep.timer -= frameDt;
+      if (eggGridSweep.timer <= 0) {
+        eggGridSweep = null;
+      } else {
+        const prog = 1 - eggGridSweep.timer / Math.max(0.05, eggGridSweep.duration);
+        const cx = Math.floor(prog * (grid.cols + 4)) - 2;
+        for (let y = 0; y < grid.rows; y++) {
+          if (cx >= 0 && cx < grid.cols) grid.setCell(cx, y, "▒", PALETTE.weaponIce, 8);
+          if (cx - 1 >= 0 && cx - 1 < grid.cols) grid.setCell(cx - 1, y, "░", PALETTE.gold, 7);
+        }
+      }
+    }
     grid.render();
   }
   const drawMs = performance.now() - drawT0;
@@ -5378,14 +7987,23 @@ let captureGodMode = false;
 let captureHidePause = true;
 
 function renderCaptureFrame(dtForCam = FIXED_DT) {
-  const showingMenuBackdrop =
+  const showingMenuArt =
     gameState === "menu" ||
+    gameState === "prepare" ||
     gameState === "compendium" ||
     gameState === "meta" ||
-    gameState === "botstudio" ||
-    (gameState === "settings" && settingsReturnState === "menu");
+    gameState === "botstudio";
+  const showingSettingsZoomBackdrop =
+    gameState === "settings" && settingsReturnState === "menu";
 
-  if (showingMenuBackdrop) {
+  if (menuArtCanvasEl) {
+    menuArtCanvasEl.classList.toggle("hidden", !showingMenuArt);
+  }
+
+  if (showingMenuArt) {
+    menuArt.resize();
+    menuArt.render(dtForCam);
+  } else if (showingSettingsZoomBackdrop) {
     menuCamX += dtForCam * 1.3;
     menuCamY += dtForCam * 0.55;
     grid.setShake(0, 0);
@@ -5397,17 +8015,21 @@ function renderCaptureFrame(dtForCam = FIXED_DT) {
     const camX = player.x;
     const camY = player.y;
     const camFx =
-      gameState === "playing"
-        ? particles.consumeCameraFx(dtForCam)
-        : { shakeX: 0, shakeY: 0, rimColor: null, rimAlpha: 0 };
+      gameState === "playing" ? particles.consumeCameraFx(dtForCam) : ZERO_CAM_FX;
     grid.setShake(camFx.shakeX, camFx.shakeY);
     grid.setRimFlash(camFx.rimColor, camFx.rimAlpha);
     grid.clear();
-    grid.drawTerrain(camX, camY, waves.getCurrentBiomeTint());
+    updateBossArenaState(dtForCam);
+    grid.drawTerrain(camX, camY, waves.getCurrentBiomeTint(), getCurrentWorldAct());
+    grid.drawBossArena(camX, camY, bossArenaState);
+    sim.hazards.draw(grid, camX, camY);
+    sim.drawSinkingAnchors(grid, camX, camY);
+    const visualBook = getCurrentVisualBook();
     pickups.draw(grid, camX, camY);
-    particles.draw(grid, camX, camY);
-    enemies.draw(grid, camX, camY);
+    particles.draw(grid, camX, camY, visualBook);
+    enemies.draw(grid, camX, camY, visualBook);
     weapons.draw(grid, camX, camY, player.x, player.y);
+    weapons.drawEchoMirror(grid, camX, camY, sim.echoMirror);
     player.draw(grid, camX, camY);
     grid.render();
   }
@@ -5571,8 +8193,10 @@ if (CAPTURE_MODE) {
         maxHp: player.maxHp,
         enemies: enemies.list.length,
         hasBoss: Boolean(boss),
+        activeBossCount: enemies.getActiveBosses().length,
         bossName: boss ? boss.name : null,
         evolutions: Object.values(upgrades.evolutions),
+        reforges: Object.values(upgrades.reforges || {}),
       };
     },
   };

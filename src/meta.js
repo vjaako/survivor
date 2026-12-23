@@ -1,8 +1,23 @@
-import { META_CONFIG, PLAYER_CONFIG } from "./config.js";
+import {
+  META_CONFIG,
+  PLAYER_CONFIG,
+  IS_FULL_EDITION,
+  RUNIC_SEALS,
+  getAvailableRunicSeals,
+  resolveRunicSeals,
+} from "./config.js";
+
+function isUpgradeAllowed(cfg) {
+  return Boolean(cfg) && (!cfg.edition || cfg.edition !== "full" || IS_FULL_EDITION);
+}
 
 export class MetaManager {
   constructor(storage) {
     this.storage = storage;
+  }
+
+  getAvailableUpgrades() {
+    return Object.values(META_CONFIG.upgrades || {}).filter((cfg) => isUpgradeAllowed(cfg));
   }
 
   getCurrency() {
@@ -23,7 +38,8 @@ export class MetaManager {
   }
 
   getUpgradeConfig(id) {
-    return META_CONFIG.upgrades?.[id] || null;
+    const cfg = META_CONFIG.upgrades?.[id] || null;
+    return isUpgradeAllowed(cfg) ? cfg : null;
   }
 
   getUpgradeLevel(id) {
@@ -70,7 +86,7 @@ export class MetaManager {
     const meta = this.storage.getMeta();
     let total = 0;
 
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+    for (const cfg of this.getAvailableUpgrades()) {
       const lv = Math.max(0, Math.min(cfg.maxLevel, Math.floor(meta.upgrades[cfg.id] || 0)));
       const costs = cfg.costs || [];
       for (let i = 0; i < lv; i++) {
@@ -84,7 +100,7 @@ export class MetaManager {
   getTotalUpgradeLevels() {
     const meta = this.storage.getMeta();
     let total = 0;
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+    for (const cfg of this.getAvailableUpgrades()) {
       total += Math.max(0, Math.min(cfg.maxLevel, Math.floor(meta.upgrades[cfg.id] || 0)));
     }
     return total;
@@ -92,7 +108,7 @@ export class MetaManager {
 
   getMaxTotalLevels() {
     let total = 0;
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+    for (const cfg of this.getAvailableUpgrades()) {
       total += Math.max(0, Math.floor(cfg.maxLevel || 0));
     }
     return total;
@@ -157,9 +173,14 @@ export class MetaManager {
       return { ok: false, refunded: 0, currency: meta.currency };
     }
 
+    const nextUpgrades = { ...meta.upgrades };
+    for (const cfg of this.getAvailableUpgrades()) {
+      delete nextUpgrades[cfg.id];
+    }
+
     const updated = this.storage.setMetaState({
       currency: meta.currency + refunded,
-      upgrades: {},
+      upgrades: nextUpgrades,
     });
 
     return {
@@ -169,7 +190,77 @@ export class MetaManager {
     };
   }
 
-  // Datavetoinen kerroinkooste: kun meta.enabled === false, kaikki kertoimet ovat 0/1x (puhdas 0-meta-haaste)
+  getActiveSeals() {
+    return resolveRunicSeals(this.storage.getMeta().seals);
+  }
+
+  isSealActive(id) {
+    return this.getActiveSeals().includes(id);
+  }
+
+  toggleSeal(id) {
+    const def = RUNIC_SEALS[id];
+    if (!def || (def.edition === "full" && !IS_FULL_EDITION)) {
+      return { ok: false, active: false, seals: this.getActiveSeals() };
+    }
+    const cur = this.getActiveSeals();
+    const idx = cur.indexOf(id);
+    const next = idx >= 0 ? cur.filter((x) => x !== id) : [...cur, id];
+    const updated = this.storage.setMetaSeals(next);
+    return { ok: true, active: idx < 0, seals: updated.seals };
+  }
+
+  setSeals(sealIds) {
+    const updated = this.storage.setMetaSeals(sealIds);
+    return updated.seals;
+  }
+
+  clearSeals() {
+    const updated = this.storage.setMetaSeals([]);
+    return updated.seals;
+  }
+
+  getSealModifiers(sealIds = this.getActiveSeals()) {
+    const active = resolveRunicSeals(sealIds);
+    const out = {
+      seals: active,
+      count: active.length,
+      enemySpeedMult: 1,
+      spawnRateMult: 1,
+      enemyHpMult: 1,
+      bossHpMult: 1,
+      maxHpDelta: 0,
+      noHealDrops: false,
+      extraElites: 0,
+      currencyBonus: 0,
+    };
+    for (let i = 0; i < active.length; i++) {
+      const def = RUNIC_SEALS[active[i]];
+      if (!def) continue;
+      const ef = def.effects || {};
+      if (ef.enemySpeedMult) out.enemySpeedMult *= ef.enemySpeedMult;
+      if (ef.spawnRateMult) out.spawnRateMult *= ef.spawnRateMult;
+      if (ef.enemyHpMult) out.enemyHpMult *= ef.enemyHpMult;
+      if (ef.bossHpMult) out.bossHpMult *= ef.bossHpMult;
+      if (ef.maxHpDelta) out.maxHpDelta += ef.maxHpDelta;
+      if (ef.noHealDrops) out.noHealDrops = true;
+      if (ef.extraElites) out.extraElites += ef.extraElites;
+      if (def.currencyBonus) out.currencyBonus += def.currencyBonus;
+    }
+    return out;
+  }
+
+  getSealCatalog() {
+    const activeSet = new Set(this.getActiveSeals());
+    return getAvailableRunicSeals().map((def) => ({
+      ...def,
+      active: activeSet.has(def.id),
+      rewardLabel: `+${Math.round((def.currencyBonus || 0) * 100)}% ¢`,
+    }));
+  }
+
+  // Datavetoinen kerroinkooste: kun meta.enabled === false, kaikki apubonukset ovat 0/1x (puhdas 0-meta-haaste).
+  // Haastesinetit (RUNIC_SEALS) pysyvät aktiivisina myös 0-meta-tilassa.
   getModifiers({ ignoreDisabled = false } = {}) {
     const meta = this.storage.getMeta();
     const enabled = Boolean(meta.enabled);
@@ -182,10 +273,12 @@ export class MetaManager {
       areaBonus: 0,
       xpBonus: 0,
       currencyBonus: 0,
+      surgeCooldownReduction: 0,
+      rerollsBonus: 0,
     };
 
     if (enabled || ignoreDisabled) {
-      for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+      for (const cfg of this.getAvailableUpgrades()) {
         const lv = Math.max(0, Math.min(cfg.maxLevel, Math.floor(meta.upgrades[cfg.id] || 0)));
         if (lv <= 0 || !cfg.effect) continue;
         if (cfg.effect in totals) {
@@ -193,6 +286,8 @@ export class MetaManager {
         }
       }
     }
+
+    const sealModifiers = this.getSealModifiers(meta.seals);
 
     return {
       enabled,
@@ -203,7 +298,11 @@ export class MetaManager {
       pickupMult: 1 + totals.pickupBonus,
       areaMult: 1 + totals.areaBonus,
       xpMult: 1 + totals.xpBonus,
-      currencyMult: 1 + totals.currencyBonus,
+      surgeCooldownMult: Math.max(0.5, 1 - totals.surgeCooldownReduction),
+      currencyMult: (1 + totals.currencyBonus) * (1 + sealModifiers.currencyBonus),
+      seals: sealModifiers.seals,
+      sealCurrencyBonus: sealModifiers.currencyBonus,
+      sealModifiers,
     };
   }
 
@@ -296,6 +395,9 @@ export class MetaManager {
       return `+${Math.round(val)} ${cfg.unit || ""}`.trim();
     }
     const pct = Math.round(val * 100);
+    if (cfg.format === "neg_percent") {
+      return `-${pct}% ${cfg.unit || ""}`.trim();
+    }
     return `+${pct}% ${cfg.unit || ""}`.trim();
   }
 
@@ -309,7 +411,7 @@ export class MetaManager {
     const enabled = this.isEnabled();
     const items = [];
 
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+    for (const cfg of this.getAvailableUpgrades()) {
       const level = this.getUpgradeLevel(cfg.id);
       const isMax = level >= cfg.maxLevel;
       const cost = this.getUpgradeCost(cfg.id, level);
@@ -337,8 +439,8 @@ export class MetaManager {
     return items;
   }
 
-  addCurrency(amount) {
-    return this.storage.addCurrency(amount);
+  addCurrency(amount, deferSave = false) {
+    return this.storage.addCurrency(amount, deferSave);
   }
 
   setUpgradeLevel(id, level) {
@@ -361,7 +463,7 @@ export class MetaManager {
   maxAll() {
     const meta = this.storage.getMeta();
     const maxed = {};
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+    for (const cfg of this.getAvailableUpgrades()) {
       maxed[cfg.id] = cfg.maxLevel;
     }
     return this.storage.setMetaState({
@@ -376,6 +478,7 @@ export class MetaManager {
       currency: keepCurrency ? meta.currency : 0,
       enabled: true,
       upgrades: {},
+      seals: [],
     });
   }
 }

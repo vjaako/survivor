@@ -1,11 +1,44 @@
-import { WEAPONS, PASSIVES, EVOLUTIONS, XP_CONFIG, LOADOUT_CONFIG, PALETTE } from "./config.js";
+import {
+  PLAYER_CONFIG,
+  WEAPONS,
+  PASSIVES,
+  EVOLUTIONS,
+  REFORGES,
+  REFORGE_CONFIG,
+  XP_CONFIG,
+  LOADOUT_CONFIG,
+  VERSE_SURGE_CONFIG,
+  DEFAULT_SINGER_ID,
+  resolveSinger,
+  isWeaponAllowedForSinger,
+  resolveBookMode,
+  PALETTE,
+  IS_FULL_EDITION,
+} from "./config.js";
 
-const ICON_FROM_CONFIG_IDS = new Set(["lightning", "lance", "acid"]);
+const ICON_FROM_CONFIG_IDS = new Set([
+  "lightning",
+  "lance",
+  "acid",
+  "kantele_string",
+  "mire_well",
+  "forge_anvil",
+  "soul_tether",
+]);
+
+function isEditionAllowed(def) {
+  return Boolean(def) && (!def.edition || def.edition !== "full" || IS_FULL_EDITION);
+}
 
 export class UpgradeManager {
   constructor() {
     this.metaModifiers = this.getDefaultMetaModifiers();
     this.reset();
+  }
+
+  isWeaponAvailable(weaponId) {
+    const cfg = WEAPONS[weaponId];
+    return isEditionAllowed(cfg) && isWeaponAllowedForSinger(weaponId, this.singerId);
   }
 
   getDefaultMetaModifiers() {
@@ -18,10 +51,21 @@ export class UpgradeManager {
       areaBonus: 0,
       xpBonus: 0,
       xpMult: 1,
+      surgeCooldownReduction: 0,
+      surgeCooldownMult: 1,
+      rerollsBonus: 0,
+      sealMaxHpDelta: 0,
     };
   }
 
-  reset() {
+  reset(singerId = DEFAULT_SINGER_ID) {
+    const singer = resolveSinger(singerId);
+    this.singerId = singer.id;
+    const startWeapon =
+      WEAPONS[singer.startWeapon] && isEditionAllowed(WEAPONS[singer.startWeapon])
+        ? singer.startWeapon
+        : "pulse";
+
     this.level = 1;
     this.xp = 0;
     this.xpRemainder = 0;
@@ -30,7 +74,7 @@ export class UpgradeManager {
 
     this.weaponLevels = {};
     for (const weaponId of Object.keys(WEAPONS)) {
-      this.weaponLevels[weaponId] = weaponId === "pulse" ? 1 : 0;
+      this.weaponLevels[weaponId] = weaponId === startWeapon ? 1 : 0;
     }
 
     this.passiveLevels = {};
@@ -40,7 +84,11 @@ export class UpgradeManager {
 
     // baseWeaponId -> evoId (esim. { pulse: "overload" })
     this.evolutions = {};
+    // baseWeaponId -> reforgeId (esim. { pulse: "overload_rail" })
+    this.reforges = {};
     this.bonusDamageStacks = 0;
+    this.rerollsLeft = 0;
+    this.maxRerolls = 0;
   }
 
   setMetaModifiers(mods = null) {
@@ -51,6 +99,12 @@ export class UpgradeManager {
     }
     const xpBonus = Math.max(0, Number(mods.xpBonus) || 0);
     const xpMult = Math.max(0.1, Number(mods.xpMult) || 1 + xpBonus);
+    const surgeCdRed = Math.max(0, Math.min(0.5, Number(mods.surgeCooldownReduction) || 0));
+    const surgeCdMult = Math.max(0.5, Number(mods.surgeCooldownMult) || 1 - surgeCdRed);
+    const rerollsBonus = Math.max(0, Math.floor(Number(mods.rerollsBonus) || 0));
+    const sealMaxHpDelta = Math.floor(
+      Number(mods.sealModifiers?.maxHpDelta ?? mods.sealMaxHpDelta ?? 0) || 0
+    );
     this.metaModifiers = {
       maxHpBonus: Math.max(0, Math.floor(Number(mods.maxHpBonus) || 0)),
       damageBonus: Math.max(0, Number(mods.damageBonus) || 0),
@@ -60,7 +114,111 @@ export class UpgradeManager {
       areaBonus: Math.max(0, Number(mods.areaBonus) || 0),
       xpBonus,
       xpMult,
+      surgeCooldownReduction: surgeCdRed,
+      surgeCooldownMult: surgeCdMult,
+      rerollsBonus,
+      sealMaxHpDelta,
     };
+  }
+
+  initRerolls() {
+    this.maxRerolls = Math.max(0, Math.floor(Number(this.metaModifiers.rerollsBonus) || 0));
+    this.rerollsLeft = this.maxRerolls;
+  }
+
+  rerollChoices(count = 3, excludeIds = []) {
+    if (this.rerollsLeft <= 0) return null;
+    this.rerollsLeft -= 1;
+    const exclude = new Set(Array.isArray(excludeIds) ? excludeIds : []);
+    const { ownedWeaponPool, newWeaponPool, passivePool } = this.buildPools();
+    const allCards = this.shuffle([...ownedWeaponPool, ...newWeaponPool, ...passivePool]);
+    const fresh = allCards.filter((c) => !exclude.has(c.id));
+    const fallback = allCards.filter((c) => exclude.has(c.id));
+    const selected = [];
+    while (selected.length < count && fresh.length > 0) {
+      selected.push(fresh.shift());
+    }
+    while (selected.length < count && fallback.length > 0) {
+      selected.push(fallback.shift());
+    }
+    return this.appendFallbackCards(selected, count);
+  }
+
+  applyBookStarterKit(bookModeId, player, weaponManager) {
+    const mode = resolveBookMode(bookModeId);
+    const kit = mode?.starterKit;
+    if (!kit) return false;
+
+    const singer = resolveSinger(this.singerId);
+    const startWpnId =
+      WEAPONS[singer.startWeapon] && isEditionAllowed(WEAPONS[singer.startWeapon])
+        ? singer.startWeapon
+        : "pulse";
+
+    this.level = Math.max(1, Math.floor(kit.startLevel || 1));
+    this.xp = 0;
+    this.xpRemainder = 0;
+    this.xpToNext = this.calcXpToNext(this.level);
+
+    if (kit.evolveStartWeapon && WEAPONS[startWpnId]) {
+      const wCfg = WEAPONS[startWpnId];
+      const evo = this.getEvolutionForWeapon(startWpnId);
+      this.weaponLevels[startWpnId] = wCfg.maxLevel;
+      if (evo && isEditionAllowed(evo)) {
+        const pLv = Math.max(1, Math.floor(kit.startPassiveLevel || 1));
+        const pMax = PASSIVES[evo.passiveId]?.maxLevel || 5;
+        this.passiveLevels[evo.passiveId] = Math.min(
+          pMax,
+          Math.max(this.passiveLevels[evo.passiveId] || 0, pLv)
+        );
+        this.evolutions[startWpnId] = evo.id;
+      }
+    }
+
+    const extras = Array.isArray(kit.extraWeapons) ? kit.extraWeapons : [];
+    for (let i = 0; i < extras.length; i++) {
+      const spec = extras[i];
+      let targetId = spec.id;
+      if (!this.isWeaponAvailable(targetId) || (this.weaponLevels[targetId] || 0) > 0) {
+        targetId = spec.fallbackId;
+      }
+      if (!targetId || !this.isWeaponAvailable(targetId)) continue;
+      if (!this.canAddNewWeapon() && (this.weaponLevels[targetId] || 0) === 0) continue;
+
+      const wCfg = WEAPONS[targetId];
+      const lv = Math.max(1, Math.min(wCfg.maxLevel, Math.floor(spec.level || 1)));
+      this.weaponLevels[targetId] = Math.max(this.weaponLevels[targetId] || 0, lv);
+
+      if (spec.evolve && lv >= wCfg.maxLevel) {
+        const evo = this.getEvolutionForWeapon(targetId);
+        if (evo && isEditionAllowed(evo)) {
+          const pMax = PASSIVES[evo.passiveId]?.maxLevel || 5;
+          const pLv = Math.max(1, Math.min(pMax, Math.floor(spec.passiveLevel || 1)));
+          if (this.canAddNewPassive() || (this.passiveLevels[evo.passiveId] || 0) > 0) {
+            this.passiveLevels[evo.passiveId] = Math.min(
+              pMax,
+              Math.max(this.passiveLevels[evo.passiveId] || 0, pLv)
+            );
+            this.evolutions[targetId] = evo.id;
+          }
+        }
+      }
+    }
+
+    if (kit.extraPassives && typeof kit.extraPassives === "object") {
+      for (const [pId, lv] of Object.entries(kit.extraPassives)) {
+        const pCfg = PASSIVES[pId];
+        if (!pCfg || !isEditionAllowed(pCfg)) continue;
+        if ((this.passiveLevels[pId] || 0) === 0 && !this.canAddNewPassive()) continue;
+        const clamped = Math.max(1, Math.min(pCfg.maxLevel || 5, Math.floor(lv || 1)));
+        this.passiveLevels[pId] = Math.max(this.passiveLevels[pId] || 0, clamped);
+      }
+    }
+
+    this.pendingLevelUps = Math.max(0, Math.floor(kit.draftChoices || 0));
+    this.syncPlayerAndWeapons(player, weaponManager);
+    player.hp = player.maxHp;
+    return true;
   }
 
   calcXpToNext(level) {
@@ -153,9 +311,10 @@ export class UpgradeManager {
   getReadyEvolutions() {
     const ready = [];
     for (const evo of Object.values(EVOLUTIONS)) {
+      if (!isEditionAllowed(evo)) continue;
       if (this.evolutions[evo.baseWeaponId]) continue;
       const baseCfg = WEAPONS[evo.baseWeaponId];
-      if (!baseCfg) continue;
+      if (!this.isWeaponAvailable(evo.baseWeaponId)) continue;
 
       const wpnLv = this.weaponLevels[evo.baseWeaponId] || 0;
       const pasLv = this.passiveLevels[evo.passiveId] || 0;
@@ -184,6 +343,68 @@ export class UpgradeManager {
       pairText: `PAIR READY: ${baseLabel} + ${pasLabel}`,
       pairReady: true,
       desc: evo.desc,
+    };
+  }
+
+  getReforgesForWeapon(baseWeaponId) {
+    const evoId = this.evolutions[baseWeaponId];
+    if (!evoId) return [];
+    const list = [];
+    for (const ref of Object.values(REFORGES)) {
+      if (!isEditionAllowed(ref)) continue;
+      if (ref.baseWeaponId === baseWeaponId && ref.evolutionId === evoId) {
+        list.push(ref);
+      }
+    }
+    list.sort((a, b) => (a.branch || "A").localeCompare(b.branch || "A"));
+    return list;
+  }
+
+  getReforgeCandidates() {
+    if (!IS_FULL_EDITION) return [];
+    const candidates = [];
+    for (const [baseWeaponId, evoId] of Object.entries(this.evolutions)) {
+      if (!evoId || this.reforges[baseWeaponId]) continue;
+      if (this.getReforgesForWeapon(baseWeaponId).length > 0) {
+        candidates.push(baseWeaponId);
+      }
+    }
+    return candidates;
+  }
+
+  isReforgeChestEligible(options = null) {
+    if (!IS_FULL_EDITION || !options || typeof options !== "object") return false;
+    if (options.allowReforge === true) return true;
+    const minBook = REFORGE_CONFIG.minBook ?? 3;
+    const minChest = REFORGE_CONFIG.minBossChestNumber ?? 7;
+    const book = Number(options.book) || 1;
+    const chestNumber = Number(options.chestNumber) || 0;
+    const isEndless = Boolean(options.isEndless);
+    return (
+      book >= minBook ||
+      chestNumber >= minChest ||
+      (isEndless && REFORGE_CONFIG.allowInEndless !== false)
+    );
+  }
+
+  buildReforgeCard(reforge) {
+    const evo = EVOLUTIONS[reforge.evolutionId];
+    const evoLabel = evo ? `${evo.name} ${evo.icon}` : reforge.evolutionId;
+    const branchTag = reforge.branch === "B" ? "BRANCH B" : "BRANCH A";
+    return {
+      id: `reforge:${reforge.id}`,
+      isEvolution: true,
+      isReforge: true,
+      reforgeBranch: reforge.branch || "A",
+      baseWeaponId: reforge.baseWeaponId,
+      category: `❖ SAMPO REFORGE // ${branchTag}`,
+      name: reforge.name,
+      icon: reforge.icon,
+      color: reforge.color || PALETTE.goldBright,
+      badge: "TIER 3 ❖",
+      pairText: `REFORGE ${evoLabel} • ${reforge.ruleTag || "RULE SHIFT"}`,
+      pairReady: true,
+      desc: reforge.desc,
     };
   }
 
@@ -223,6 +444,7 @@ export class UpgradeManager {
     const allowNewPassives = this.canAddNewPassive();
 
     for (const weaponCfg of Object.values(WEAPONS)) {
+      if (!this.isWeaponAvailable(weaponCfg.id)) continue;
       if (this.evolutions[weaponCfg.id]) continue;
 
       const currentLv = this.weaponLevels[weaponCfg.id] || 0;
@@ -269,6 +491,7 @@ export class UpgradeManager {
     }
 
     for (const passive of Object.values(PASSIVES)) {
+      if (!isEditionAllowed(passive)) continue;
       const currentLv = this.passiveLevels[passive.id] || 0;
       if (currentLv === 0 && !allowNewPassives) continue;
       if (currentLv < passive.maxLevel) {
@@ -277,7 +500,7 @@ export class UpgradeManager {
 
         let pairText = "";
         let pairReady = false;
-        if (evo) {
+        if (evo && this.isWeaponAvailable(evo.baseWeaponId)) {
           const baseWpn = WEAPONS[evo.baseWeaponId];
           if (baseWpn) {
             const alreadyEvolved = Boolean(this.evolutions[baseWpn.id]);
@@ -368,10 +591,21 @@ export class UpgradeManager {
     return this.appendFallbackCards(selected, count);
   }
 
-  // Kultainen Pomoarkku: valmiit evoluutiot nousevat AINA taatusti kärkivalinnoiksi
-  getChestChoices(count = 3) {
+  // Kultainen Pomoarkku: Book III (Arkut 7–9) & Endless tarjoavat 2-haaraisen Tier-3 Sampo Reforgen
+  // evoluutioiden päälle; Book I–II säilyy 100 % ennallaan (valmiit evoluutiot kärkeen).
+  getChestChoices(count = 3, options = null) {
     const selected = [];
     const readyEvos = this.shuffle(this.getReadyEvolutions());
+
+    if (this.isReforgeChestEligible(options)) {
+      const reforgeWeapons = this.shuffle(this.getReforgeCandidates());
+      if (reforgeWeapons.length > 0) {
+        const branches = this.getReforgesForWeapon(reforgeWeapons[0]);
+        for (let i = 0; i < branches.length && selected.length < count; i++) {
+          selected.push(this.buildReforgeCard(branches[i]));
+        }
+      }
+    }
 
     while (selected.length < count && readyEvos.length > 0) {
       selected.push(this.buildEvolutionCard(readyEvos.shift()));
@@ -396,7 +630,12 @@ export class UpgradeManager {
   applyChoice(choiceId, player, weaponManager, consumeLevelUp = true) {
     const [kind, key] = choiceId.split(":");
 
-    if (kind === "evolution" && EVOLUTIONS[key]) {
+    if (kind === "reforge" && REFORGES[key]) {
+      const ref = REFORGES[key];
+      if (isEditionAllowed(ref) && this.evolutions[ref.baseWeaponId] === ref.evolutionId) {
+        this.reforges[ref.baseWeaponId] = ref.id;
+      }
+    } else if (kind === "evolution" && EVOLUTIONS[key]) {
       const evo = EVOLUTIONS[key];
       this.evolutions[evo.baseWeaponId] = evo.id;
     } else if (kind === "weapon" && WEAPONS[key]) {
@@ -419,33 +658,99 @@ export class UpgradeManager {
     }
   }
 
+  // Verse Shrine (▲): +1 taso satunnaiseen omistettuun passiiviin (tai +10% pysyvä kierrosvahinko)
+  grantRandomOwnedPassiveLevel(player, weaponManager) {
+    const candidates = [];
+    for (const [passiveId, cfg] of Object.entries(PASSIVES)) {
+      if (!isEditionAllowed(cfg)) continue;
+      const curLv = this.passiveLevels[passiveId] || 0;
+      if (curLv > 0 && curLv < (cfg.maxLevel || 5)) {
+        candidates.push(passiveId);
+      }
+    }
+
+    if (candidates.length > 0) {
+      const chosenId = candidates[Math.floor(Math.random() * candidates.length)];
+      const cfg = PASSIVES[chosenId];
+      const nextLv = Math.min(cfg.maxLevel || 5, (this.passiveLevels[chosenId] || 0) + 1);
+      this.passiveLevels[chosenId] = nextLv;
+      this.syncPlayerAndWeapons(player, weaponManager);
+      return {
+        kind: "passive",
+        passiveId: chosenId,
+        name: cfg.name,
+        icon: cfg.icon,
+        level: nextLv,
+        maxLevel: cfg.maxLevel || 5,
+      };
+    }
+
+    this.bonusDamageStacks += 1;
+    this.syncPlayerAndWeapons(player, weaponManager);
+    return {
+      kind: "bonus_damage",
+      stacks: this.bonusDamageStacks,
+      bonusPct: 10,
+    };
+  }
+
   syncPlayerAndWeapons(player, weaponManager) {
     const meta = this.metaModifiers || this.getDefaultMetaModifiers();
+    const singer = resolveSinger(this.singerId);
+    const sm = singer.modifiers || {};
+    const swiftLv = this.passiveLevels.swiftness || 0;
+    const durLv = this.passiveLevels.duration || 0;
+    const sunderLv = this.passiveLevels.armor_break || 0;
+    const critLv = this.passiveLevels.crit || 0;
 
-    const speedMult =
+    const speedMult = Math.max(
+      0.5,
       1 +
-      (meta.speedBonus || 0) +
-      (this.passiveLevels.speed || 0) * PASSIVES.speed.stepValue;
-    const pickupMult =
+        (meta.speedBonus || 0) +
+        (sm.speedBonus || 0) +
+        (this.passiveLevels.speed || 0) * PASSIVES.speed.stepValue +
+        swiftLv * (PASSIVES.swiftness?.moveStepValue || 0)
+    );
+    const pickupMult = Math.max(
+      0.5,
       1 +
-      (meta.pickupBonus || 0) +
-      (this.passiveLevels.magnet || 0) * PASSIVES.magnet.stepValue;
-    const maxHpBonus =
+        (meta.pickupBonus || 0) +
+        (sm.pickupBonus || 0) +
+        (this.passiveLevels.magnet || 0) * PASSIVES.magnet.stepValue
+    );
+    const rawHpBonus =
       (meta.maxHpBonus || 0) +
+      (sm.maxHpDelta || 0) +
+      (meta.sealMaxHpDelta || 0) +
       (this.passiveLevels.vitality || 0) * PASSIVES.vitality.stepValue;
-    const damageMult =
+    const maxHpBonus = Math.max(1 - PLAYER_CONFIG.maxHp, rawHpBonus);
+    const damageMult = Math.max(
+      0.5,
       1 +
-      (meta.damageBonus || 0) +
-      (this.passiveLevels.might || 0) * PASSIVES.might.stepValue +
-      this.bonusDamageStacks * 0.1;
-    const fireRateMult =
+        (meta.damageBonus || 0) +
+        (sm.damageBonus || 0) +
+        (this.passiveLevels.might || 0) * PASSIVES.might.stepValue +
+        this.bonusDamageStacks * 0.1
+    );
+    const fireRateMult = Math.max(
+      0.5,
       1 +
-      (meta.fireRateBonus || 0) +
-      (this.passiveLevels.haste || 0) * PASSIVES.haste.stepValue;
-    const areaMult =
+        (meta.fireRateBonus || 0) +
+        (sm.fireRateBonus || 0) +
+        (this.passiveLevels.haste || 0) * PASSIVES.haste.stepValue
+    );
+    const areaMult = Math.max(
+      0.5,
       1 +
-      (meta.areaBonus || 0) +
-      (this.passiveLevels.area || 0) * PASSIVES.area.stepValue;
+        (meta.areaBonus || 0) +
+        (sm.areaBonus || 0) +
+        (this.passiveLevels.area || 0) * PASSIVES.area.stepValue
+    );
+    const durationMult = 1 + durLv * (PASSIVES.duration?.stepValue || 0);
+    const velocityMult = 1 + swiftLv * (PASSIVES.swiftness?.stepValue || 0);
+    const armorBreakBonus = sunderLv * (PASSIVES.armor_break?.stepValue || 0);
+    const critChance = critLv * (PASSIVES.crit?.stepValue || 0);
+    const critMult = PASSIVES.crit?.critMult || 1.75;
 
     player.applyModifiers({
       speedMult,
@@ -453,13 +758,26 @@ export class UpgradeManager {
       maxHpBonus,
       damageMult,
     });
+    if (typeof player.setSurgeMaxCooldown === "function") {
+      const baseCd = singer.surge?.cooldown || VERSE_SURGE_CONFIG.cooldown;
+      const cdMult = Math.max(0.5, Number(meta.surgeCooldownMult) || 1);
+      player.setSurgeMaxCooldown(Math.max(2.0, baseCd * cdMult));
+    }
 
     weaponManager.syncWeaponLevels(this.weaponLevels);
     weaponManager.syncEvolutions(this.evolutions);
+    if (typeof weaponManager.syncReforges === "function") {
+      weaponManager.syncReforges(this.reforges);
+    }
     weaponManager.setModifiers({
       damageMult,
       fireRateMult,
       areaMult,
+      durationMult,
+      velocityMult,
+      armorBreakBonus,
+      critChance,
+      critMult,
     });
   }
 }

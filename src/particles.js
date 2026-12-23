@@ -2,6 +2,7 @@ import {
   EVOLUTIONS,
   PALETTE,
   PARTICLE_CONFIG,
+  REFORGES,
   VFX_CONFIG,
   VFX_MATERIALS,
   VFX_PATTERNS,
@@ -11,6 +12,7 @@ import {
 
 const TWO_PI = Math.PI * 2;
 const DECAL_CAP = VFX_CONFIG.maxDecalCapacity || 900;
+const DEFAULT_DECAL_GLYPHS = ["∙", ",", "·"];
 
 function getRamp(rampId) {
   return VFX_RAMPS[rampId] || VFX_RAMPS.ice_cyan;
@@ -21,6 +23,8 @@ function getMaterial(matId) {
 }
 
 function resolveWeaponVfx(impactStyle) {
+  const r = REFORGES[impactStyle];
+  if (r && r.vfx) return r.vfx;
   const w = WEAPONS[impactStyle];
   if (w && w.vfx) return w.vfx;
   const e = EVOLUTIONS[impactStyle];
@@ -70,8 +74,18 @@ export class ParticleManager {
     this.rimColor = null;
     this.rimAlpha = 0;
     this.rimDecay = 2.6;
+    this._vseed = 0x9e3779b9;
 
     this.setQuality(this.quality);
+  }
+
+  _vrand() {
+    let x = this._vseed | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this._vseed = x;
+    return (x >>> 0) / 4294967296;
   }
 
   setQuality(quality = "high") {
@@ -79,7 +93,11 @@ export class ParticleManager {
     this.quality = VFX_CONFIG.presets[quality] ? quality : "high";
     this.preset = preset;
     this.maxParticles = preset.maxParticles;
+    const prevMaxDecals = this.maxDecals;
     this.maxDecals = Math.min(DECAL_CAP, preset.maxDecals);
+    if (this.maxDecals < prevMaxDecals) {
+      this.decalLife.fill(0, this.maxDecals, prevMaxDecals);
+    }
     while (this.list.length > this.maxParticles) {
       this._pool.push(this.list.pop());
       this.overwriteCursor = 0;
@@ -101,9 +119,9 @@ export class ParticleManager {
       this._pool.push(this.list[i]);
     }
     this.list.length = 0;
-    this.waves = [];
-    this.sweeps = [];
-    this.sequences = [];
+    this.waves.length = 0;
+    this.sweeps.length = 0;
+    this.sequences.length = 0;
     this.overwriteCursor = 0;
     this.decalLife.fill(0);
     this.decalCursor = 0;
@@ -111,7 +129,9 @@ export class ParticleManager {
     this.elapsedTime = 0;
     this._killTimes.fill(-999);
     this._killCursor = 0;
-    this._mkCooldowns = [0, 0, 0];
+    this._mkCooldowns[0] = 0;
+    this._mkCooldowns[1] = 0;
+    this._mkCooldowns[2] = 0;
     this._frameImpactCount = 0;
     this._frameSpawnVfxCount = 0;
     this.shakeMag = 0;
@@ -163,7 +183,8 @@ export class ParticleManager {
   _spawn(
     x, y, vx, vy, ax, ay, swirl, drag, life,
     prio, settlePrio, bold, bgColor, bgPrio,
-    s0ch, s0col, s1ch, s1col, s2ch, s2col, sLen
+    s0ch, s0col, s1ch, s1col, s2ch, s2col, sLen,
+    s3ch = s2ch, s3col = s2col
   ) {
     const list = this.list;
     const len = list.length;
@@ -200,15 +221,18 @@ export class ParticleManager {
     slot.s1col = s1col;
     slot.s2ch = s2ch;
     slot.s2col = s2col;
+    slot.s3ch = s3ch;
+    slot.s3col = s3col;
     slot.sLen = sLen;
   }
 
   addParticle(p) {
     const st = p.stages;
-    const sLen = st && st.length > 0 ? (st.length > 3 ? 3 : st.length) : 1;
+    const sLen = st && st.length > 0 ? (st.length > 4 ? 4 : st.length) : 1;
     const s0 = st?.[0];
     const s1 = st?.[1] || s0;
     const s2 = st?.[2] || s1;
+    const s3 = st?.[3] || s2;
     this._spawn(
       p.x, p.y,
       p.vx || 0, p.vy || 0,
@@ -220,8 +244,73 @@ export class ParticleManager {
       s0?.ch || "·", s0?.color || PALETTE.weaponIce,
       s1?.ch || "·", s1?.color || PALETTE.weaponIce,
       s2?.ch || "·", s2?.color || PALETTE.weaponIce,
-      sLen
+      sLen,
+      s3?.ch || "·", s3?.color || PALETTE.weaponIce
     );
+  }
+
+  // 0-GC dither-gradienttiroiske (▓ → ▒ → ░ → ·, vain VFX_RAMPS-värit, prio <= 5)
+  _spawnDitherSplash(
+    x, y, rampId,
+    scale = 1.0,
+    droplets = 4,
+    prio = 5,
+    settlePrio = 1,
+    wideCross = false,
+    coreBold = false,
+    dirX = 0,
+    dirY = 0,
+    coneSpread = 0
+  ) {
+    const ramp = getRamp(rampId);
+    const c0 = ramp.colors[0];
+    const c1 = ramp.colors[1];
+    const c2 = ramp.colors[2];
+    const c3 = ramp.colors[3];
+    const pCap = prio > 5 ? 5 : prio;
+
+    this._spawn(
+      x, y, 0, 0, 0, 0, 0, 6.0, 0.22 + 0.05 * scale,
+      pCap, settlePrio, coreBold, null, 1,
+      "▓", c0, "▒", c1, "░", c2, 4, "·", c3
+    );
+
+    if (wideCross) {
+      const spd = 2.6 * scale;
+      const life = 0.2 + 0.05 * scale;
+      this._spawn(x + 0.65, y, spd, 0, 0, 0, 0, 7.5, life, pCap, settlePrio, false, null, 1, "▒", c1, "░", c2, "·", c3, 3);
+      this._spawn(x - 0.65, y, -spd, 0, 0, 0, 0, 7.5, life, pCap, settlePrio, false, null, 1, "▒", c1, "░", c2, "·", c3, 3);
+      this._spawn(x, y + 0.65, 0, spd, 0, 0, 0, 7.5, life, pCap, settlePrio, false, null, 1, "▒", c1, "░", c2, "·", c3, 3);
+      this._spawn(x, y - 0.65, 0, -spd, 0, 0, 0, 7.5, life, pCap, settlePrio, false, null, 1, "▒", c1, "░", c2, "·", c3, 3);
+    }
+
+    const n = this._scaleCount(droplets, 1);
+    const hasCone = coneSpread > 0 && dirX * dirX + dirY * dirY > 0.0001;
+    const baseA = hasCone ? Math.atan2(dirY, dirX) : this._vrand() * TWO_PI;
+
+    for (let i = 0; i < n; i++) {
+      const a = hasCone
+        ? baseA + (this._vrand() - 0.5) * coneSpread
+        : baseA + (i / n) * TWO_PI + (this._vrand() - 0.5) * 0.48;
+      const heavy = (i & 1) === 0;
+      const spd = (heavy ? 3.8 + this._vrand() * 4.2 : 5.4 + this._vrand() * 5.6) * scale;
+      const life = (heavy ? 0.24 : 0.19) + this._vrand() * 0.13;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      if (heavy) {
+        this._spawn(
+          x + cosA * 0.35, y + sinA * 0.35, cosA * spd, sinA * spd,
+          0, 0, 0, 6.8, life, pCap, settlePrio, false, null, 1,
+          "▓", c1, "▒", c2, "░", c3, 4, "·", c3
+        );
+      } else {
+        this._spawn(
+          x + cosA * 0.45, y + sinA * 0.45, cosA * spd, sinA * spd,
+          0, 0, 0, 7.8, life, pCap, settlePrio, false, null, 1,
+          "▒", c1, "░", c2, "·", c3, 3
+        );
+      }
+    }
   }
 
   // O(1) maapärske / polttoarpi / riimujälki (prio 1 + valinnainen tumma bgPrio 1)
@@ -246,8 +335,8 @@ export class ParticleManager {
   spawnDecalCluster(x, y, rampId, glyphs, count = 4, radius = 1.6, useBg = true, dirX = 0, dirY = 0, life = 7.5) {
     const ramp = getRamp(rampId);
     const n = this._scaleCount(count, 1);
-    const gList = glyphs && glyphs.length > 0 ? glyphs : ["∙", ",", "·"];
-    const hasDir = Math.hypot(dirX, dirY) > 0.01;
+    const gList = glyphs && glyphs.length > 0 ? glyphs : DEFAULT_DECAL_GLYPHS;
+    const hasDir = dirX * dirX + dirY * dirY > 0.0001;
     const baseAngle = hasDir ? Math.atan2(dirY, dirX) : 0;
 
     for (let i = 0; i < n; i++) {
@@ -284,6 +373,8 @@ export class ParticleManager {
       speed: w.speed ?? 38.0,
       ch: w.ch || "▒",
       color: w.color || PALETTE.weaponElectric,
+      midCh: w.midCh || null,
+      midColor: w.midColor || null,
       innerCh: w.innerCh || null,
       innerColor: w.innerColor || null,
       bgColor: w.bgColor || null,
@@ -459,34 +550,59 @@ export class ParticleManager {
     const vfx = resolveWeaponVfx(impactStyle);
     const rampId = vfx?.ramp || "ice_cyan";
     const pattern = vfx?.impactPattern || "radial_burst";
-    const isEvo = !!EVOLUTIONS[impactStyle];
+    const isReforge = !!REFORGES[impactStyle];
+    const isEvo = isReforge || !!EVOLUTIONS[impactStyle];
+    const compressed = Boolean(vfx?.visualCompression);
     const ramp = getRamp(rampId);
+    const heavyHit = isReforge || (isEvo && !compressed) || powerScale >= 1.3;
 
-    // Ydin-välähdys
+    // Ydin-välähdys + 4-portainen dither-jälki
     this._spawn(
-      x, y, 0, 0, 0, 0, 0, 6.0, isEvo ? 0.13 : 0.1, 5, null, false, null, 1,
-      isEvo ? (EVOLUTIONS[impactStyle]?.icon || "✦") : (WEAPONS[impactStyle]?.icon || "×"),
-      colorOverride || ramp.colors[1],
-      "·", ramp.colors[2],
-      "·", ramp.colors[2], 2
+      x, y, 0, 0, 0, 0, 0, 6.0, isEvo ? 0.16 : 0.12, 5, 2, heavyHit, null, 1,
+      isReforge
+        ? (REFORGES[impactStyle]?.icon || "❖")
+        : isEvo
+          ? (EVOLUTIONS[impactStyle]?.icon || "✦")
+          : (WEAPONS[impactStyle]?.icon || "×"),
+      colorOverride || ramp.colors[0],
+      "▒", ramp.colors[1],
+      "░", ramp.colors[2], 4,
+      "·", ramp.colors[3]
     );
 
     if (!crowded) {
+      this._spawnDitherSplash(
+        x, y, rampId,
+        compressed ? scale * 0.82 : scale,
+        heavyHit ? 3 : 2,
+        5, 2,
+        heavyHit,
+        false
+      );
       this.spawnPattern(pattern, x, y, rampId, {
-        scale,
-        count: Math.round((isEvo ? 3 : 2) + scale * 0.6),
+        scale: compressed ? scale * 0.78 : scale,
+        count: compressed
+          ? Math.max(1, Math.round(1 + scale * 0.35))
+          : Math.max(1, Math.round((isEvo ? 2 : 1) + scale * 0.5)),
         colorOverride: colorOverride || ramp.colors[1],
         prio: 5,
         settlePrio: 2,
         bgPulse: false,
       });
+    } else {
+      const a = this._vrand() * TWO_PI;
+      this._spawn(
+        x + Math.cos(a) * 0.5, y + Math.sin(a) * 0.5, Math.cos(a) * 3.4, Math.sin(a) * 3.4,
+        0, 0, 0, 8.0, 0.15, 4, 1, false, null, 1,
+        "▒", ramp.colors[1], "░", ramp.colors[2], "·", ramp.colors[3], 3
+      );
     }
 
     // Kevyt asejälki maahan (ilman taustaruutua)
-    if (vfx && !crowded && Math.random() < (isEvo ? 0.35 : 0.16)) {
+    if (vfx && !crowded && this._vrand() < (isEvo ? 0.35 : 0.16)) {
       this.addDecal(
-        x + (Math.random() - 0.5) * 0.8,
-        y + (Math.random() - 0.5) * 0.8,
+        x + (this._vrand() - 0.5) * 0.8,
+        y + (this._vrand() - 0.5) * 0.8,
         vfx.decalGlyph || "·",
         ramp.colors[3],
         PALETTE.terrainDim,
@@ -501,7 +617,8 @@ export class ParticleManager {
       scale: 0.75,
       arms: 4,
       perArm: 1,
-      prio: 7,
+      prio: 5,
+      settlePrio: 2,
     });
   }
 
@@ -519,11 +636,21 @@ export class ParticleManager {
     );
   }
 
-  // KERROS 2A: Vihollisen materiaalireaktio osumassa (hillitty, prio 4)
+  // KERROS 2A: Vihollisen materiaalireaktio osumassa (hillitty suunnatun ditherin kera, prio 4)
   spawnMaterialHit(x, y, material = "flesh", dirX = 0, dirY = 0) {
     if (this._frameImpactCount > (VFX_CONFIG.frameImpactSoftCap || 8)) return;
     const mat = getMaterial(material);
     const ramp = getRamp(mat.ramp);
+    const hasDir = dirX * dirX + dirY * dirY > 0.0001;
+    const baseA = hasDir ? Math.atan2(dirY, dirX) : this._vrand() * TWO_PI;
+    const a = baseA + (this._vrand() - 0.5) * 0.85;
+    const spd = 4.2 + this._vrand() * 3.8;
+    this._spawn(
+      x, y, Math.cos(a) * spd, Math.sin(a) * spd,
+      0, 0, 0, 8.2, 0.17 + this._vrand() * 0.07,
+      4, 1, false, null, 1,
+      "▒", ramp.colors[1], "░", ramp.colors[2], "·", ramp.colors[3], 3
+    );
     this.spawnPattern(mat.hitPattern, x, y, mat.ramp, {
       scale: 0.65,
       count: 1,
@@ -536,36 +663,54 @@ export class ParticleManager {
     });
   }
 
-  // KERROS 2B: Vihollisen kuolemareaktio + maapärske + automaattinen Multi-Kill Resonance
+  // KERROS 2B: Vihollisen kuolemareaktio + dither-räjähdys + maapärske + Multi-Kill Resonance
   spawnMaterialDeath(x, y, material = "flesh", size = 1, dirX = 0, dirY = 0, isElite = false) {
     const mult = Math.max(1, Math.min(3, size));
     const mat = getMaterial(material);
 
     // 3x3-pomon kuolema käynnistää automaattisesti monivaiheisen supernovaketjun
     if (mult >= 3) {
-      this.spawnBossDeathSequence(x, y, material === "energy" ? "sakura_spark" : "bismuth_prism");
+      const seqRamp =
+        material === "energy"
+          ? "sakura_spark"
+          : material === "crystalline"
+            ? "frost_prism"
+            : "bismuth_prism";
+      this.spawnBossDeathSequence(x, y, seqRamp);
       return;
     }
 
     // Multi-Kill Resonance -laskuri
     this._recordVisualKill(x, y);
 
-    // Kuolemakuvio (prio 5 — ei koskaan peitä eläviä vihollisia tai ammuksia)
+    // Kerrostettu dither-gradienttiroiske (prio 5 — ei koskaan peitä eläviä vihollisia tai ammuksia)
     const ramp = getRamp(mat.ramp);
     const scale = (mult === 2 ? 1.3 : 0.9) * (isElite ? 1.2 : 1.0);
+    const bigUnit = isElite || mult === 2;
+    this._spawnDitherSplash(
+      x, y,
+      isElite ? "solar_gold" : mat.ramp,
+      bigUnit ? 1.35 : 0.92,
+      bigUnit ? 6 : 3,
+      5, 1,
+      bigUnit,
+      bigUnit,
+      dirX, dirY,
+      bigUnit ? 0 : 1.35
+    );
     this.spawnPattern(mat.deathPattern, x, y, mat.ramp, {
       scale,
-      count: Math.round((isElite ? 5 : 3) * mult),
+      count: Math.round((isElite ? 4 : 2) * mult),
       dirX,
       dirY,
-      colorOverride: isElite || mult === 2 ? ramp.colors[1] : ramp.colors[2],
+      colorOverride: bigUnit ? ramp.colors[1] : ramp.colors[2],
       prio: 5,
       settlePrio: 1,
       bgPulse: false,
     });
 
     // Maapärskekerros: 1x1-perusvihollisilla ilman taustaruutua (säilyttää kontrastin)
-    const useDecalBg = Boolean(mat.decalBg && (mult >= 2 || isElite));
+    const useDecalBg = Boolean(mat.decalBg && bigUnit);
     const decalCount = Math.max(
       2,
       Math.round(mat.splatterCount * (mult === 2 ? 1.1 : 0.55))
@@ -580,13 +725,13 @@ export class ParticleManager {
       useDecalBg,
       dirX,
       dirY,
-      mat.decalLife * (mult >= 2 || isElite ? 0.85 : 0.65)
+      mat.decalLife * (bigUnit ? 0.85 : 0.65)
     );
 
     // Eliitin tai 2x2-vihollisen lisäspektaakkeli
-    if (isElite || mult === 2) {
+    if (bigUnit) {
       this.spawnPattern("cross_star", x, y, isElite ? "solar_gold" : mat.ramp, {
-        scale: 1.05,
+        scale: 1.12,
         arms: 4,
         perArm: 1,
         prio: 5,
@@ -600,9 +745,10 @@ export class ParticleManager {
   // Overkill-viuhka (kun yksittäinen isku ylittää loppu-HP:n >= 2x)
   spawnOverkillSplatter(x, y, dirX, dirY, rampId = "bismuth_prism", material = "flesh") {
     const mat = getMaterial(material);
+    this._spawnDitherSplash(x, y, rampId, 1.25, 5, 5, 1, false, true, dirX, dirY, 0.78);
     this.spawnPattern("directional_cone", x, y, rampId, {
-      scale: 1.2,
-      count: 5,
+      scale: 1.15,
+      count: 4,
       dirX,
       dirY,
       spread: 0.68,
@@ -621,6 +767,7 @@ export class ParticleManager {
       dirY,
       mat.decalLife * 0.75
     );
+    this.triggerShake(0.85);
   }
 
   // Multi-Kill Resonance (automaattinen juhlaefekti massaparven niitossa)
@@ -648,9 +795,14 @@ export class ParticleManager {
   }
 
   spawnMultiKillBurst(x, y, tier = 1) {
-    const cfg =
-      VFX_CONFIG.multiKillTiers.find((t) => t.tier === tier) ||
-      VFX_CONFIG.multiKillTiers[0];
+    const tiers = VFX_CONFIG.multiKillTiers;
+    let cfg = tiers[0];
+    for (let i = 0; i < tiers.length; i++) {
+      if (tiers[i].tier === tier) {
+        cfg = tiers[i];
+        break;
+      }
+    }
     const ramp = getRamp(cfg.ramp);
 
     this.addWave({
@@ -659,10 +811,12 @@ export class ParticleManager {
       startRadius: 0.9,
       endRadius: cfg.ringRadius,
       speed: 24 + tier * 7,
-      ch: tier >= 3 ? "○" : tier === 2 ? "◌" : "◦",
+      ch: tier >= 3 ? "▓" : tier === 2 ? "▒" : "◦",
       color: ramp.colors[1],
+      midCh: tier >= 2 ? "░" : null,
+      midColor: ramp.colors[2],
       innerCh: "·",
-      innerColor: ramp.colors[2],
+      innerColor: ramp.colors[3],
       bgColor: null,
       bgPrio: 1,
       prio: 4,
@@ -670,6 +824,7 @@ export class ParticleManager {
     });
 
     if (tier >= 2) {
+      this._spawnDitherSplash(x, y, cfg.ramp, 1.15 + tier * 0.18, 4 + tier, 5, 1, true, tier >= 3);
       this.spawnPattern("verse_scatter", x, y, cfg.ramp, {
         scale: 0.95 + tier * 0.2,
         count: tier >= 3 ? 8 : 5,
@@ -685,8 +840,10 @@ export class ParticleManager {
         speed: 19,
         ch: "✦",
         color: PALETTE.goldBright,
+        midCh: "▒",
+        midColor: ramp.colors[1],
         bgColor: null,
-        prio: 6,
+        prio: 5,
         stepDensity: 0.9,
       });
       this.triggerRimFlash(ramp.colors[1], 0.42);
@@ -814,6 +971,21 @@ export class ParticleManager {
     } else if (kind === "credit_coin") {
       rampId = "solar_gold";
       glyphs = ["¢", "✦", "·"];
+    } else if (kind === "verse_shrine") {
+      rampId = "solar_gold";
+      glyphs = ["▲", "✦", "·"];
+      isMajor = true;
+    } else if (kind === "echo_mirror") {
+      rampId = "frost_prism";
+      glyphs = ["◈", "◇", "·"];
+    } else if (kind === "sinking_anchor") {
+      rampId = "teal_echo";
+      glyphs = ["╩", "≈", "·"];
+      isMajor = true;
+    } else if (kind === "sampo_shard") {
+      rampId = "bismuth_prism";
+      glyphs = ["✧", "✦", "¢"];
+      isMajor = true;
     } else if (kind === "chest") {
       rampId = "solar_gold";
       glyphs = ["▣", "✦", "+"];
@@ -937,18 +1109,13 @@ export class ParticleManager {
     for (let i = 0; i < 2; i++) {
       const ox = (Math.random() - 0.5) * 2.2;
       const oy = (Math.random() - 0.5) * 2.2;
-      this.addParticle({
-        x: x + ox,
-        y: y + oy,
-        life: 0.28,
-        prio: 5,
-        settlePrio: 1,
-        stages: [
-          { ch: "▒", color: PALETTE.dangerOrange },
-          { ch: "░", color: PALETTE.dangerRed },
-          { ch: "·", color: PALETTE.fleshDark },
-        ],
-      });
+      this._spawn(
+        x + ox, y + oy, 0, 0, 0, 0, 0, 6.0, 0.28,
+        5, 1, false, null, 1,
+        "▒", PALETTE.dangerOrange,
+        "░", PALETTE.dangerRed,
+        "·", PALETTE.fleshDark, 3
+      );
     }
     if (Math.random() < 0.55) {
       this.addDecal(x, y, "░", "#c2410c", "#7c2d12", "#291206", 5.5);
@@ -956,17 +1123,15 @@ export class ParticleManager {
   }
 
   spawnChargerTrail(x, y) {
-    this.addParticle({
-      x: x + (Math.random() - 0.5) * 0.5,
-      y: y + (Math.random() - 0.5) * 0.5,
-      life: 0.22,
-      prio: 5,
-      settlePrio: 1,
-      stages: [
-        { ch: ":", color: PALETTE.dangerOrange },
-        { ch: "·", color: PALETTE.fleshDark },
-      ],
-    });
+    this._spawn(
+      x + (Math.random() - 0.5) * 0.5,
+      y + (Math.random() - 0.5) * 0.5,
+      0, 0, 0, 0, 0, 6.0, 0.22,
+      5, 1, false, null, 1,
+      ":", PALETTE.dangerOrange,
+      "·", PALETTE.fleshDark,
+      "·", PALETTE.fleshDark, 2
+    );
     if (Math.random() < 0.3) {
       this.addDecal(x, y, ",", "#7c2d12", PALETTE.terrainDim, "", 3.5);
     }
@@ -977,7 +1142,7 @@ export class ParticleManager {
       scale: 1.35,
       count: 10,
       glyphs: ["┌", "┐", "└", "┘", "◢", "◣", "v"],
-      prio: 7,
+      prio: 5,
     });
     this.addWave({
       x,
@@ -1020,18 +1185,13 @@ export class ParticleManager {
   }
 
   spawnBossShockwave(x, y) {
-    this.addParticle({
-      x,
-      y,
-      life: 0.34,
-      prio: 7,
-      bold: true,
-      stages: [
-        { ch: "█", color: PALETTE.hitFlash },
-        { ch: "▓", color: PALETTE.colossusHpTiers[0] },
-        { ch: "░", color: PALETTE.dangerRed },
-      ],
-    });
+    this._spawn(
+      x, y, 0, 0, 0, 0, 0, 6.0, 0.34,
+      7, null, true, null, 1,
+      "█", PALETTE.hitFlash,
+      "▓", PALETTE.colossusHpTiers[0],
+      "░", PALETTE.dangerRed, 3
+    );
     this.spawnPattern("shatter_shards", x, y, "ember_amber", {
       scale: 1.6,
       count: 14,
@@ -1147,6 +1307,126 @@ export class ParticleManager {
       return;
     }
 
+    if (itemId === "verse_shrine") {
+      const maxR = Math.max(8, Math.min(18, extra.radius || 12.0));
+      this.addWave({
+        x,
+        y,
+        startRadius: 1.4,
+        endRadius: maxR,
+        speed: 36.0,
+        ch: "═",
+        color: PALETTE.goldBright,
+        innerCh: "✦",
+        innerColor: PALETTE.weaponIce,
+        bgColor: "#2b1f05",
+        bgPrio: 1,
+        prio: 5,
+        bold: false,
+        stepDensity: 1.45,
+      });
+      this.spawnPattern("verse_scatter", x, y, "solar_gold", {
+        scale: 1.45,
+        count: 14,
+        prio: 5,
+        settlePrio: 2,
+      });
+      this.spawnDecalCluster(x, y, "solar_gold", ["▲", "✦", "·"], 6, 2.8, true, 0, 0, 7.0);
+      this.triggerShake(1.8);
+      this.triggerRimFlash(PALETTE.goldBright, 0.55);
+      return;
+    }
+
+    if (itemId === "echo_mirror") {
+      this.addWave({
+        x,
+        y,
+        startRadius: 0.9,
+        endRadius: 7.5,
+        speed: 28.0,
+        ch: "◇",
+        color: "#e0f2fe",
+        innerCh: "·",
+        innerColor: "#38bdf8",
+        bgColor: "#092036",
+        bgPrio: 1,
+        prio: 5,
+        stepDensity: 1.25,
+      });
+      this.spawnPattern("cross_star", x, y, "frost_prism", {
+        scale: 1.3,
+        arms: 4,
+        perArm: 2,
+        prio: 5,
+        settlePrio: 2,
+      });
+      this.triggerShake(1.1);
+      this.triggerRimFlash("#38bdf8", 0.45);
+      return;
+    }
+
+    if (itemId === "sinking_anchor") {
+      const maxR = Math.max(6, Math.min(16, extra.radius || 10.5));
+      this.addWave({
+        x,
+        y,
+        startRadius: 1.0,
+        endRadius: maxR,
+        speed: 30.0,
+        ch: "≈",
+        color: "#5eead4",
+        innerCh: "·",
+        innerColor: "#14b8a6",
+        bgColor: "#072624",
+        bgPrio: 1,
+        prio: 4,
+        stepDensity: 1.35,
+      });
+      this.spawnPattern("ground_wave_bg", x, y, "teal_echo", {
+        endRadius: maxR * 0.65,
+        speed: 22,
+        prio: 3,
+      });
+      this.spawnDecalCluster(x, y, "teal_echo", ["╩", "≈", "·"], 6, 3.0, true, 0, 0, 7.5);
+      this.triggerShake(1.7);
+      this.triggerRimFlash("#5eead4", 0.52);
+      return;
+    }
+
+    if (itemId === "sampo_shard") {
+      this.addWave({
+        x,
+        y,
+        startRadius: 0.9,
+        endRadius: 11.0,
+        speed: 34.0,
+        ch: "✧",
+        color: PALETTE.goldBright,
+        innerCh: "✦",
+        innerColor: "#e879f9",
+        bgColor: "#1b1033",
+        bgPrio: 1,
+        prio: 5,
+        stepDensity: 1.35,
+      });
+      this.spawnPattern("verse_scatter", x, y, "bismuth_prism", {
+        scale: 1.45,
+        count: 14,
+        prio: 5,
+        settlePrio: 2,
+      });
+      this.spawnPattern("cross_star", x, y, "solar_gold", {
+        scale: 1.35,
+        arms: 6,
+        perArm: 2,
+        glyphs: ["+", "×", "✧", "¢"],
+        prio: 5,
+      });
+      this.triggerShake(1.6);
+      this.triggerRimFlash(PALETTE.goldBright, 0.56);
+      return;
+    }
+
     // Parannus (+)
     this.addWave({
       x,
@@ -1181,6 +1461,71 @@ export class ParticleManager {
     );
   }
 
+  spawnVerseShrineTick(x, y, step = 1) {
+    const count = 4;
+    const baseA = (step - 1) * (Math.PI / 6);
+    for (let i = 0; i < count; i++) {
+      const a = baseA + (i / count) * TWO_PI;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      this._spawn(
+        x + cosA * 1.9, y + sinA * 1.9, cosA * 2.6, sinA * 2.6,
+        0, 0, 0, 6.5, 0.26, 4, 2, false, null, 1,
+        i % 2 === 0 ? "✦" : "·", PALETTE.goldBright,
+        "·", PALETTE.gold, "·", PALETTE.goldDim, 3
+      );
+    }
+  }
+
+  spawnEchoMirrorSpark(x, y) {
+    const ox = (Math.random() - 0.5) * 1.2;
+    const oy = (Math.random() - 0.5) * 1.2;
+    const bright = Math.random() < 0.45;
+    this._spawn(
+      x + ox, y + oy, 0, 0, 0, 0, 0, 6.0, 0.22, 3, null, false, null, 1,
+      bright ? "◇" : "·", bright ? "#e0f2fe" : "#38bdf8",
+      "·", "#0369a1", "·", "#0369a1", 2
+    );
+  }
+
+  spawnSinkingAnchorPulse(x, y, radius = 10.5) {
+    this.addWave({
+      x,
+      y,
+      startRadius: 1.2,
+      endRadius: Math.max(4, radius),
+      speed: 26.0,
+      ch: "○",
+      color: "#5eead4",
+      innerCh: "·",
+      innerColor: "#14b8a6",
+      bgColor: null,
+      prio: 4,
+      stepDensity: 1.0,
+    });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TWO_PI + 0.35;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      this._spawn(
+        x + cosA * 1.6, y + sinA * 1.6, cosA * 3.2, sinA * 3.2,
+        0, 0, 0, 6.5, 0.24, 4, 2, false, null, 1,
+        "≈", "#5eead4", "·", "#14b8a6", "·", "#115e59", 3
+      );
+    }
+  }
+
+  spawnSampoShardSpark(x, y) {
+    const ox = (Math.random() - 0.5) * 1.6;
+    const oy = (Math.random() - 0.5) * 1.6;
+    const prism = Math.random() < 0.45;
+    this._spawn(
+      x + ox, y + oy, 0, 0, 0, 0, 0, 6.0, 0.22, 3, null, false, null, 1,
+      prism ? "✧" : "✦", prism ? "#e879f9" : PALETTE.goldBright,
+      "·", prism ? "#22d3ee" : PALETTE.gold, "·", PALETTE.goldDim, 3
+    );
+  }
+
   // Verse Surge: selkeä Unicode-säeaalto (0-GC, prio <= 5 — ei koskaan peitä ●-ammuksia tai eläviä vihollisia)
   spawnVerseSurge(x, y, radius = 7.5, rampId = "teal_echo") {
     const ramp = getRamp(rampId);
@@ -1196,8 +1541,10 @@ export class ParticleManager {
       endRadius: radius,
       speed: 34.0,
       ch: "≈",
-      color: c1,
-      innerCh: "·",
+      color: c0,
+      midCh: "▒",
+      midColor: c1,
+      innerCh: "░",
       innerColor: c2,
       bgColor: ramp.bg,
       bgPrio: 1,
@@ -1356,6 +1703,41 @@ export class ParticleManager {
     this.triggerRimFlash(PALETTE.goldBright, 0.72);
   }
 
+  spawnReforgeSpectacle(x, y, reforgeRampId = "solar_gold") {
+    const ramp = getRamp(reforgeRampId);
+    this.addWave({
+      x,
+      y,
+      startRadius: 1.0,
+      endRadius: 20.0,
+      speed: 42.0,
+      ch: "❖",
+      color: PALETTE.goldBright,
+      innerCh: "═",
+      innerColor: ramp.colors[1],
+      bgColor: "#2b1f05",
+      bgPrio: 1,
+      prio: 7,
+      bold: true,
+      stepDensity: 1.25,
+    });
+    this.spawnPattern("cross_star", x, y, "solar_gold", {
+      scale: 1.6,
+      arms: 6,
+      perArm: 2,
+      glyphs: ["+", "×", "✦", "❖"],
+      prio: 7,
+    });
+    this.spawnPattern("verse_scatter", x, y, reforgeRampId, {
+      scale: 1.5,
+      count: 10,
+      prio: 6,
+    });
+    this.spawnDecalCluster(x, y, "solar_gold", ["❖", "✦", "·"], 6, 3.8, true, 0, 0, 8.0);
+    this.triggerShake(2.6);
+    this.triggerRimFlash(ramp.colors[1], 0.68);
+  }
+
   spawnScreenBorderStreaks(camX, camY, cols, rows, rampId = "ice_cyan") {
     const ramp = getRamp(rampId);
     const halfW = cols * 0.48;
@@ -1364,18 +1746,13 @@ export class ParticleManager {
       const side = Math.random() < 0.5 ? -1 : 1;
       const sx = camX + side * (halfW - Math.random() * 1.5);
       const sy = camY + (Math.random() - 0.5) * halfH * 2;
-      this.addParticle({
-        x: sx,
-        y: sy,
-        vy: 14.0,
-        drag: 0,
-        life: 0.2,
-        prio: 5,
-        stages: [
-          { ch: "║", color: ramp.colors[1] },
-          { ch: "│", color: ramp.colors[2] },
-        ],
-      });
+      this._spawn(
+        sx, sy, 0, 14.0, 0, 0, 0, 0, 0.2,
+        5, null, false, null, 1,
+        "║", ramp.colors[1],
+        "│", ramp.colors[2],
+        "│", ramp.colors[2], 2
+      );
     }
   }
 
@@ -1461,9 +1838,10 @@ export class ParticleManager {
       const expectedBursts = Math.min(6, Math.floor((seq.elapsed - 0.08) / 0.085));
       while (seq.burstsDone < expectedBursts) {
         seq.burstsDone += 1;
-        const ox = (Math.random() - 0.5) * 3.8;
-        const oy = (Math.random() - 0.5) * 3.8;
+        const ox = (this._vrand() - 0.5) * 3.8;
+        const oy = (this._vrand() - 0.5) * 3.8;
         const ramp = seq.burstsDone % 2 === 0 ? "solar_gold" : seq.rampId;
+        this._spawnDitherSplash(seq.x + ox, seq.y + oy, ramp, 1.35, 5, 5, 1, true, true);
         this.spawnPattern("shatter_shards", seq.x + ox, seq.y + oy, ramp, {
           scale: 1.35,
           count: 8,
@@ -1484,8 +1862,10 @@ export class ParticleManager {
           speed: 44.0,
           ch: "▓",
           color: PALETTE.goldBright,
-          innerCh: "✦",
-          innerColor: ramp.colors[1],
+          midCh: "▒",
+          midColor: ramp.colors[1],
+          innerCh: "░",
+          innerColor: ramp.colors[2],
           bgColor: ramp.bg,
           bgPrio: 1,
           prio: 7,
@@ -1620,11 +2000,12 @@ export class ParticleManager {
     }
   }
 
-  draw(grid, camX, camY) {
+  draw(grid, camX, camY, visualBook = 1) {
     const cols = grid.cols;
     const rows = grid.rows;
     const centerX = cols >> 1;
     const centerY = rows >> 1;
+    const muteFloor = visualBook >= 2;
 
     // 1. Maapärskekerros (prio 1 + tumma bgPrio 1 — ei koskaan peitä hahmoja tai ●-ammuksia)
     if (this.activeDecalCount > 0) {
@@ -1646,10 +2027,18 @@ export class ParticleManager {
         if (sx < 0 || sx >= cols || sy < 0 || sy >= rows) continue;
 
         const prog = 1 - l / Math.max(0.01, dMax[i]);
-        const col = prog < 0.62 ? dColor[i] : dFade[i];
+        const col = muteFloor
+          ? prog < 0.45
+            ? PALETTE.missDim
+            : prog < 0.75
+              ? PALETTE.terrain
+              : PALETTE.terrainDim
+          : prog < 0.62
+            ? dColor[i]
+            : dFade[i];
         const ch = prog < 0.72 ? dCh[i] : "·";
         grid.setCell(sx, sy, ch, col, 1);
-        if (prog < 0.55 && dBg[i]) {
+        if (!muteFloor && prog < 0.55 && dBg[i]) {
           grid.setBg(sx, sy, dBg[i], 1);
         }
       }
@@ -1706,14 +2095,25 @@ export class ParticleManager {
           grid.setBg(gx, gy, w.bgColor, w.bgPrio);
         }
 
-        if (w.innerCh && w.radius > 2.2 && s % 2 === 0) {
-          const ir = w.radius - 1.15;
+        if (w.midCh && w.radius > 1.7 && s % 2 === 0) {
+          const mr = w.radius - 0.95;
+          grid.setCell(
+            wx0 + cosA * mr,
+            wy0 + sinA * mr,
+            w.midCh,
+            w.midColor || w.innerColor || w.color,
+            Math.max(2, w.prio - 1)
+          );
+        }
+
+        if (w.innerCh && w.radius > (w.midCh ? 2.7 : 2.2) && s % 2 === 0) {
+          const ir = w.radius - (w.midCh ? 1.85 : 1.15);
           grid.setCell(
             wx0 + cosA * ir,
             wy0 + sinA * ir,
             w.innerCh,
             w.innerColor,
-            Math.max(3, w.prio - 2)
+            Math.max(1, w.prio - 2)
           );
         }
       }
@@ -1730,13 +2130,33 @@ export class ParticleManager {
       const progress = 1 - p.life / Math.max(0.001, p.maxLife);
       const stageIdx =
         p.sLen <= 1 ? 0 : Math.min(p.sLen - 1, Math.max(0, Math.floor(progress * p.sLen)));
-      const ch = stageIdx === 0 ? p.s0ch : stageIdx === 1 ? p.s1ch : p.s2ch;
-      const color = stageIdx === 0 ? p.s0col : stageIdx === 1 ? p.s1col : p.s2col;
+      const ch =
+        stageIdx === 0
+          ? p.s0ch
+          : stageIdx === 1
+            ? p.s1ch
+            : stageIdx === 2
+              ? p.s2ch
+              : p.s3ch;
+      const color =
+        stageIdx === 0
+          ? p.s0col
+          : stageIdx === 1
+            ? p.s1col
+            : stageIdx === 2
+              ? p.s2col
+              : p.s3col;
       const prio =
         p.settlePrio !== null && progress > 0.55 ? p.settlePrio : p.prio;
+      const drawColor =
+        muteFloor && prio === 1 && progress > 0.55
+          ? progress < 0.78
+            ? PALETTE.missDim
+            : PALETTE.terrain
+          : color;
 
-      grid.setCell(sx, sy, ch, color, prio, null, p.bold && progress < 0.45);
-      if (p.bgColor && progress < 0.45) {
+      grid.setCell(sx, sy, ch, drawColor, prio, null, p.bold && progress < 0.45);
+      if (p.bgColor && progress < (muteFloor ? 0.35 : 0.45)) {
         grid.setBg(sx, sy, p.bgColor, p.bgPrio);
       }
     }

@@ -5,20 +5,83 @@
 export const EDITION = "free";
 export const IS_FULL_EDITION = EDITION === "full";
 
+// Ilmaisdemon (EDITION === "free") keskitetty kauppasivulinkitys.
+// Paivita status ("coming_soon" | "wishlist" | "live") ja URLit kauppasivujen auetessa.
+export const DEMO_STORE_CONFIG = {
+  status: "coming_soon",
+  steamUrl: "",
+  itchUrl: "",
+  highlights:
+    "Books II–III (33 Stages) · 9 Guardians & Arenas · 4 Singers · 10 Evolutions & Tier-3 Sampo Reforges · Runic Seals",
+  carryOverNote:
+    "Your progress carries over to the Full Edition (Export/Import STU1 code in Settings).",
+};
+
 // Kierroskohtainen varustepaikkakatto (estää korttipoolin laimenemisen 7+ aseen/passiivin laajennuksessa)
 export const LOADOUT_CONFIG = {
   maxWeapons: 6,
   maxPassives: 6,
 };
 
-// Book I Kalevala-henkinen runo-scifi-terminaalikehys (v1.5a)
+// Kalevala-henkinen runo-scifi-terminaalikehys (Book I free / Books I–III full)
 export const BOOK_LORE = {
   bookId: "book_1",
   bookTitle: "BOOK I // THE MIRE OF IRON",
+  menuTagline: "▸ Book I: The Mire of Iron • Sing down the swarm",
+  victoryTag: "[BOOK I]",
   victoryHeading: "★ BOOK I CLEARED // VAULT UNSEALED",
   victoryVerse: "The iron gate sinks beneath the peat. Far north, a colder loom begins to turn.",
+  book1TransitionTitle: "",
+  book1TransitionVerse: "",
+  book2TransitionTitle: "",
+  book2TransitionVerse: "",
   endlessVerse: "Beyond the charted mire, the verse repeats without end.",
+  books: [
+    {
+      book: 1,
+      id: "book_1",
+      shortTitle: "BOOK I",
+      title: "BOOK I // THE MIRE OF IRON",
+      edition: "free",
+    },
+  ],
 };
+
+// Single Book -pikavalinta (v1.9b: full ~30 min | book_1 / book_2 / book_3 ~10 min)
+export const DEFAULT_BOOK_MODE = IS_FULL_EDITION ? "full" : "book_1";
+
+export const BOOK_MODES = {
+  book_1: {
+    id: "book_1",
+    edition: "free",
+    book: 1,
+    shortLabel: "BOOK I",
+    label: "BOOK I // THE MIRE OF IRON",
+    tag: "[BOOK I]",
+    summary: "Stages 1–11 • 3 Guardians • Classic ~10 min run",
+    victoryHeading: "★ BOOK I CLEARED // VAULT UNSEALED",
+    victoryVerse:
+      "The iron gate sinks beneath the peat. Far north, a colder loom begins to turn.",
+    startStageIndex: 0,
+    endStageIndex: 10,
+    chestsOpenedStart: 0,
+    starterKit: null,
+  },
+};
+
+export function getAvailableBookModes() {
+  return Object.values(BOOK_MODES).filter(
+    (m) => !m.edition || m.edition !== "full" || IS_FULL_EDITION
+  );
+}
+
+export function resolveBookMode(modeId) {
+  const candidate = modeId && BOOK_MODES[modeId] ? BOOK_MODES[modeId] : null;
+  if (candidate && (!candidate.edition || candidate.edition !== "full" || IS_FULL_EDITION)) {
+    return candidate;
+  }
+  return BOOK_MODES[DEFAULT_BOOK_MODE];
+}
 
 export const PALETTE = {
   // Tausta, maasto & hillitty maahuti (matala kontrasti, prio 1)
@@ -84,13 +147,16 @@ export const PALETTE = {
   // TUI-solutaustat kriittisille kohteille tiheässä 4x-parvessa (Vaihe 8D)
   playerBg: "#152b36",
   playerHurtBg: "#4a1016",
-  enemyProjBg: "#520c14",
+  enemyProjBg: "#991b1b",
   hazardZoneBg: "#2a0a0e",
   hazardZoneHotBg: "#4c1016",
   eliteBg: "#2e1208",
   bossBg: "#26080d",
   chestBg: "#2d2305",
   fieldItemBg: "#0d1f2d",
+  nearThreatBg: "#fb923c",
+  smallEnemyBg: "#19090d",
+  mirrorShieldBg: "#1c2331",
 };
 
 // Paikallisen tallennuksen avain ja versio (src/storage.js)
@@ -104,16 +170,16 @@ export const STORAGE_CONFIG = {
 // Asetukset-ikkunan valmiit vaihtoehdot (tulevat heti voimaan ja tallentuvat)
 export const SETTINGS_CONFIG = {
   zoomOptions: [
-    { id: "far", label: "FAR", detail: "50 cols", cols: 50 },
-    { id: "medium", label: "MEDIUM", detail: "38 cols", cols: 38 },
-    { id: "near", label: "CLOSE", detail: "28 cols", cols: 28 },
+    { id: "far", label: "FAR", detail: "48 cols", cols: 48 },
+    { id: "medium", label: "MEDIUM", detail: "36 cols", cols: 36 },
+    { id: "near", label: "CLOSE", detail: "26 cols", cols: 26 },
   ],
   joystickOptions: [
     { id: "tight", label: "TIGHT", detail: "16 px", radiusPx: 16, deadzonePx: 3 },
     { id: "normal", label: "NORMAL", detail: "24 px", radiusPx: 24, deadzonePx: 4 },
     { id: "wide", label: "WIDE", detail: "36 px", radiusPx: 36, deadzonePx: 6 },
   ],
-  defaultZoomCols: 50,
+  defaultZoomCols: 36,
   defaultJoystickRadiusPx: 24,
   dprOptions: [
     { id: "auto", label: "AUTO", detail: "≤ 2.0×", maxDpr: 2 },
@@ -132,11 +198,12 @@ export const SETTINGS_CONFIG = {
   defaultScanlines: false,
   defaultDoubleTapSurge: false,
   defaultVolume: 1.0,
+  defaultMusicVolume: 0.7,
   volumeStep: 0.1,
 };
 
 export const GRID_CONFIG = {
-  targetCols: 50,
+  targetCols: 36,
   aspectRatio: 17 / 11,
 };
 
@@ -148,6 +215,174 @@ export const TERRAIN_CONFIG = {
   chars: [".", ",", "'", "`", ":"],
 };
 
+// Deterministinen maailmanrakennuskerros Book I–III / 9 Act-biomia (v1.9c-4: 0 sim.rng, prio 1, ei bold)
+// Sävykoodit prop-tones-riveissä: 'd' = dim, 'm' = main, 'b' = bright, 'p' = prop, ' ' = tyhjä
+export const WORLD_BUILDING_CONFIG = {
+  enabled: true,
+  chunkSize: 22,
+  propChance: 0.72,
+  verseChance: 0.14,
+  verseFlankCh: "·",
+  verseColorsByBook: {
+    1: "#587066",
+  },
+  trackToAct: {
+    act1_circuit: 1,
+    act2_loom: 2,
+    act3_vault: 3,
+  },
+  acts: {
+    1: {
+      id: "act1_mire",
+      book: 1,
+      seed: 101,
+      pattern: "mire_canopy",
+      colors: { dim: "#1c3326", main: "#2d523b", bright: "#427354", prop: "#6ca67e" },
+      chars: {
+        floor: [".", ",", "'"],
+        edge: ["·", ",", ".", "░"],
+        mid: ["v", "w", "░", "▒", "│", "┤"],
+        deep: ["│", "║", "▒", "▓", "w", "├"],
+      },
+      props: [
+        {
+          id: "mire_pine",
+          rows: ["  ▲  ", " ╱│╲ ", "╱─┼─╲", "  │  "],
+          tones: ["  p  ", " bpb ", "mmpbm", "  m  "],
+        },
+        {
+          id: "kantele_arch",
+          rows: [" ┌─┬─┐ ", "╱ │││ ╲", "─┴─┴─┴─"],
+          tones: [" bbpbb ", "m dpd m", "mmbmbbm"],
+        },
+        {
+          id: "mire_rune",
+          rows: [" ┌─┐ ", " │◇│ ", " │┼│ ", " └┴┘ "],
+          tones: [" bbb ", " bpb ", " mbm ", " mmm "],
+        },
+        {
+          id: "reed_tuft",
+          rows: [" ╲│╱ ", "·│││·", " ┴┴┴ "],
+          tones: [" bpb ", "dbmbd", " mmm "],
+        },
+        {
+          id: "bog_cairn",
+          rows: ["  ┌┐ ", " ┌┘└┐", " └──┘"],
+          tones: ["  pb ", " bppb", " mmmm"],
+        },
+      ],
+      verses: [
+        "iron sleeps under peat",
+        "sing the boastful down",
+        "first voice of the fen",
+        "roots drink bog iron",
+      ],
+    },
+    2: {
+      id: "act2_embers",
+      book: 1,
+      seed: 207,
+      pattern: "ember_strata",
+      colors: { dim: "#211c33", main: "#342c52", bright: "#4b4075", prop: "#7465a8" },
+      chars: {
+        floor: [".", "·", ":"],
+        edge: ["·", "-", ".", "░"],
+        mid: ["─", "═", "░", "▒", "▪", ":"],
+        deep: ["═", "≡", "▒", "▓", "─", "▪"],
+      },
+      props: [
+        {
+          id: "ember_brazier",
+          rows: [" ╲✦╱ ", " ┌─┐ ", " │╬│ ", " └─┘ "],
+          tones: [" bpb ", " bbb ", " mpm ", " mmm "],
+        },
+        {
+          id: "iron_shelf",
+          rows: ["┌──┬──┐", "│≡═┼═≡│", "└──┴──┘"],
+          tones: ["bbbpbbb", "bmbpbmb", "mmmbmmm"],
+        },
+        {
+          id: "kurimus_coil",
+          rows: [" ┌─═┐ ", "│ ┌◇ │", "│ └─┘ ", " └─═─ "],
+          tones: [" bbbb ", "m bpb ", "m mmm ", " dmmm "],
+        },
+        {
+          id: "forge_post",
+          rows: [" ╔╦╗ ", " │┼│ ", " ╚╩╝ "],
+          tones: [" bpb ", " mpm ", " mmm "],
+        },
+        {
+          id: "cinder_crack",
+          rows: ["╲  · ", " ╲═╲ ", "  · ╲"],
+          tones: ["b  d ", " bpb ", "  d m"],
+        },
+      ],
+      verses: [
+        "red sparks cross loom",
+        "hold your meter steady",
+        "kurimus pulls beneath",
+        "old iron keeps count",
+      ],
+    },
+    3: {
+      id: "act3_vault",
+      book: 1,
+      seed: 313,
+      pattern: "vault_cairn",
+      colors: { dim: "#262a38", main: "#3d4459", bright: "#58627d", prop: "#8996b5" },
+      chars: {
+        floor: [".", "·", ","],
+        edge: ["·", ".", "░", "─"],
+        mid: ["░", "▒", "┌", "┐", "─", "│"],
+        deep: ["▓", "▒", "╔", "╗", "═", "║"],
+      },
+      props: [
+        {
+          id: "vault_shroom",
+          rows: [" ╱─╲ ", "└─┬─┘", "  │  "],
+          tones: [" bpb ", "bbpbb", "  m  "],
+        },
+        {
+          id: "cairn_stack",
+          rows: ["  ◇  ", " ┌─┐ ", "┌┴─┴┐", "└───┘"],
+          tones: ["  p  ", " bbb ", "mmbmm", "mmmmm"],
+        },
+        {
+          id: "vault_pillar",
+          rows: ["╔═╗", "║┼║", "║│║", "╚═╝"],
+          tones: ["bpb", "bpb", "mbm", "mmm"],
+        },
+        {
+          id: "vault_arch",
+          rows: ["╔═══╗", "║ · ║", "║   ║", "╩   ╩"],
+          tones: ["bbpbb", "b p b", "m   m", "m   m"],
+        },
+        {
+          id: "rune_slab",
+          rows: ["┌───┐", "│═◇═│", "└───┘"],
+          tones: ["bbbbb", "bpbpb", "mmmmm"],
+        },
+      ],
+      verses: [
+        "sunken gates still hum",
+        "three wards stay frost",
+        "cracked stone spills",
+        "sing the vault open",
+      ],
+    },
+  },
+};
+
+// Book II+ maastohaasteet (v1.7a, edition: "full") — puhtaasti Unicode-ruudukosta luettavat
+export const HAZARD_CONFIG = {
+  maxActive: 16,
+  defaultSpawnInterval: 9.5,
+  spawnMinDist: 9.0,
+  spawnMaxDist: 17.5,
+  despawnRadius: 68.0,
+  types: {},
+};
+
 // Kosketusnäytön virtuaalijoystickin oletusherkkyys (~1 cm halkaisija kännykällä)
 export const INPUT_CONFIG = {
   joystickRadiusPx: 24,
@@ -156,7 +391,7 @@ export const INPUT_CONFIG = {
 };
 
 export const PLAYER_CONFIG = {
-  maxSpeed: 10.6,            // liikkumisnopeus (solua / s) — vaatii ammusten väistelyä
+  maxSpeed: 8.8,             // liikkumisnopeus (solua / s) — tasapainotettu puristavaa laumaa vastaan
   accel: 95.0,               // kiihdytys
   friction: 75.0,            // jarrutus
   maxHp: 5,                  // aloitus-HP (5 HP + selkeät panokset keski- ja loppupelissä)
@@ -188,17 +423,99 @@ export const VERSE_SURGE_CONFIG = {
   doubleTapMaxPx: 18,
 };
 
+// Pelattavat Laulajat (Singers — v1.6c, edition: "full" tuo 3 uutta Laulajaa)
+export const DEFAULT_SINGER_ID = "vaino";
+
+export const SINGERS = {
+  vaino: {
+    id: "vaino",
+    edition: "free",
+    unlockAchievement: null,
+    name: "Väinö",
+    shortName: "VÄINÖ",
+    title: "Elder of the Mire",
+    icon: "♪",
+    color: PALETTE.weaponIce,
+    startWeapon: "pulse",
+    profileTag: "5 HP • BALANCED • RUNE BOLT ✦",
+    lore: "First voice of the sunken shore. Steady cadence and a clean shockwave that sweeps red fire aside.",
+    modifiers: {
+      maxHpDelta: 0,
+      speedBonus: 0,
+      damageBonus: 0,
+      fireRateBonus: 0,
+      pickupBonus: 0,
+      areaBonus: 0,
+    },
+    surge: {
+      id: "verse_surge",
+      variant: "standard",
+      name: "Verse Surge",
+      shortLabel: "SURGE",
+      icon: "♪",
+      color: "#5eead4",
+      cooldown: VERSE_SURGE_CONFIG.cooldown,
+      killCooldownReduction: VERSE_SURGE_CONFIG.killCooldownReduction,
+      radius: VERSE_SURGE_CONFIG.radius,
+      projectileClearRadius: VERSE_SURGE_CONFIG.projectileClearRadius,
+      knockback: VERSE_SURGE_CONFIG.knockback,
+      baseDamage: VERSE_SURGE_CONFIG.baseDamage,
+      bossDamageMult: VERSE_SURGE_CONFIG.bossDamageMult,
+      briefInvuln: VERSE_SURGE_CONFIG.briefInvuln,
+      vfxRamp: VERSE_SURGE_CONFIG.vfxRamp,
+      vfxPattern: "expanding_ring",
+      desc: "360° verse wave that knocks foes back and erases nearby crimson sparks.",
+    },
+    vfx: {
+      ramp: "teal_echo",
+      surgePattern: "expanding_ring",
+      playerSafe: true,
+    },
+  },
+};
+
+export function getAvailableSingers() {
+  return Object.values(SINGERS).filter(
+    (s) => !s.edition || s.edition !== "full" || IS_FULL_EDITION
+  );
+}
+
+export function resolveSinger(singerId) {
+  const candidate = singerId && SINGERS[singerId] ? SINGERS[singerId] : null;
+  if (candidate && (!candidate.edition || candidate.edition !== "full" || IS_FULL_EDITION)) {
+    return candidate;
+  }
+  return SINGERS[DEFAULT_SINGER_ID];
+}
+
+export function isWeaponAllowedForSinger(weaponId, singerId = DEFAULT_SINGER_ID) {
+  const w = WEAPONS[weaponId];
+  if (!w) return false;
+  if (!w.exclusiveSinger) return true;
+  return w.exclusiveSinger === resolveSinger(singerId).id;
+}
+
 export const ENEMY_CONFIG = {
   spawnInterval: 1.6,
   maxEnemies: 650,
   maxEnemiesDuringBoss: 180,
+
+
+
   maxEnemyProjectiles: 240,
   maxConcurrentShooterWindups: 2,
-  shooterStaggerCooldown: 0.38,
-  separationRadius: 1.55,
-  separationStrength: 11.0,
+  shooterStaggerCooldown: 0.46,
+  maxConcurrentCantorWindups: 2,
+  cantorGlobalCooldown: 0.90,
+  mirrorReflectGlobalCooldown: 0.75,
+  separationRadius: 2.05,
+  separationStrength: 12.5,
   minSpawnPlayerDist: 6.5,
   minSpawnEnemyDist: 1.45,
+  spawnRadius: 20.0,
+  spawnRadiusJitter: 2.5,
+  forwardBiasChance: 0.52,
+  forwardBiasArc: Math.PI * 0.85,
   spawnPadding: 2.4,
   activeRadius: 75.0,
   despawnRadius: 95.0,
@@ -216,10 +533,28 @@ export const ENEMY_CONFIG = {
     minDamage: 2,
     minKnockbackResist: 0.72,
     minSlowResist: 0.35,
+
+
     shootRangeMult: 1.05,
     projectileDamage: 1,
     chargeRangeMult: 1.08,
     chargeDurationMult: 1.1,
+  },
+  // Lähivihollisten luettavuuskorostus (puhdas renderöintikerros, 0 vaikutusta simulaatioon/RNG:hen)
+  nearThreat: {
+    enabled: true,
+    innerRadius: 4.8,
+    outerRadius: 7.5,
+    innerPrio: 8,
+    outerPrio: 7,
+    innerBold: true,
+    outerBold: true,
+    include2x2: false,
+    useEnemyColorBg: false,
+    invertedFg: PALETTE.bg,
+    invertedBg: PALETTE.nearThreatBg,
+    invertedEliteBg: PALETTE.gold,
+    invertedHitBg: PALETTE.hitFlash,
   },
 };
 
@@ -228,9 +563,9 @@ export const ENEMY_TYPES = {
     id: "swarmer",
     name: "Mire-Husk",
     lore: "Hollow shells dredged from the first fen. Alone they stumble; in hundreds they drown the grid.",
-    speed: 2.75,
+    speed: 4.1,
     speedVariance: 0.7,
-    hp: 18,
+    hp: 19,
     damage: 1,
     xpValue: 1,
     ch: "e",
@@ -248,8 +583,8 @@ export const ENEMY_TYPES = {
     id: "runner",
     name: "Hiisi-Hound",
     lore: "Lean pack-stalkers loosed from the timberline. They close the gap before a slow verse can finish.",
-    speed: 5.15,
-    speedVariance: 0.75,
+    speed: 6.35,
+    speedVariance: 0.65,
     hp: 20,
     damage: 1,
     xpValue: 2,
@@ -268,8 +603,8 @@ export const ENEMY_TYPES = {
     id: "tank",
     name: "Ore-Hulk",
     lore: "Forged from unrefined bog-iron and stubborn silence. It marches straight through light fire.",
-    speed: 1.75,
-    speedVariance: 0.25,
+    speed: 2.75,
+    speedVariance: 0.3,
     hp: 140,
     damage: 2,
     xpValue: 6,
@@ -283,13 +618,16 @@ export const ENEMY_TYPES = {
     slowResist: 0.25,
   },
 
+
+
   shooter: {
     id: "shooter",
     name: "Hex-Slinger",
     lore: "Keeps its distance and casts hot crimson sparks across the dark. Break its rhythm before two align.",
-    speed: 2.4,
+
+    speed: 3.1,
     speedVariance: 0.4,
-    hp: 36,
+    hp: 40,
     damage: 1,
     xpValue: 3,
     ch: "s",
@@ -300,14 +638,15 @@ export const ENEMY_TYPES = {
     material: "energy",
     size: 1,
     hitRadius: 0.55,
-    knockbackResist: 0.12,
+    knockbackResist: 0.15,
     slowResist: 0,
-    preferredRange: 10.5,
-    shootRange: 14.5,
-    shootCooldown: 2.85,
-    windupDuration: 0.72,
-    projectileSpeed: 9.4,
-    projectileRange: 18.0,
+
+    preferredRange: 13.5,
+    shootRange: 18.0,
+    shootCooldown: 2.75,
+    windupDuration: 0.85,
+    projectileSpeed: 8.0,
+    projectileRange: 22.0,
     projectileDamage: 1,
   },
 
@@ -315,9 +654,9 @@ export const ENEMY_TYPES = {
     id: "charger",
     name: "Gale-Ram",
     lore: "Locks its vector with a brief flicker, then tears across the grid like a splintered sled.",
-    speed: 2.95,
+    speed: 4.2,
     speedVariance: 0.35,
-    hp: 58,
+    hp: 60,
     damage: 1,
     xpValue: 3,
     ch: "c",
@@ -331,7 +670,7 @@ export const ENEMY_TYPES = {
     hitRadius: 0.55,
     knockbackResist: 0.24,
     slowResist: 0.1,
-    chargeTriggerRange: 14.0,
+    chargeTriggerRange: 14.8,
     chargeMinRange: 2.5,
     chargeCooldown: 2.75,
     chargeWindup: 0.62,
@@ -344,7 +683,7 @@ export const ENEMY_TYPES = {
     id: "splitter",
     name: "Cairn-Shell",
     lore: "A brittle reliquary packed with restless splinters. Shatter the outer wall and sweep the fragments fast.",
-    speed: 2.1,
+    speed: 3.15,
     speedVariance: 0.25,
     hp: 130,
     damage: 2,
@@ -367,8 +706,8 @@ export const ENEMY_TYPES = {
     id: "shard",
     name: "Fray-Shard",
     lore: "Jagged remnants spilled from a broken Cairn-Shell. Tiny, fast, and eager to slip past a loose guard.",
-    speed: 6.2,
-    speedVariance: 0.7,
+    speed: 7.3,
+    speedVariance: 0.65,
     hp: 20,
     damage: 1,
     xpValue: 1,
@@ -383,6 +722,9 @@ export const ENEMY_TYPES = {
     slowResist: 0,
   },
 
+
+
+
   shield_pylon: {
     id: "shield_pylon",
     name: "Ward-Pillar",
@@ -390,7 +732,7 @@ export const ENEMY_TYPES = {
     isStationary: true,
     speed: 0,
     speedVariance: 0,
-    hp: 165,
+    hp: 75,
     damage: 1,
     xpValue: 2,
     ch: "╫",
@@ -403,6 +745,10 @@ export const ENEMY_TYPES = {
     slowResist: 1.0,
   },
 
+
+
+
+
   boss_warden: {
     id: "boss_warden",
     name: "BOG-IRON WARDEN",
@@ -412,7 +758,7 @@ export const ENEMY_TYPES = {
     bossArchetype: "warden",
     speed: 2.55,
     speedVariance: 0,
-    hp: 6100,
+    hp: 1950,
     damage: 2,
     xpValue: 25,
     glyphs: ["╔╦╗", "╠Ω╣", "╚╩╝"],
@@ -448,6 +794,9 @@ export const ENEMY_TYPES = {
     shieldBreakClearRadius: 16.0,
   },
 
+
+
+
   boss_vortex: {
     id: "boss_vortex",
     name: "MAW OF KURIMUS",
@@ -457,7 +806,7 @@ export const ENEMY_TYPES = {
     bossArchetype: "vortex",
     speed: 3.1,
     speedVariance: 0,
-    hp: 12400,
+    hp: 4480,
     damage: 2,
     xpValue: 30,
     glyphs: ["┌┼┐", "┼¤┼", "└┼┘"],
@@ -476,19 +825,22 @@ export const ENEMY_TYPES = {
     spiralWaves: 5,
     spiralWaveInterval: 0.24,
     spiralCount: 8,
-    spiralSpeed: 11.8,
+    spiralSpeed: 10.8,
     spiralRange: 28.0,
     spiralDamage: 1,
     pulseWindup: 1.1,
     pullStartRemaining: 0.78,
     crossLockRemaining: 0.62,
     pullRadius: 22.0,
-    pullStrength: 9.2,
+    pullStrength: 7.6,
     crossArms: 6,
-    crossSpeed: 12.6,
+    crossSpeed: 11.4,
     crossRange: 26.0,
     crossDamage: 2,
   },
+
+
+
 
   boss_colossus: {
     id: "boss_colossus",
@@ -499,7 +851,7 @@ export const ENEMY_TYPES = {
     bossArchetype: "colossus",
     speed: 2.75,
     speedVariance: 0,
-    hp: 24000,
+    hp: 10800,
     damage: 2,
     xpValue: 35,
     glyphs: ["╔▓╗", "▓╬▓", "╚▓╝"],
@@ -538,6 +890,7 @@ export const WAVE_CONFIG = {
   bossStageDuration: 75,
   bossWarningDuration: 3.5,
   postBossDelay: 2.5,
+  bookTransitionDelay: 4.0,
   bossSpawnIntervalMult: 2.2,
   bossBatchMax: 4,
   bossType: "boss_warden",
@@ -572,6 +925,7 @@ export const WAVE_CONFIG = {
   },
 
   timeline: [
+
     {
       id: "stage_1_swarmers",
       type: "normal",
@@ -581,21 +935,32 @@ export const WAVE_CONFIG = {
       title: "SUNKEN SHORE",
       subtitle: "First words wake the peat.",
       verse: "First words wake the peat.",
-      spawnInterval: 1.15,
-      spawnIntervalEnd: 0.5,
+      spawnInterval: 1.95,
+      spawnIntervalEnd: 0.75,
       batchMin: 1,
       batchMax: 2,
-      hpScale: 1.0,
+      squadInterval: 2.85,
+      squadIntervalEnd: 1.65,
+      squadArc: 1.35,
+      squadDepth: 8.0,
+      squadFlankChance: 0.16,
+      squads: [
+        { units: ["swarmer", "swarmer", "swarmer"] },
+        { units: ["swarmer", "swarmer", "swarmer", "swarmer"] },
+        { units: ["swarmer", "swarmer", "swarmer"] },
+      ],
+      hpScale: 1.10,
       weights: { swarmer: 100 },
       formations: [
         {
-          at: 28,
+          at: 30,
           id: "ring",
           label: "PEAT RING",
-          composition: { main: "swarmer", count: 12, radius: 20, eliteCount: 0 },
+          composition: { main: "swarmer", count: 12, radius: 15, eliteCount: 0 },
         },
       ],
     },
+
     {
       id: "stage_2_runners",
       type: "normal",
@@ -604,27 +969,39 @@ export const WAVE_CONFIG = {
       title: "TIMBERLINE PACK",
       subtitle: "Fast hounds slip the frost.",
       verse: "Fast hounds slip the frost.",
-      spawnInterval: 0.5,
-      spawnIntervalEnd: 0.34,
+      spawnInterval: 0.92,
+      spawnIntervalEnd: 0.56,
       batchMin: 1,
       batchMax: 2,
-      hpScale: 1.02,
-      weights: { swarmer: 70, runner: 30 },
+      squadInterval: 2.35,
+      squadIntervalEnd: 1.55,
+      squadArc: 1.40,
+      squadDepth: 8.5,
+      squadFlankChance: 0.18,
+      squads: [
+        { units: ["runner", "runner", "swarmer", "swarmer"] },
+        { units: ["runner", "runner", "runner", "swarmer"] },
+        { units: ["runner", "runner", "swarmer", "swarmer", "swarmer"] },
+      ],
+      hpScale: 1.15,
+      weights: { swarmer: 46, runner: 54 },
       formations: [
         {
           at: 12,
           id: "rush",
           label: "HOUND WEDGE",
-          composition: { main: "runner", support: "swarmer", count: 10, dist: 20, eliteCount: 0 },
+          composition: { main: "runner", support: "swarmer", count: 8, dist: 19, eliteCount: 0 },
         },
         {
           at: 29,
           id: "ring",
           label: "HOUND RING",
-          composition: { main: "swarmer", accent: "runner", count: 16, radius: 21, eliteCount: 0 },
+          composition: { main: "swarmer", accent: "runner", count: 14, radius: 16, eliteCount: 0 },
         },
       ],
     },
+
+
     {
       id: "stage_3_tanks",
       type: "normal",
@@ -633,24 +1010,35 @@ export const WAVE_CONFIG = {
       title: "BOG-IRON MARCH",
       subtitle: "Heavy ore answers the drum.",
       verse: "Heavy ore answers the drum.",
-      spawnInterval: 0.36,
-      spawnIntervalEnd: 0.29,
+      spawnInterval: 0.78,
+      spawnIntervalEnd: 0.54,
       batchMin: 1,
       batchMax: 2,
-      hpScale: 1.08,
-      weights: { swarmer: 62, runner: 28, tank: 10 },
+      squadInterval: 2.25,
+      squadIntervalEnd: 1.52,
+      squadArc: 1.42,
+      squadDepth: 9.0,
+      squadFlankChance: 0.20,
+      squads: [
+        { units: ["tank", "runner", "swarmer", "swarmer"] },
+        { units: ["runner", "runner", "runner", "swarmer"] },
+        { units: ["runner", "runner", "swarmer", "swarmer"] },
+        { units: ["runner", "runner", "swarmer", "swarmer", "swarmer"] },
+      ],
+      hpScale: 1.22,
+      weights: { swarmer: 47, runner: 47, tank: 6 },
       formations: [
         {
           at: 13,
-          id: "rush",
-          label: "BREACH WEDGE",
-          composition: { main: "runner", support: "swarmer", count: 14, dist: 21, eliteCount: 1, eliteType: "runner" },
+          id: "phalanx",
+          label: "ORE PHALANX",
+          composition: { front: "tank", back: "runner", frontCount: 2, backCount: 5, dist: 19, eliteCount: 1, eliteType: "runner" },
         },
         {
           at: 29,
           id: "ring",
           label: "IRON RING",
-          composition: { main: "swarmer", accent: "runner", count: 18, radius: 22, eliteCount: 2, eliteType: "swarmer" },
+          composition: { main: "swarmer", accent: "runner", count: 14, radius: 16, eliteCount: 1, eliteType: "runner" },
         },
       ],
     },
@@ -662,14 +1050,15 @@ export const WAVE_CONFIG = {
       title: "BOSS // BOG-IRON WARDEN",
       subtitle: "Break its pillars to crack the shell.",
       verse: "Break its pillars to crack the shell.",
+      hintVerse: "No single blow fells the Warden; outlast its guard, shatter its pillars.",
       bossType: "boss_warden",
       bossHpScale: 1.0,
-      escorts: ["swarmer", "runner", "swarmer", "runner", "swarmer"],
-      spawnInterval: 0.8,
+      escorts: ["swarmer", "runner", "swarmer", "runner"],
+      spawnInterval: 1.05,
       batchMin: 1,
       batchMax: 2,
       hpScale: 1.08,
-      weights: { swarmer: 70, runner: 30 },
+      weights: { swarmer: 60, runner: 40 },
     },
     {
       id: "stage_4_shooters",
@@ -680,27 +1069,40 @@ export const WAVE_CONFIG = {
       title: "LOOM OF EMBERS",
       subtitle: "Red sparks cross the loom.",
       verse: "Red sparks cross the loom.",
-      spawnInterval: 0.33,
-      spawnIntervalEnd: 0.27,
+      hintVerse: "Save your surge for the crossfire; song alone unmakes their embers.",
+      spawnInterval: 0.58,
+      spawnIntervalEnd: 0.42,
       batchMin: 1,
-      batchMax: 2,
-      hpScale: 1.22,
-      weights: { swarmer: 56, runner: 22, tank: 10, shooter: 12 },
+      batchMax: 3,
+      squadInterval: 1.85,
+      squadIntervalEnd: 1.32,
+      squadArc: 1.42,
+      squadDepth: 9.0,
+      squadFlankChance: 0.18,
+      squads: [
+        { units: ["tank", "runner", "swarmer", "swarmer", "shooter"] },
+        { units: ["runner", "runner", "runner", "swarmer", "shooter"] },
+        { units: ["runner", "runner", "swarmer", "swarmer", "shooter"] },
+        { units: ["runner", "runner", "swarmer", "shooter", "shooter"] },
+      ],
+      hpScale: 1.32,
+      weights: { swarmer: 30, runner: 40, tank: 5, shooter: 25 },
       formations: [
         {
           at: 12,
-          id: "crossfire",
-          label: "CROSSFIRE",
-          composition: { shooter: "shooter", escort: "swarmer", perSide: 4, dist: 20, fourWay: false, eliteCount: 1, eliteType: "shooter" },
+          id: "phalanx",
+          label: "EMBER PHALANX",
+          composition: { front: "tank", back: "shooter", frontCount: 2, backCount: 4, dist: 19, eliteCount: 1, eliteType: "shooter" },
         },
         {
           at: 29,
-          id: "phalanx",
-          label: "EMBER PHALANX",
-          composition: { front: "tank", back: "shooter", frontCount: 3, backCount: 4, dist: 21, eliteCount: 1, eliteType: "shooter" },
+          id: "ring",
+          label: "EMBER RING",
+          composition: { main: "swarmer", accent: "shooter", count: 14, radius: 16, eliteCount: 1, eliteType: "shooter" },
         },
       ],
     },
+
     {
       id: "stage_5_chargers",
       type: "normal",
@@ -709,24 +1111,36 @@ export const WAVE_CONFIG = {
       title: "GALE-RAM TRACK",
       subtitle: "Hold your line, then step aside.",
       verse: "Hold your line, then step aside.",
-      spawnInterval: 0.29,
-      spawnIntervalEnd: 0.24,
+      hintVerse: "Never flee a ram in a straight line; step off its horn.",
+      spawnInterval: 0.55,
+      spawnIntervalEnd: 0.41,
       batchMin: 1,
-      batchMax: 2,
-      hpScale: 1.34,
-      weights: { swarmer: 46, runner: 20, tank: 10, shooter: 8, charger: 16 },
+      batchMax: 3,
+      squadInterval: 1.80,
+      squadIntervalEnd: 1.28,
+      squadArc: 1.42,
+      squadDepth: 9.0,
+      squadFlankChance: 0.20,
+      squads: [
+        { units: ["charger", "runner", "runner", "swarmer", "swarmer"] },
+        { units: ["tank", "charger", "runner", "swarmer", "shooter"] },
+        { units: ["charger", "charger", "runner", "runner", "swarmer"] },
+        { units: ["charger", "runner", "runner", "swarmer", "shooter"] },
+      ],
+      hpScale: 1.40,
+      weights: { swarmer: 25, runner: 35, charger: 25, shooter: 10, tank: 5 },
       formations: [
         {
           at: 12,
           id: "rush",
           label: "GALE WEDGE",
-          composition: { main: "charger", support: "runner", count: 14, dist: 21, eliteCount: 2, eliteType: "charger" },
+          composition: { main: "charger", support: "runner", count: 9, dist: 19, eliteCount: 1, eliteType: "charger" },
         },
         {
           at: 29,
           id: "ring",
           label: "RAM RING",
-          composition: { main: "swarmer", accent: "charger", count: 20, radius: 22, eliteCount: 2, eliteType: "charger" },
+          composition: { main: "swarmer", accent: "charger", count: 14, radius: 16, eliteCount: 1, eliteType: "charger" },
         },
       ],
     },
@@ -738,24 +1152,35 @@ export const WAVE_CONFIG = {
       title: "IRON PHALANX",
       subtitle: "Shields ahead, hexes behind.",
       verse: "Shields ahead, hexes behind.",
-      spawnInterval: 0.26,
-      spawnIntervalEnd: 0.21,
-      batchMin: 1,
-      batchMax: 2,
-      hpScale: 1.44,
-      weights: { swarmer: 42, runner: 20, tank: 12, shooter: 11, charger: 15 },
+      spawnInterval: 0.48,
+      spawnIntervalEnd: 0.37,
+      batchMin: 2,
+      batchMax: 3,
+      squadInterval: 1.75,
+      squadIntervalEnd: 1.25,
+      squadArc: 1.45,
+      squadDepth: 9.5,
+      squadFlankChance: 0.20,
+      squads: [
+        { units: ["tank", "charger", "runner", "swarmer", "shooter"] },
+        { units: ["charger", "charger", "runner", "runner", "swarmer"] },
+        { units: ["charger", "runner", "runner", "swarmer", "shooter"] },
+        { units: ["charger", "runner", "runner", "swarmer", "shooter"] },
+      ],
+      hpScale: 1.48,
+      weights: { swarmer: 20, runner: 35, charger: 25, tank: 5, shooter: 15 },
       formations: [
         {
           at: 12,
           id: "phalanx",
           label: "ORE PHALANX",
-          composition: { front: "tank", back: "shooter", frontCount: 4, backCount: 6, dist: 21, eliteCount: 2, eliteType: "shooter" },
+          composition: { front: "tank", back: "shooter", frontCount: 2, backCount: 4, dist: 19, eliteCount: 1, eliteType: "charger" },
         },
         {
           at: 29,
           id: "ring",
           label: "IRON RING",
-          composition: { main: "runner", accent: "charger", count: 22, radius: 22, eliteCount: 2, eliteType: "charger" },
+          composition: { main: "runner", accent: "charger", count: 15, radius: 17, eliteCount: 1, eliteType: "charger" },
         },
       ],
     },
@@ -767,14 +1192,15 @@ export const WAVE_CONFIG = {
       title: "BOSS // MAW OF KURIMUS",
       subtitle: "Resist the pull; read the sixfold cross.",
       verse: "Resist the pull; read the sixfold cross.",
+      hintVerse: "Anchor your stride against the pull; the maw feeds on stillness.",
       bossType: "boss_vortex",
-      bossHpScale: 1.15,
-      escorts: ["runner", "swarmer", "shooter", "runner", "swarmer", "shooter"],
-      spawnInterval: 0.72,
+      bossHpScale: 1.0,
+      escorts: ["runner", "swarmer", "charger", "runner", "swarmer", "shooter"],
+      spawnInterval: 0.95,
       batchMin: 1,
       batchMax: 1,
-      hpScale: 1.44,
-      weights: { swarmer: 54, runner: 32, shooter: 14 },
+      hpScale: 1.30,
+      weights: { swarmer: 54, runner: 36, shooter: 10 },
     },
     {
       id: "stage_7_splitters",
@@ -785,24 +1211,36 @@ export const WAVE_CONFIG = {
       title: "CAIRN-FIELD",
       subtitle: "Cracked stones spill swift splinters.",
       verse: "Cracked stones spill swift splinters.",
-      spawnInterval: 0.24,
-      spawnIntervalEnd: 0.19,
-      batchMin: 1,
-      batchMax: 2,
-      hpScale: 1.62,
-      weights: { swarmer: 32, runner: 18, tank: 10, shooter: 10, charger: 14, splitter: 16 },
+      hintVerse: "Keep reach before the cairns split, lest their rubble seal your feet.",
+      spawnInterval: 0.42,
+      spawnIntervalEnd: 0.33,
+      batchMin: 2,
+      batchMax: 3,
+      squadInterval: 1.75,
+      squadIntervalEnd: 1.35,
+      squadArc: 1.45,
+      squadDepth: 9.5,
+      squadFlankChance: 0.20,
+      squads: [
+        { units: ["splitter", "runner", "runner", "swarmer", "shooter"] },
+        { units: ["charger", "charger", "runner", "runner", "swarmer"] },
+        { units: ["charger", "runner", "runner", "swarmer", "shooter"] },
+        { units: ["runner", "runner", "charger", "swarmer", "shooter"] },
+      ],
+      hpScale: 1.38,
+      weights: { swarmer: 20, runner: 40, charger: 20, splitter: 5, shooter: 15 },
       formations: [
         {
           at: 12,
           id: "phalanx",
           label: "CAIRN PHALANX",
-          composition: { front: "splitter", back: "shooter", frontCount: 5, backCount: 6, dist: 22, eliteCount: 2, eliteType: "shooter" },
+          composition: { front: "splitter", back: "shooter", frontCount: 2, backCount: 3, dist: 20, eliteCount: 1, eliteType: "splitter" },
         },
         {
           at: 29,
           id: "ring",
           label: "CAIRN RING",
-          composition: { main: "runner", accent: "splitter", count: 24, radius: 23, eliteCount: 2, eliteType: "charger" },
+          composition: { main: "runner", accent: "charger", count: 14, radius: 17, eliteCount: 1, eliteType: "charger" },
         },
       ],
     },
@@ -814,24 +1252,36 @@ export const WAVE_CONFIG = {
       title: "VAULT THRESHOLD",
       subtitle: "Four winds converge before the gate.",
       verse: "Four winds converge before the gate.",
-      spawnInterval: 0.21,
-      spawnIntervalEnd: 0.16,
-      batchMin: 1,
-      batchMax: 2,
-      hpScale: 1.82,
-      weights: { swarmer: 28, runner: 18, tank: 12, shooter: 11, charger: 16, splitter: 15 },
+      hintVerse: "Save your surge for the crossfire; song alone unmakes their embers.",
+      spawnInterval: 0.38,
+      spawnIntervalEnd: 0.30,
+      batchMin: 2,
+      batchMax: 3,
+      squadInterval: 1.68,
+      squadIntervalEnd: 1.32,
+      squadArc: 1.50,
+      squadDepth: 9.5,
+      squadFlankChance: 0.22,
+      squads: [
+        { units: ["splitter", "charger", "runner", "runner", "shooter"] },
+        { units: ["charger", "charger", "runner", "runner", "swarmer"] },
+        { units: ["charger", "runner", "runner", "swarmer", "shooter"] },
+        { units: ["charger", "runner", "runner", "swarmer", "shooter"] },
+      ],
+      hpScale: 1.45,
+      weights: { swarmer: 15, runner: 40, charger: 25, splitter: 5, shooter: 15 },
       formations: [
         {
           at: 11,
           id: "crossfire",
           label: "FOUR-WIND PINCER",
-          composition: { shooter: "shooter", escort: "charger", perSide: 3, dist: 21, fourWay: true, eliteCount: 2, eliteType: "shooter" },
+          composition: { shooter: "shooter", escort: "charger", perSide: 2, dist: 19, fourWay: true, eliteCount: 1, eliteType: "charger" },
         },
         {
-          at: 29,
+          at: 27,
           id: "ring",
           label: "SHARD RING",
-          composition: { main: "runner", accent: "charger", count: 26, radius: 23, eliteCount: 3, eliteType: "charger" },
+          composition: { main: "runner", accent: "charger", count: 14, radius: 17, eliteCount: 1, eliteType: "charger" },
         },
       ],
     },
@@ -840,32 +1290,51 @@ export const WAVE_CONFIG = {
       type: "boss",
       duration: 75,
       trackId: "act3_vault",
-      title: "FINAL BOSS // VAULT COLOSSUS",
+      title: IS_FULL_EDITION ? "BOOK I BOSS // VAULT COLOSSUS" : "FINAL BOSS // VAULT COLOSSUS",
       subtitle: "Step through the gap; sing the gate down.",
       verse: "Step through the gap; sing the gate down.",
+      hintVerse: "Watch the gap in the shock-ring, and fear the second fan.",
       bossType: "boss_colossus",
-      bossHpScale: 1.2,
-      escorts: ["tank", "charger", "shooter", "splitter", "charger", "shooter"],
-      spawnInterval: 0.65,
+      bossHpScale: 1.0,
+      escorts: ["charger", "runner", "runner", "charger", "shooter"],
+      spawnInterval: 0.88,
       batchMin: 1,
       batchMax: 1,
-      hpScale: 1.82,
-      weights: { swarmer: 34, runner: 28, charger: 24, shooter: 14 },
+      hpScale: 1.40,
+      weights: { swarmer: 36, runner: 30, charger: 25, shooter: 9 },
     },
   ],
 
+  book2Timeline: [],
+
+  book3Timeline: [],
+
   endless: {
     trackId: "act3_vault",
+    trackOrder: ["act1_circuit", "act2_loom", "act3_vault"],
+    bossTrackByType: {
+      boss_warden: "act1_circuit",
+      boss_vortex: "act2_loom",
+      boss_colossus: "act3_vault",
+    },
     normalDuration: 45,
     bossDuration: 75,
     wavesPerBoss: 2,
     baseHpScale: 1.9,
-    hpScalePerWave: 0.2,
+    book2BaseHpScale: 4.35,
+    fullBaseHpScale: 13.0,
+    hpScalePerWave: 0.22,
+    book2HpScalePerWave: 0.35,
+    fullHpScalePerWave: 0.65,
     baseBossHpScale: 1.35,
+    book2BaseBossHpScale: 3.1,
+    fullBaseBossHpScale: 4.35,
     bossHpScalePerBoss: 0.35,
+    book2BossHpScalePerBoss: 0.4,
+    fullBossHpScalePerBoss: 0.45,
     bossBaseScaleByType: {
-      boss_warden: 3.6,
-      boss_vortex: 1.95,
+      boss_warden: 5.54,
+      boss_vortex: 2.41,
       boss_colossus: 1.0,
     },
     baseSpawnInterval: 0.19,
@@ -892,23 +1361,25 @@ export const CHEST_CONFIG = {
 export const WEAPONS = {
   pulse: {
     id: "pulse",
+    exclusiveSinger: "vaino",
     name: "Rune Bolt",
     flavor: "First syllable of the sunken shore.",
     lore: "Spoken into the grid before iron had a name. Each syllable pierces straight through borrowed flesh.",
     icon: "✦",
     maxLevel: 5,
+
     impactStyle: "pulse",
     levels: [
       {
         level: 1,
-        damage: 28,
-        fireRate: 1.25,
+        damage: 24,
+        fireRate: 0.70,
         range: 15,
         area: 1.15,
         count: 1,
         pierce: 2,
         speed: 29,
-        knockback: 1.6,
+        knockback: 1.4,
         ch: "*",
         color: PALETTE.weaponIce,
         tailCh: null,
@@ -920,14 +1391,14 @@ export const WEAPONS = {
       },
       {
         level: 2,
-        damage: 28,
-        fireRate: 1.25,
+        damage: 24,
+        fireRate: 0.70,
         range: 15,
         area: 1.15,
         count: 2,
         pierce: 2,
         speed: 29,
-        knockback: 1.6,
+        knockback: 1.4,
         ch: "*",
         color: PALETTE.weaponIce,
         tailCh: null,
@@ -937,16 +1408,18 @@ export const WEAPONS = {
         auraColor: null,
         desc: "+1 projectile (2 rune bolts per shot).",
       },
+
+
       {
         level: 3,
-        damage: 58,
-        fireRate: 1.25,
+        damage: 62,
+        fireRate: 0.70,
         range: 15,
         area: 1.15,
         count: 2,
         pierce: 2,
         speed: 29,
-        knockback: 1.6,
+        knockback: 1.4,
         ch: "✦",
         color: PALETTE.weaponElectric,
         tailCh: "·",
@@ -954,18 +1427,18 @@ export const WEAPONS = {
         tailLength: 1,
         auraCh: null,
         auraColor: null,
-        desc: "+107% damage (28 → 58) — breaks mid-game swarms cleanly.",
+        desc: "+158% damage (24 → 62) — breaks mid-game swarms cleanly.",
       },
       {
         level: 4,
-        damage: 58,
-        fireRate: 2.0,
+        damage: 62,
+        fireRate: 1.50,
         range: 15,
         area: 1.15,
         count: 2,
         pierce: 2,
         speed: 29,
-        knockback: 1.6,
+        knockback: 1.4,
         ch: "✦",
         color: PALETTE.weaponElectric,
         tailCh: "·",
@@ -973,18 +1446,18 @@ export const WEAPONS = {
         tailLength: 1,
         auraCh: null,
         auraColor: null,
-        desc: "+60% fire rate (1.25 → 2.0 shots/s).",
+        desc: "+114% fire rate (0.70 → 1.50 shots/s).",
       },
       {
         level: 5,
-        damage: 58,
-        fireRate: 2.0,
+        damage: 62,
+        fireRate: 1.50,
         range: 15,
         area: 1.15,
         count: 2,
         pierce: 6,
         speed: 29,
-        knockback: 1.6,
+        knockback: 1.4,
         ch: "✸",
         color: PALETTE.weaponPlasma,
         tailCh: "•",
@@ -1000,22 +1473,25 @@ export const WEAPONS = {
   orbit: {
     id: "orbit",
     name: "Loom Orbs",
-    flavor: "Spun from cold silver around the singer's step.",
-    lore: "Moon-daughters once wound light on an unseen loom. Kept close, the orbiting threads shear away the hungry crowd.",
+    flavor: "Spun from cold silver to catch a slip before it draws blood.",
+    hint: "Each ward shatters on touch; wait before threading the crowd.",
+    lore: "Moon-daughters once wound light on an unseen loom. Each woven ward shatters on contact, shoving the crowd back while a fresh thread spins.",
     icon: "◎",
     maxLevel: 5,
     impactStyle: "orbit",
     levels: [
       {
         level: 1,
-        damage: 38,
-        fireRate: 2.2,
-        range: 4.9,
-        area: 1.65,
+        damage: 24,
+        fireRate: 1.8,
+        respawnTime: 4.0,
+        orbCharges: 1,
+        range: 4.4,
+        area: 1.75,
         count: 2,
         pierce: 99,
-        speed: 3.65,
-        knockback: 2.25,
+        speed: 1.35,
+        knockback: 2.8,
         ch: "◦",
         color: PALETTE.weaponIce,
         tailCh: "·",
@@ -1023,18 +1499,20 @@ export const WEAPONS = {
         tailLength: 2,
         auraCh: null,
         auraColor: null,
-        desc: "2 woven orbs circle at 4.9 cells and push back the swarm.",
+        desc: "2 woven guard orbs shatter on contact (1.75r shove) and recharge after 4.0s.",
       },
       {
         level: 2,
-        damage: 38,
-        fireRate: 2.2,
-        range: 4.9,
-        area: 1.65,
+        damage: 24,
+        fireRate: 1.8,
+        respawnTime: 4.0,
+        orbCharges: 1,
+        range: 4.4,
+        area: 1.75,
         count: 3,
         pierce: 99,
-        speed: 3.65,
-        knockback: 2.25,
+        speed: 1.35,
+        knockback: 2.8,
         ch: "◦",
         color: PALETTE.weaponIce,
         tailCh: "·",
@@ -1042,18 +1520,20 @@ export const WEAPONS = {
         tailLength: 2,
         auraCh: null,
         auraColor: null,
-        desc: "+1 orb (3 circling orbs total).",
+        desc: "+1 guard orb (3 protective orbs total).",
       },
       {
         level: 3,
-        damage: 70,
-        fireRate: 2.2,
-        range: 4.9,
-        area: 1.65,
+        damage: 58,
+        fireRate: 1.8,
+        respawnTime: 4.0,
+        orbCharges: 1,
+        range: 4.4,
+        area: 1.75,
         count: 3,
         pierce: 99,
-        speed: 3.65,
-        knockback: 2.25,
+        speed: 1.35,
+        knockback: 2.8,
         ch: "◎",
         color: PALETTE.weaponElectric,
         tailCh: "∙",
@@ -1061,18 +1541,20 @@ export const WEAPONS = {
         tailLength: 2,
         auraCh: null,
         auraColor: null,
-        desc: "+84% damage (38 → 70) per hit.",
+        desc: "+142% shatter burst damage (24 → 58).",
       },
       {
         level: 4,
-        damage: 70,
-        fireRate: 2.2,
-        range: 4.9,
-        area: 1.65,
+        damage: 58,
+        fireRate: 1.8,
+        respawnTime: 2.5,
+        orbCharges: 1,
+        range: 4.4,
+        area: 1.75,
         count: 3,
         pierce: 99,
-        speed: 5.1,
-        knockback: 2.25,
+        speed: 1.35,
+        knockback: 2.8,
         ch: "◎",
         color: PALETTE.weaponElectric,
         tailCh: "∙",
@@ -1080,26 +1562,28 @@ export const WEAPONS = {
         tailLength: 2,
         auraCh: null,
         auraColor: null,
-        desc: "+40% orbit rotation speed.",
+        desc: "-38% orb recharge time (4.0s → 2.5s).",
       },
       {
         level: 5,
-        damage: 70,
-        fireRate: 2.2,
-        range: 4.9,
-        area: 2.6,
+        damage: 58,
+        fireRate: 1.8,
+        respawnTime: 2.5,
+        orbCharges: 1,
+        range: 4.4,
+        area: 2.60,
         count: 3,
         pierce: 99,
-        speed: 5.1,
-        knockback: 2.25,
+        speed: 1.35,
+        knockback: 2.8,
         ch: "◈",
-        color: PALETTE.weaponAcid,
+        color: PALETTE.weaponPlasma,
         tailCh: "•",
-        tailColor: PALETTE.weaponElectric,
-        tailLength: 3,
-        auraCh: "·",
-        auraColor: PALETTE.weaponAcid,
-        desc: "MAX: +58% hit area (wide acid-lime energy ring).",
+        tailColor: PALETTE.weaponIce,
+        tailLength: 2,
+        auraCh: null,
+        auraColor: null,
+        desc: "MAX: +49% shatter blast radius (1.75 → 2.60 cells).",
       },
     ],
   },
@@ -1111,18 +1595,19 @@ export const WEAPONS = {
     lore: "Not a prayer, but a frequency tuned to the upper sky. It leaps from rib to rib until the chorus runs dry.",
     icon: "↯",
     maxLevel: 5,
+
     impactStyle: "lightning",
     levels: [
       {
         level: 1,
-        damage: 36,
-        fireRate: 1.05,
+        damage: 21,
+        fireRate: 0.58,
         range: 15,
-        area: 8.0,
+        area: 7.5,
         count: 3,
         pierce: 0,
         speed: 0.22,
-        knockback: 1.5,
+        knockback: 0.9,
         ch: "×",
         arcCh: "~",
         color: PALETTE.weaponSpark,
@@ -1132,14 +1617,14 @@ export const WEAPONS = {
       },
       {
         level: 2,
-        damage: 36,
-        fireRate: 1.05,
+        damage: 21,
+        fireRate: 0.58,
         range: 15,
-        area: 8.0,
+        area: 7.5,
         count: 5,
         pierce: 0,
         speed: 0.22,
-        knockback: 1.5,
+        knockback: 0.9,
         ch: "×",
         arcCh: "~",
         color: PALETTE.weaponSpark,
@@ -1147,33 +1632,36 @@ export const WEAPONS = {
         thick: false,
         desc: "+2 chain jumps (5 targets total).",
       },
+
+
+
       {
         level: 3,
-        damage: 60,
-        fireRate: 1.05,
+        damage: 72,
+        fireRate: 0.58,
         range: 15,
-        area: 8.0,
+        area: 7.5,
         count: 5,
         pierce: 0,
         speed: 0.25,
-        knockback: 1.5,
+        knockback: 0.9,
         ch: "┼",
         arcCh: "≈",
         color: PALETTE.weaponElectric,
         secondaryColor: PALETTE.weaponSpark,
         thick: false,
-        desc: "+67% damage (36 → 60) per target.",
+        desc: "+243% damage (21 → 72) per target.",
       },
       {
         level: 4,
-        damage: 60,
-        fireRate: 1.05,
+        damage: 72,
+        fireRate: 0.58,
         range: 15,
-        area: 8.0,
+        area: 7.5,
         count: 8,
         pierce: 0,
         speed: 0.25,
-        knockback: 1.5,
+        knockback: 0.9,
         ch: "┼",
         arcCh: "≈",
         color: PALETTE.weaponElectric,
@@ -1183,20 +1671,20 @@ export const WEAPONS = {
       },
       {
         level: 5,
-        damage: 92,
-        fireRate: 1.05,
+        damage: 132,
+        fireRate: 0.58,
         range: 15,
-        area: 8.0,
+        area: 7.5,
         count: 8,
         pierce: 0,
         speed: 0.28,
-        knockback: 1.5,
+        knockback: 0.9,
         ch: "╬",
         arcCh: "═",
         color: PALETTE.weaponPlasma,
         secondaryColor: PALETTE.weaponSpark,
         thick: true,
-        desc: "MAX: +53% damage (60 → 92) with a crackling plasma arc.",
+        desc: "MAX: +83% damage (72 → 132) with a crackling plasma arc.",
       },
     ],
   },
@@ -1205,85 +1693,90 @@ export const WEAPONS = {
     id: "shockwave",
     name: "Sinking Verse",
     flavor: "Sing the ground soft; watch the boastful sink.",
+    hint: "Rooted in Sisu, its deep tremor erases every bolt it meets.",
     lore: "A low-register stanza that turns solid coordinates into peat. What cannot hold its footing is shoved beneath the grid.",
     icon: "░",
     maxLevel: 5,
+
+
     impactStyle: "shockwave",
     levels: [
       {
         level: 1,
-        damage: 38,
-        fireRate: 0.5,
-        range: 6.8,
-        area: 1.35,
+        damage: 14,
+        fireRate: 0.275,
+        range: 6.2,
+        area: 1.25,
         count: 1,
         pierce: 99,
-        speed: 18,
-        knockback: 3.6,
+        speed: 16,
+        knockback: 2.6,
         ch: "░",
         color: PALETTE.weaponPlasma,
         innerCh: null,
         innerColor: null,
-        desc: "360° expanding verse wave that shoves the surrounding swarm away.",
+        desc: "Slow 360° verse wave that shoves and bruises the surrounding swarm.",
       },
       {
         level: 2,
-        damage: 38,
-        fireRate: 0.5,
-        range: 9.2,
-        area: 1.35,
+        damage: 14,
+        fireRate: 0.275,
+        range: 8.5,
+        area: 1.25,
         count: 1,
         pierce: 99,
-        speed: 18,
-        knockback: 3.6,
+        speed: 16,
+        knockback: 2.6,
         ch: "▒",
         color: PALETTE.weaponPlasma,
         innerCh: "·",
         innerColor: PALETTE.weaponIce,
-        desc: "+35% range (6.8 → 9.2 cell radius).",
+        desc: "+37% range (6.2 → 8.5 cell radius).",
       },
       {
         level: 3,
-        damage: 38,
-        fireRate: 0.5,
-        range: 9.2,
-        area: 1.35,
+        damage: 14,
+        fireRate: 0.275,
+        range: 8.5,
+        area: 1.25,
         count: 2,
         pierce: 99,
-        speed: 18,
-        knockback: 3.6,
+        speed: 16,
+        knockback: 2.6,
         ch: "▒",
         color: PALETTE.weaponPlasma,
         innerCh: "·",
         innerColor: PALETTE.weaponIce,
         desc: "+1 consecutive wave (double pulse).",
       },
+
+
       {
         level: 4,
-        damage: 74,
-        fireRate: 0.5,
-        range: 9.2,
-        area: 1.35,
+        damage: 54,
+        fireRate: 0.275,
+        range: 8.5,
+        area: 1.25,
         count: 2,
         pierce: 99,
-        speed: 18,
-        knockback: 3.6,
+        speed: 16,
+        knockback: 2.6,
         ch: "▓",
         color: PALETTE.weaponElectric,
         innerCh: "░",
         innerColor: PALETTE.weaponPlasma,
-        desc: "+95% damage (38 → 74) per wave.",
+        desc: "+286% damage (14 → 54) per wave.",
       },
       {
         level: 5,
-        damage: 74,
-        fireRate: 0.5,
-        range: 9.2,
-        area: 1.35,
+        damage: 54,
+        fireRate: 0.275,
+        range: 8.5,
+        area: 1.25,
         count: 3,
         pierce: 99,
-        speed: 18,
-        knockback: 3.6,
+        speed: 16,
+        knockback: 2.6,
         ch: "▓",
         color: PALETTE.weaponElectric,
         innerCh: "░",
@@ -1300,36 +1793,37 @@ export const WEAPONS = {
     lore: "Forged in black current where echoes freeze rigid. It cuts cleanly through rank after rank without bending.",
     icon: "╪",
     maxLevel: 5,
+
     impactStyle: "lance",
     levels: [
       {
         level: 1,
-        damage: 58,
-        fireRate: 0.96,
-        range: 19,
-        area: 1.55,
+        damage: 32,
+        fireRate: 0.48,
+        range: 13.0,
+        area: 1.15,
         count: 1,
-        pierce: 6,
+        pierce: 4,
         speed: 0.2,
-        knockback: 1.8,
+        knockback: 1.6,
         ch: "─",
         vertCh: "│",
         coreCh: null,
         color: PALETTE.weaponIce,
         secondaryColor: PALETTE.weaponIce,
         sparkCh: null,
-        desc: "Piercing linear energy beam that cuts through 6 enemies at once.",
+        desc: "Slow piercing energy beam that cuts through 4 enemies in a line.",
       },
       {
         level: 2,
-        damage: 58,
-        fireRate: 0.96,
-        range: 19,
-        area: 1.55,
+        damage: 32,
+        fireRate: 0.48,
+        range: 13.0,
+        area: 1.15,
         count: 2,
-        pierce: 6,
+        pierce: 4,
         speed: 0.2,
-        knockback: 1.8,
+        knockback: 1.6,
         ch: "─",
         vertCh: "│",
         coreCh: null,
@@ -1338,59 +1832,62 @@ export const WEAPONS = {
         sparkCh: null,
         desc: "+1 parallel beam (2 lances total).",
       },
+
+
+
       {
         level: 3,
-        damage: 150,
-        fireRate: 0.96,
-        range: 19,
-        area: 1.55,
+        damage: 96,
+        fireRate: 0.48,
+        range: 13.0,
+        area: 1.15,
         count: 2,
-        pierce: 6,
+        pierce: 4,
         speed: 0.2,
-        knockback: 1.8,
+        knockback: 1.6,
         ch: "═",
         vertCh: "║",
         coreCh: null,
         color: PALETTE.weaponElectric,
         secondaryColor: PALETTE.weaponIce,
         sparkCh: null,
-        desc: "+159% damage (58 → 150) with a thicker beam.",
+        desc: "+200% damage (32 → 96) with a thicker beam.",
       },
       {
         level: 4,
-        damage: 150,
-        fireRate: 1.88,
-        range: 19,
-        area: 1.55,
+        damage: 96,
+        fireRate: 1.15,
+        range: 13.0,
+        area: 1.15,
         count: 2,
-        pierce: 6,
+        pierce: 4,
         speed: 0.2,
-        knockback: 1.8,
+        knockback: 1.6,
         ch: "═",
         vertCh: "║",
         coreCh: null,
         color: PALETTE.weaponElectric,
         secondaryColor: PALETTE.weaponIce,
         sparkCh: null,
-        desc: "+96% fire rate (0.96 → 1.88 shots/s).",
+        desc: "+140% fire rate (0.48 → 1.15 shots/s).",
       },
       {
         level: 5,
-        damage: 150,
-        fireRate: 1.88,
-        range: 19,
-        area: 1.55,
+        damage: 96,
+        fireRate: 1.15,
+        range: 13.0,
+        area: 1.15,
         count: 2,
-        pierce: 24,
+        pierce: 12,
         speed: 0.2,
-        knockback: 1.8,
+        knockback: 1.6,
         ch: "╪",
         vertCh: "║",
         coreCh: "╪",
         color: PALETTE.weaponPlasma,
         secondaryColor: PALETTE.weaponSpark,
         sparkCh: "·",
-        desc: "MAX: +18 pierce (cuts through 24 enemies with a plasma beam).",
+        desc: "MAX: +8 pierce (cuts through 12 enemies with a plasma beam).",
       },
     ],
   },
@@ -1399,110 +1896,114 @@ export const WEAPONS = {
     id: "acid",
     name: "Hiisi Mire",
     flavor: "Green bile brewed in the hollow roots.",
+    hint: "Lead the swift back through your mire; its rot breaks every charge.",
     lore: "A caustic pool bled from the old bog. Even iron-plated hulls slow to a crawl once its moss takes hold.",
     icon: "¤",
     maxLevel: 5,
+
     impactStyle: "acid",
     levels: [
       {
         level: 1,
-        damage: 22,
-        fireRate: 0.48,
+        damage: 8,
+        fireRate: 0.34,
         range: 14,
-        area: 2.5,
+        area: 2.3,
         count: 1,
         pierce: 99,
-        speed: 4.4,
-        tickInterval: 0.55,
-        slowFactor: 0.3,
-        knockback: 0.25,
+        speed: 3.8,
+        tickInterval: 0.60,
+        slowFactor: 0.28,
+        knockback: 0.15,
         ch: "░",
         coreCh: "¤",
         edgeCh: null,
         color: PALETTE.weaponAcid,
         edgeColor: PALETTE.weaponAcidDim,
         bubbleColor: PALETTE.weaponAcid,
-        desc: "Drops a caustic mire pool that burns and slows enemies (-30%).",
+        desc: "Drops a caustic mire pool that softens and slows enemies (-28%).",
       },
       {
         level: 2,
-        damage: 22,
-        fireRate: 0.48,
+        damage: 8,
+        fireRate: 0.34,
         range: 14,
-        area: 2.5,
+        area: 2.3,
         count: 2,
         pierce: 99,
-        speed: 4.4,
-        tickInterval: 0.55,
-        slowFactor: 0.3,
-        knockback: 0.25,
+        speed: 3.8,
+        tickInterval: 0.60,
+        slowFactor: 0.28,
+        knockback: 0.15,
         ch: "░",
         coreCh: "¤",
         edgeCh: null,
         color: PALETTE.weaponAcid,
         edgeColor: PALETTE.weaponAcidDim,
         bubbleColor: PALETTE.weaponAcid,
-        desc: "+1 mire pool (2 active pools at once).",
+        desc: "+1 mire pool (2 pools per cast).",
       },
+
       {
         level: 3,
-        damage: 22,
-        fireRate: 0.48,
+        damage: 8,
+        fireRate: 0.34,
         range: 14,
-        area: 3.3,
+        area: 3.2,
         count: 2,
         pierce: 99,
-        speed: 4.4,
-        tickInterval: 0.55,
-        slowFactor: 0.3,
-        knockback: 0.25,
+        speed: 3.8,
+        tickInterval: 0.60,
+        slowFactor: 0.28,
+        knockback: 0.15,
         ch: "▒",
         coreCh: "¤",
         edgeCh: "·",
         color: PALETTE.weaponAcid,
         edgeColor: PALETTE.weaponAcidDim,
         bubbleColor: PALETTE.weaponAcid,
-        desc: "+32% pool radius (2.5 → 3.3 cells).",
+        desc: "+39% pool radius (2.3 → 3.2 cells).",
       },
       {
         level: 4,
-        damage: 22,
-        fireRate: 0.68,
+        damage: 8,
+        fireRate: 0.54,
         range: 14,
-        area: 3.3,
+        area: 3.2,
         count: 2,
         pierce: 99,
-        speed: 4.4,
-        tickInterval: 0.55,
-        slowFactor: 0.3,
-        knockback: 0.25,
+        speed: 3.8,
+        tickInterval: 0.60,
+        slowFactor: 0.28,
+        knockback: 0.15,
         ch: "▒",
         coreCh: "¤",
         edgeCh: "·",
         color: PALETTE.weaponAcid,
         edgeColor: PALETTE.weaponAcidDim,
         bubbleColor: PALETTE.weaponAcid,
-        desc: "+42% cast rate (0.48 → 0.68 casts/s).",
+        desc: "+59% cast rate (0.34 → 0.54 casts/s).",
       },
+
       {
         level: 5,
-        damage: 42,
-        fireRate: 0.68,
+        damage: 34,
+        fireRate: 0.54,
         range: 14,
-        area: 3.3,
+        area: 3.2,
         count: 2,
         pierce: 99,
-        speed: 4.4,
-        tickInterval: 0.55,
-        slowFactor: 0.3,
-        knockback: 0.25,
+        speed: 3.8,
+        tickInterval: 0.60,
+        slowFactor: 0.28,
+        knockback: 0.15,
         ch: "▓",
         coreCh: "¤",
         edgeCh: "░",
         color: PALETTE.weaponAcid,
         edgeColor: PALETTE.weaponAcidDim,
         bubbleColor: PALETTE.weaponElectric,
-        desc: "MAX: +91% damage (22 → 42/tick) with a boiling core pool.",
+        desc: "MAX: +325% damage (8 → 34/tick) with a boiling core pool.",
       },
     ],
   },
@@ -1578,7 +2079,10 @@ export const PASSIVES = {
 };
 
 // Lukitut 1:1 ase-evoluutiot (avautuvat YKSINOMAAN kultaisesta Pomoarkusta ▣)
+
 export const EVOLUTIONS = {
+
+
   overload: {
     id: "overload",
     baseWeaponId: "pulse",
@@ -1589,16 +2093,16 @@ export const EVOLUTIONS = {
     icon: "‡",
     impactStyle: "overload",
     color: PALETTE.gold,
-    desc: "3 rapid long-range gold-electric pulses piercing 6 enemies each.",
+    desc: "3 long-range gold-electric pulses piercing 6 enemies each.",
     stats: {
-      damage: 98,
-      fireRate: 2.15,
-      range: 18,
+      damage: 132,
+      fireRate: 1.15,
+      range: 17.5,
       area: 1.25,
       count: 3,
       pierce: 6,
-      speed: 35,
-      knockback: 1.9,
+      speed: 34,
+      knockback: 1.7,
       ch: "‡",
       color: PALETTE.goldBright,
       tailCh: "✦",
@@ -1614,30 +2118,34 @@ export const EVOLUTIONS = {
     baseWeaponId: "orbit",
     passiveId: "speed",
     name: "Star-Loom Crown",
-    flavor: "Five burning shuttles; no stray bolt gets through.",
-    lore: "Accelerated beyond mortal weave, the halo shreds incoming red fire before it reaches the singer.",
+    flavor: "Four steady shuttles; stray crimson sparks shatter on the weave.",
+    hint: "Bound with Wind-Stride, the crown sweeps enemy embers from the air.",
+    lore: "Tuned beyond mortal weave, the halo shreds incoming red fire before it reaches the singer.",
     icon: "⊗",
     impactStyle: "plasma_ring",
     color: PALETTE.gold,
-    desc: "5 high-speed plasma satellites that also vaporize enemy projectiles on contact.",
+    desc: "4 pulsing plasma wards that shatter in a 2.85r blast on contact (2.1s recharge) and vaporize enemy sparks while intact.",
     stats: {
-      damage: 94,
-      fireRate: 3.2,
-      range: 5.2,
-      area: 2.75,
-      count: 5,
+      damage: 92,
+      fireRate: 2.0,
+      respawnTime: 2.1,
+      orbCharges: 1,
+      range: 4.8,
+      area: 2.85,
+      count: 4,
       pierce: 99,
-      speed: 5.45,
-      knockback: 2.5,
+      speed: 1.15,
+      knockback: 3.1,
       clearProjectiles: true,
-      projectileClearRadius: 1.5,
+      projectileClearRadius: 1.25,
+      projectileClearCooldown: 0.40,
       ch: "⊗",
       color: PALETTE.goldBright,
       tailCh: "•",
       tailColor: PALETTE.gold,
-      tailLength: 3,
-      auraCh: "·",
-      auraColor: PALETTE.weaponPlasma,
+      tailLength: 2,
+      auraCh: null,
+      auraColor: null,
     },
   },
 
@@ -1646,23 +2154,23 @@ export const EVOLUTIONS = {
     baseWeaponId: "lightning",
     passiveId: "magnet",
     name: "Ukko's Hammer",
-    flavor: "The sky answers tenfold and leaves the grid smoking.",
+    flavor: "The sky answers ninefold and leaves the grid smoking.",
     lore: "Every chained strike detonates in a pocket of white static, collapsing whole formations at once.",
     icon: "╫",
     impactStyle: "thunderstorm",
     color: PALETTE.gold,
-    desc: "10-target heavy chain lightning triggering an electric blast on every hit.",
+    desc: "9-target heavy chain lightning triggering an electric blast on every hit.",
     stats: {
-      damage: 114,
-      fireRate: 1.25,
-      range: 17,
-      area: 9.2,
-      count: 10,
+      damage: 124,
+      fireRate: 0.98,
+      range: 16.5,
+      area: 8.8,
+      count: 9,
       pierce: 0,
-      speed: 0.32,
-      knockback: 1.1,
-      splashRadius: 3.3,
-      splashDamageMult: 0.65,
+      speed: 0.30,
+      knockback: 1.0,
+      splashRadius: 3.0,
+      splashDamageMult: 0.60,
       ch: "╫",
       arcCh: "═",
       color: PALETTE.goldBright,
@@ -1677,21 +2185,24 @@ export const EVOLUTIONS = {
     passiveId: "vitality",
     name: "Deep-Earth Hymn",
     flavor: "The hills themselves bow and swallow the volley.",
+    hint: "Rooted in Sisu, its deep tremor erases every bolt it meets.",
     lore: "Three rolling tremors sung from bedrock. Projectiles dissolve into silence as the swarm is driven back.",
     icon: "▓",
     impactStyle: "supernova",
     color: PALETTE.gold,
-    desc: "3 massive 13-cell shockwaves that also clear enemy projectiles.",
+    desc: "3 wide 12-cell shockwaves that shove the swarm and erase enemy projectiles.",
     stats: {
-      damage: 104,
-      fireRate: 0.55,
-      range: 13.0,
-      area: 1.65,
+      damage: 82,
+      fireRate: 0.31,
+      range: 12.0,
+      area: 1.60,
       count: 3,
       pierce: 99,
-      speed: 22,
-      knockback: 4.8,
+      speed: 20,
+
+      knockback: 2.9,
       clearProjectiles: true,
+      maxProjClears: 3,
       ch: "▓",
       color: PALETTE.gold,
       innerCh: "▒",
@@ -1709,16 +2220,16 @@ export const EVOLUTIONS = {
     icon: "╬",
     impactStyle: "annihilator",
     color: PALETTE.gold,
-    desc: "3 wide, infinite-pierce gold-plasma beams with crushing power.",
+    desc: "3 infinite-pierce gold-plasma beams carving clean mid-range lanes.",
     stats: {
-      damage: 280,
-      fireRate: 1.9,
-      range: 24,
-      area: 2.2,
+      damage: 132,
+      fireRate: 1.12,
+      range: 16.0,
+      area: 1.50,
       count: 3,
       pierce: 999,
-      speed: 0.28,
-      knockback: 2.6,
+      speed: 0.25,
+      knockback: 1.9,
       wide: true,
       ch: "═",
       vertCh: "║",
@@ -1735,22 +2246,23 @@ export const EVOLUTIONS = {
     passiveId: "area",
     name: "Blight of Louhi",
     flavor: "Black-green frost that turns marchers into statues.",
+    hint: "Lead the swift back through your mire; its rot breaks every charge.",
     lore: "Wide cauldrons of northern rot that linger on the grid, dragging swift hunters down to a crawl.",
     icon: "§",
     impactStyle: "corrosion_storm",
     color: PALETTE.gold,
-    desc: "3 large, long-lasting storm pools with heavy -45% slow.",
+    desc: "3 large, lingering storm pools with heavy -44% slow.",
     stats: {
-      damage: 52,
-      fireRate: 0.72,
-      range: 16,
-      area: 4.3,
+      damage: 48,
+      fireRate: 0.62,
+      range: 15.5,
+      area: 4.0,
       count: 3,
       pierce: 99,
-      speed: 6.5,
-      tickInterval: 0.42,
-      slowFactor: 0.45,
-      knockback: 0.35,
+      speed: 5.5,
+      tickInterval: 0.48,
+      slowFactor: 0.44,
+      knockback: 0.25,
       ch: "▓",
       coreCh: "§",
       edgeCh: "▒",
@@ -1760,6 +2272,17 @@ export const EVOLUTIONS = {
     },
   },
 };
+
+// Tier-3 Sampo Reforge (v1.8a, edition: "full") — avautuu Book III -pomoarkuista (Arkut 7–9) & Endless
+export const REFORGE_CONFIG = {
+  edition: "full",
+  minBook: 3,
+  minBossChestNumber: 7,
+  allowInEndless: true,
+  visualCompression: true,
+};
+
+export const REFORGES = {};
 
 export const FIELD_ITEMS = {
   magnet_pulse: {
@@ -1856,6 +2379,8 @@ export const FIELD_SPAWN_CONFIG = {
     emp_bomb: 24,
     overdrive: 38,
   },
+  maxVerseShrinesOnField: 1,
+  maxSinkingAnchorsActive: 2,
 };
 
 export const PICKUP_CONFIG = {
@@ -1891,10 +2416,12 @@ export const CREDIT_COIN_CONFIG = {
 };
 
 // 3-portainen XP-käyrä: Lv 1–15 identtinen v1.4:n kanssa, Lv 16–30 loivennettu, Lv 31+ lineaarinen.
+
+
 export const XP_CONFIG = {
-  baseXp: 14,
-  xpPerLevel: 16.0,
-  xpScale: 1.135,
+  baseXp: 9,
+  xpPerLevel: 10.5,
+  xpScale: 1.125,
   midStartLevel: 16,
   midStep: 215,
   midStepGrowth: 12,
@@ -2029,6 +2556,71 @@ export const META_CONFIG = {
   },
 };
 
+// Vapaaehtoiset haastesinetit (v1.9b, edition: "full") — toimivat myös 0-meta-tilassa (+¢-kerroin)
+export const RUNIC_SEALS = {};
+
+export function getAvailableRunicSeals() {
+  return Object.values(RUNIC_SEALS).filter(
+    (s) => !s.edition || s.edition !== "full" || IS_FULL_EDITION
+  );
+}
+
+export function resolveRunicSeals(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const valid = new Set(getAvailableRunicSeals().map((s) => s.id));
+  const out = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const id = String(rawList[i] || "").trim();
+    if (id && valid.has(id) && !out.includes(id)) {
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+// Asteittainen päävalikon avautuminen (v1.9c-1): mysteerinen sinettimittari, max 1 sinetti / kierros (min 5 kierrosta)
+export const MENU_PROGRESSION_CONFIG = {
+  resonancePerSec: 1.0,
+  resonancePerKill: 0.4,
+  resonancePerBoss: 45,
+  seals: [
+    {
+      id: "meta",
+      order: 1,
+      roman: "I",
+      target: 60,
+      mysteryLabel: "SEAL I // ???",
+      mysteryHint: "Sing deeper into the mire to fill the first vessel.",
+      revealTitle: "THE FORGE UNSEALED",
+      revealLabel: "META SHOP",
+      revealDesc: "Spend earned Credits (¢) on permanent verses and upgrades.",
+      icon: "¢",
+      color: PALETTE.gold,
+    },
+    {
+      id: "compendium",
+      order: 2,
+      roman: "II",
+      target: 90,
+      mysteryLabel: "SEAL II // ???",
+      mysteryHint: "A second vessel wakes beneath the grid. Endure to fill it.",
+      revealTitle: "THE ARCHIVE UNSEALED",
+      revealLabel: "DEEDS & SONGBOOK",
+      revealDesc: IS_FULL_EDITION
+        ? "Browse Deeds for credit rewards, glyphs, and locked Singers."
+        : "Browse Deeds for credit rewards, glyphs, and the Songbook.",
+      icon: "✦",
+      color: PALETTE.weaponIce,
+    },
+  ],
+};
+
+export function getAvailableMenuSeals() {
+  return (MENU_PROGRESSION_CONFIG.seals || []).filter(
+    (s) => !s.edition || s.edition !== "full" || IS_FULL_EDITION
+  );
+}
+
 export const PARTICLE_CONFIG = {
   maxParticles: 260,
   despawnRadius: 70.0,
@@ -2040,7 +2632,7 @@ export const AUDIO_CONFIG = {
 };
 
 // === VAIHE 7: ACHIEVEMENT COLLECTION COMPENDIUM ===
-// 42 datavetoista saavutusta 6 kategoriassa + 8 avattavaa kosmeettista pelaajamerkkiä.
+// 42 (free) / 90 (full) datavetoista saavutusta 6 kategoriassa + 8 (free) / 16 (full) avattavaa kosmeettista pelaajamerkkiä.
 // Sääntö: jokaiselle tulevalle uudelle sisällölle lisätään vastaavat saavutukset tähän rekisteriin.
 export const COMPENDIUM_CONFIG = {
   defaultCosmetic: {
@@ -2732,7 +3324,11 @@ export const SONGBOOK_CONFIG = {
     "shard",
     "shield_pylon",
   ],
-  bossOrder: ["boss_warden", "boss_vortex", "boss_colossus"],
+  bossOrder: [
+    "boss_warden",
+    "boss_vortex",
+    "boss_colossus",
+  ],
   foeRoles: {
     swarmer: {
       badge: "1×1 SWARM",
@@ -2837,6 +3433,8 @@ export const VFX_RAMPS = {
   frost_prism:   { id: "frost_prism",   colors: ["#ffffff", "#e0f2fe", "#38bdf8", "#0369a1"], bg: "#092036", playerSafe: true },
   sakura_spark:  { id: "sakura_spark",  colors: ["#ffffff", "#f472b6", "#e879f9", "#86198f"], bg: "#2b0b29", playerSafe: true },
   teal_echo:     { id: "teal_echo",     colors: ["#ffffff", "#5eead4", "#14b8a6", "#115e59"], bg: "#072624", playerSafe: true },
+  kantele_silver:{ id: "kantele_silver",colors: ["#ffffff", "#e0f2fe", "#a5b4fc", "#4f94ff"], bg: "#0d1a33", playerSafe: true },
+  forge_bronze:  { id: "forge_bronze",  colors: ["#ffffff", "#fef08a", "#fde047", "#a16207"], bg: "#291e06", playerSafe: true },
   // Vihollis- ja pomovärit (tummat maapärskeet, eivät peitä kirkkaita ●-ammuksia)
   ichor_crimson: { id: "ichor_crimson", colors: ["#ef4444", "#b91c1c", "#7f1d1d", "#450a0a"], bg: "#21080a", playerSafe: false },
   ember_amber:   { id: "ember_amber",   colors: ["#fef08a", "#fb923c", "#c2410c", "#7c2d12"], bg: "#291206", playerSafe: false },
@@ -2980,19 +3578,22 @@ export const VFX_STAGE_BIOMES = [
 
 // Pakollinen VFX-sopimus (VFX Contract) tuleville sisältölaajennuksille ja sisältögeneraattorille.
 export const VFX_CONTRACT_SPEC = {
-  version: 1,
+  version: 2,
   atlasPageBudgetMax: 8,
   requiredFields: {
     weapon: ["ramp", "impactPattern", "killBurstPattern", "decalGlyph", "decalBg"],
     evolution: ["ramp", "impactPattern", "killBurstPattern", "evoScreenPulse", "decalGlyph", "decalBg"],
+    reforge: ["ramp", "impactPattern", "killBurstPattern", "reforgeScreenPulse", "visualCompression", "decalGlyph", "decalBg"],
     enemy: ["material", "ramp", "hitPattern", "deathPattern", "splatterRadius"],
     boss: ["material", "ramp", "thresholdPulsePattern", "deathSequence"],
     stage: ["biomeId", "transitionSweepRamp", "formationWarpRamp"],
     fieldItem: ["ramp", "pickupPattern", "rimFlash"],
+    singer: ["ramp", "surgePattern", "playerSafe"],
   },
   generatorRules: [
-    "Every new weapon/evolution must use a playerSafe ramp (never danger red/orange).",
+    "Every new weapon/evolution/reforge must use a playerSafe ramp (never danger red/orange).",
     "Every new evolution must have a distinct multi-hue or gold ramp + evoScreenPulse.",
+    "Every Tier-3 Sampo Reforge must set visualCompression: true and reuse existing playerSafe ramps so atlas pages stay <= 6.",
     "Every major content expansion must introduce at least 1-2 new VFX_RAMPS or VFX_PATTERNS while keeping total atlas pages <= 6.",
     "Every new 45 s stage must bind a biome terrain tint + transitionSweepRamp.",
   ],
@@ -3023,16 +3624,16 @@ const DEFAULT_ENEMY_VFX = {
   splitter:      { material: "void_ink",   ramp: "void_ink",      hitPattern: "spiral_vortex",    deathPattern: "shatter_shards", splatterRadius: 2.8 },
   shard:         { material: "void_ink",   ramp: "sakura_spark",  hitPattern: "cross_star",       deathPattern: "radial_burst",   splatterRadius: 1.3 },
   shield_pylon:  { material: "crystalline", ramp: "solar_gold",   hitPattern: "cross_star",       deathPattern: "shatter_shards", splatterRadius: 2.2 },
-  boss_warden:   { material: "armored",    ramp: "solar_gold",    thresholdPulsePattern: "expanding_ring", deathSequence: "warden_nova",   splatterRadius: 4.5 },
-  boss_vortex:   { material: "energy",     ramp: "sakura_spark",  thresholdPulsePattern: "spiral_vortex",  deathSequence: "vortex_implode", splatterRadius: 4.8 },
-  boss_colossus: { material: "ember_ash",  ramp: "bismuth_prism", thresholdPulsePattern: "shatter_shards", deathSequence: "colossus_cataclysm", splatterRadius: 5.5 },
+  boss_warden:   { material: "armored",     ramp: "solar_gold",    thresholdPulsePattern: "expanding_ring", deathSequence: "warden_nova",        splatterRadius: 4.5 },
+  boss_vortex:   { material: "energy",      ramp: "sakura_spark",  thresholdPulsePattern: "spiral_vortex",  deathSequence: "vortex_implode",     splatterRadius: 4.8 },
+  boss_colossus: { material: "ember_ash",   ramp: "bismuth_prism", thresholdPulsePattern: "shatter_shards", deathSequence: "colossus_cataclysm", splatterRadius: 5.5 },
 };
 
 const DEFAULT_FIELD_VFX = {
-  magnet_pulse: { ramp: "runic_indigo",  pickupPattern: "implosion_pull", rimFlash: true },
-  emp_bomb:     { ramp: "plasma_violet", pickupPattern: "lightning_fork", rimFlash: true },
-  overdrive:    { ramp: "ice_cyan",      pickupPattern: "fountain_arc",   rimFlash: true },
-  heal:         { ramp: "emerald_heal",  pickupPattern: "cross_star",     rimFlash: true },
+  magnet_pulse:   { ramp: "runic_indigo",  pickupPattern: "implosion_pull", rimFlash: true },
+  emp_bomb:       { ramp: "plasma_violet", pickupPattern: "lightning_fork", rimFlash: true },
+  overdrive:      { ramp: "ice_cyan",      pickupPattern: "fountain_arc",   rimFlash: true },
+  heal:           { ramp: "emerald_heal",  pickupPattern: "cross_star",     rimFlash: true },
 };
 
 for (const [id, w] of Object.entries(WEAPONS)) {
@@ -3041,11 +3642,36 @@ for (const [id, w] of Object.entries(WEAPONS)) {
 for (const [id, evo] of Object.entries(EVOLUTIONS)) {
   if (!evo.vfx && DEFAULT_WEAPON_VFX[id]) evo.vfx = { ...DEFAULT_WEAPON_VFX[id] };
 }
+for (const [id, ref] of Object.entries(REFORGES)) {
+  if (!ref.vfx) {
+    const fallback = EVOLUTIONS[ref.evolutionId]?.vfx || DEFAULT_WEAPON_VFX[ref.evolutionId];
+    if (fallback) {
+      ref.vfx = {
+        ...fallback,
+        reforgeScreenPulse: fallback.evoScreenPulse || fallback.ramp || "solar_gold",
+        visualCompression: true,
+      };
+    }
+  }
+}
 for (const [id, e] of Object.entries(ENEMY_TYPES)) {
   if (!e.vfx && DEFAULT_ENEMY_VFX[id]) e.vfx = { ...DEFAULT_ENEMY_VFX[id] };
 }
 for (const [id, item] of Object.entries(FIELD_ITEMS)) {
   if (!item.vfx && DEFAULT_FIELD_VFX[id]) item.vfx = { ...DEFAULT_FIELD_VFX[id] };
+}
+for (const stage of WAVE_CONFIG.timeline) {
+  if (!stage.book) stage.book = 1;
+}
+if (IS_FULL_EDITION && Array.isArray(WAVE_CONFIG.book2Timeline)) {
+  for (const stage of WAVE_CONFIG.book2Timeline) {
+    WAVE_CONFIG.timeline.push(stage);
+  }
+}
+if (IS_FULL_EDITION && Array.isArray(WAVE_CONFIG.book3Timeline)) {
+  for (const stage of WAVE_CONFIG.book3Timeline) {
+    WAVE_CONFIG.timeline.push(stage);
+  }
 }
 for (let i = 0; i < WAVE_CONFIG.timeline.length; i++) {
   const stage = WAVE_CONFIG.timeline[i];
@@ -3059,3 +3685,53 @@ for (let i = 0; i < WAVE_CONFIG.timeline.length; i++) {
     };
   }
 }
+
+// Diegeettiset kuolemaruudun pelivinkit (v1.9d-3) — näytetään #game-over .tui-sub -rivillä
+export const DEATH_HINTS = {
+  boss_warden_pylon: "Break the tethered pillars first, or the iron drinks your song.",
+  boss_vortex: "Yield to the whirlpool and its six spears close the grave.",
+  boss_colossus_ring: "Do not outrun the iron ring; step through its broken seam.",
+  splitter_shard: "Never crack a cairn at arm's length; its shards wake hungry.",
+  shooter_proj: "The embers fire in turns; cut sideways when the mark ignites.",
+};
+
+// Uniikkien pomoareenoiden puhdas renderöintikonfiguraatio (v1.9d-4: prio 1, bold 0, 0 sim.rng)
+export const BOSS_ARENA_CONFIG = {
+  enabled: true,
+  recenterDist: 22.0,
+  recenterFadeOutSec: 0.35,
+  recenterFadeInSec: 0.45,
+  riverRecenterY: 14.0,
+  bossFollowMaxSpeed: 3.5,
+  defeatFadeSec: 2.2,
+  bossIdToKey: {
+    boss_warden: "warden",
+    boss_vortex: "vortex",
+    boss_colossus: "colossus",
+  },
+  arenas: {
+    warden: {
+      id: "warden",
+      act: 1,
+      anchor: "world_recenter",
+      radius: 14.5,
+      innerRadius: 10.5,
+    },
+    vortex: {
+      id: "vortex",
+      act: 2,
+      anchor: "boss_follow",
+      radius: 21.0,
+      midRadius: 14.0,
+      innerRadius: 7.5,
+    },
+    colossus: {
+      id: "colossus",
+      act: 3,
+      anchor: "world_recenter",
+      halfW: 19,
+      halfH: 14,
+      chamfer: 3,
+    },
+  },
+};

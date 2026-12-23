@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.5.0";
+const CACHE_VERSION = "v2.0.0-demo";
 const CACHE_NAME = `survivor-unicode-${CACHE_VERSION}`;
 
 const PRECACHE_ASSETS = [
@@ -10,6 +10,8 @@ const PRECACHE_ASSETS = [
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
   "./src/main.js",
+  "./src/menuArt.js",
+  "./src/hazards.js",
   "./src/config.js",
   "./src/grid.js",
   "./src/storage.js",
@@ -65,6 +67,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("/music-lab.html")) return;
 
   // Navigation requests (index.html): network-first for clean updates, cache fallback offline
   if (req.mode === "navigate") {
@@ -73,11 +76,21 @@ self.addEventListener("fetch", (event) => {
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put("./index.html", copy))
+                .catch(() => {})
+            );
           }
           return res;
         })
-        .catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./")))
+        .catch(() =>
+          caches
+            .match("./index.html")
+            .then((hit) => hit || caches.match("./"))
+            .then((hit) => hit || Response.error())
+        )
     );
     return;
   }
@@ -89,13 +102,22 @@ self.addEventListener("fetch", (event) => {
         .then((res) => {
           if (res && res.ok && res.type === "basic") {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(req, copy))
+                .catch(() => {})
+            );
           }
           return res;
         })
-        .catch(() => cached);
+        .catch(() => cached || Response.error());
 
-      return cached || networkFetch;
+      if (cached) {
+        event.waitUntil(networkFetch.catch(() => {}));
+        return cached;
+      }
+      return networkFetch;
     })
   );
 });

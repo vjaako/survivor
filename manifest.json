@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Sing Them Under // Verse Grid",
+  "name": "Sing Them Under · Book I Demo",
   "short_name": "Sing Them Under",
-  "description": "High-res Unicode terminal horde survival for portrait mobile. Sing down the swarm in ASCII verse.",
+  "description": "High-res Unicode terminal horde survival — Free Book I Demo. Sing down the swarm in ASCII verse.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
@@ -11,9 +11,9 @@
     "standalone",
     "fullscreen"
   ],
-  "orientation": "portrait",
-  "theme_color": "#0d1117",
-  "background_color": "#0d1117",
+  "orientation": "any",
+  "theme_color": "#120e0c",
+  "background_color": "#120e0c",
   "categories": [
     "games",
     "action"

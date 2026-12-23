@@ -4,15 +4,24 @@ import {
   ENEMY_TYPES,
   WEAPONS,
   EVOLUTIONS,
+  REFORGES,
   PASSIVES,
   FIELD_ITEMS,
+  SINGERS,
   META_CONFIG,
   PALETTE,
   IS_FULL_EDITION,
 } from "./config.js";
 
+
 const FORMATION_SURVIVE_SEC = 15.0;
 const BOSS_SPEEDKILL_SEC = 35.0;
+const FORGE_TWINS_SYNC_SEC = 15.0;
+const EMPTY_ARRAY = Object.freeze([]);
+
+function isEditionAllowed(def) {
+  return Boolean(def) && (!def.edition || def.edition !== "full" || IS_FULL_EDITION);
+}
 
 export class CompendiumManager {
   constructor(storage) {
@@ -23,7 +32,7 @@ export class CompendiumManager {
       ? COMPENDIUM_CONFIG.categories
       : [];
     this.achievements = Array.isArray(COMPENDIUM_CONFIG.achievements)
-      ? COMPENDIUM_CONFIG.achievements
+      ? COMPENDIUM_CONFIG.achievements.filter((ach) => isEditionAllowed(ach))
       : [];
 
     this.byId = new Map();
@@ -58,14 +67,18 @@ export class CompendiumManager {
     return this.sandbox;
   }
 
-  resetRunState({ isZeroMeta = false } = {}) {
+  resetRunState({ isZeroMeta = false, singerId = "", bookMode = "full" } = {}) {
     this.run = {
       isZeroMeta: Boolean(isZeroMeta),
+      singerId: singerId || "",
+      bookMode: bookMode || "full",
       hitsTaken: 0,
       cleanStagesBroken: false,
       cleanStages: 0,
       lowHpSec: 0,
       lastSavedLowHpSec: 0,
+      hazardSec: 0,
+      lastSavedHazardSec: 0,
       lastSavedRunSec: 0,
       noHealBroken: false,
       noHealStages: 0,
@@ -76,6 +89,13 @@ export class CompendiumManager {
       runSplitters: 0,
       runShards: 0,
       runOverdriveKills: 0,
+      runShatterBlastKills: 0,
+      runEchoKills: 0,
+      runAnchorKills: 0,
+      runJawbonePillars: 0,
+      runNoHitBosses: 0,
+      runDefeatedSampo: false,
+      forgeTwinDeathTimes: {},
       runUniqueFieldItems: new Set(),
       runMinimalistBosses: 0,
       runEndlessBosses: 0,
@@ -106,9 +126,34 @@ export class CompendiumManager {
     return Array.isArray(arr) ? arr.length : 0;
   }
 
+  _countAllowedSetItems(setKey, registry, onlyFull = false) {
+    const arr = this.storage?.data?.compendium?.sets?.[setKey];
+    if (!Array.isArray(arr) || arr.length === 0) return 0;
+    let count = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const def = registry[arr[i]];
+      if (!isEditionAllowed(def)) continue;
+      if (onlyFull && def.edition !== "full") continue;
+      count += 1;
+    }
+    return count;
+  }
+
   getMetricValue(metric) {
     if (metric === "unique_evolutions") {
-      return this.getSetLength("unique_evolutions");
+      return this._countAllowedSetItems("unique_evolutions", EVOLUTIONS, false);
+    }
+    if (metric === "unique_full_evolutions") {
+      return this._countAllowedSetItems("unique_evolutions", EVOLUTIONS, true);
+    }
+    if (metric === "unique_reforges") {
+      return this._countAllowedSetItems("unique_reforges", REFORGES, false);
+    }
+    if (metric === "unique_relics_used") {
+      return this._countAllowedSetItems("unique_relics_used", FIELD_ITEMS, false);
+    }
+    if (metric === "singers_cleared_book1" || metric === "singers_cleared_book3") {
+      return this._countAllowedSetItems(metric, SINGERS, false);
     }
     return this.getCounter(metric);
   }
@@ -160,16 +205,18 @@ export class CompendiumManager {
 
   // Tarkistaa lukitut saavutukset; palkinnot lunastetaan manuaalisesti Compendium-valikosta
   evaluateAll({ deferSave = false } = {}) {
-    if (this.sandbox) return [];
+    if (this.sandbox) return EMPTY_ARRAY;
 
-    const newlyUnlocked = [];
-    for (const ach of this.achievements) {
+    let newlyUnlocked = null;
+    for (let i = 0; i < this.achievements.length; i++) {
+      const ach = this.achievements[i];
       if (this.isUnlocked(ach.id)) continue;
 
       const current = this.getMetricValue(ach.metric);
       if (current >= ach.target) {
         const didUnlock = this.storage.unlockCompendiumEntry(ach.id, Date.now(), deferSave);
         if (didUnlock) {
+          if (!newlyUnlocked) newlyUnlocked = [];
           newlyUnlocked.push({
             ...ach,
             unlockedAt: this.storage.data.compendium.unlocked[ach.id],
@@ -178,7 +225,7 @@ export class CompendiumManager {
       }
     }
 
-    return newlyUnlocked;
+    return newlyUnlocked || EMPTY_ARRAY;
   }
 
   claimAchievement(id) {
@@ -196,22 +243,29 @@ export class CompendiumManager {
         ? this.storage.addCurrency(rewardCredits)
         : this.storage.getMeta().currency;
 
+    const unlockedSinger =
+      ach.unlocksSinger && SINGERS[ach.unlocksSinger] && isEditionAllowed(SINGERS[ach.unlocksSinger])
+        ? SINGERS[ach.unlocksSinger]
+        : null;
+
     return {
       ok: true,
       achievement: ach,
       rewardCredits,
       currency,
       cosmetic: ach.cosmetic || null,
+      unlockedSinger,
     };
   }
 
   // --- PELITAPAHTUMAKOUKUT ---
 
-  onRunStart({ isZeroMeta = false, sandbox = false } = {}) {
+  onRunStart({ isZeroMeta = false, sandbox = false, singerId = "", bookMode = "full" } = {}) {
     this.setSandbox(sandbox);
-    this.resetRunState({ isZeroMeta });
+    this.resetRunState({ isZeroMeta, singerId, bookMode });
     if (!this.sandbox) {
-      this.recordDiscovery("seen_weapons", "pulse");
+      const startWpn = (singerId && SINGERS[singerId]?.startWeapon) || "pulse";
+      this.recordDiscovery("seen_weapons", startWpn);
     }
     return [];
   }
@@ -220,11 +274,15 @@ export class CompendiumManager {
     const r = this.run;
     return {
       isZeroMeta: Boolean(r.isZeroMeta),
+      singerId: r.singerId || "",
+      bookMode: r.bookMode || "full",
       hitsTaken: r.hitsTaken || 0,
       cleanStagesBroken: Boolean(r.cleanStagesBroken),
       cleanStages: r.cleanStages || 0,
       lowHpSec: r.lowHpSec || 0,
       lastSavedLowHpSec: r.lastSavedLowHpSec || 0,
+      hazardSec: r.hazardSec || 0,
+      lastSavedHazardSec: r.lastSavedHazardSec || 0,
       lastSavedRunSec: r.lastSavedRunSec || 0,
       noHealBroken: Boolean(r.noHealBroken),
       noHealStages: r.noHealStages || 0,
@@ -237,6 +295,13 @@ export class CompendiumManager {
       runSplitters: r.runSplitters || 0,
       runShards: r.runShards || 0,
       runOverdriveKills: r.runOverdriveKills || 0,
+      runShatterBlastKills: r.runShatterBlastKills || 0,
+      runEchoKills: r.runEchoKills || 0,
+      runAnchorKills: r.runAnchorKills || 0,
+      runJawbonePillars: r.runJawbonePillars || 0,
+      runNoHitBosses: r.runNoHitBosses || 0,
+      runDefeatedSampo: Boolean(r.runDefeatedSampo),
+      forgeTwinDeathTimes: { ...(r.forgeTwinDeathTimes || {}) },
       runUniqueFieldItems: Array.from(r.runUniqueFieldItems || []),
       runMinimalistBosses: r.runMinimalistBosses || 0,
       runEndlessBosses: r.runEndlessBosses || 0,
@@ -247,7 +312,11 @@ export class CompendiumManager {
   }
 
   importRunState(saved) {
-    this.resetRunState({ isZeroMeta: Boolean(saved?.isZeroMeta) });
+    this.resetRunState({
+      isZeroMeta: Boolean(saved?.isZeroMeta),
+      singerId: typeof saved?.singerId === "string" ? saved.singerId : "",
+      bookMode: typeof saved?.bookMode === "string" && saved.bookMode ? saved.bookMode : "full",
+    });
     if (!saved || typeof saved !== "object") return;
     const r = this.run;
     r.hitsTaken = Math.max(0, Math.floor(Number(saved.hitsTaken) || 0));
@@ -255,6 +324,8 @@ export class CompendiumManager {
     r.cleanStages = Math.max(0, Math.floor(Number(saved.cleanStages) || 0));
     r.lowHpSec = Math.max(0, Number(saved.lowHpSec) || 0);
     r.lastSavedLowHpSec = Math.max(0, Math.floor(Number(saved.lastSavedLowHpSec) || 0));
+    r.hazardSec = Math.max(0, Number(saved.hazardSec) || 0);
+    r.lastSavedHazardSec = Math.max(0, Math.floor(Number(saved.lastSavedHazardSec) || 0));
     r.lastSavedRunSec = Math.max(0, Math.floor(Number(saved.lastSavedRunSec) || 0));
     r.noHealBroken = Boolean(saved.noHealBroken);
     r.noHealStages = Math.max(0, Math.floor(Number(saved.noHealStages) || 0));
@@ -267,28 +338,68 @@ export class CompendiumManager {
     r.runSplitters = Math.max(0, Math.floor(Number(saved.runSplitters) || 0));
     r.runShards = Math.max(0, Math.floor(Number(saved.runShards) || 0));
     r.runOverdriveKills = Math.max(0, Math.floor(Number(saved.runOverdriveKills) || 0));
+    r.runShatterBlastKills = Math.max(0, Math.floor(Number(saved.runShatterBlastKills) || 0));
+    r.runEchoKills = Math.max(0, Math.floor(Number(saved.runEchoKills) || 0));
+    r.runAnchorKills = Math.max(0, Math.floor(Number(saved.runAnchorKills) || 0));
+    r.runJawbonePillars = Math.max(0, Math.floor(Number(saved.runJawbonePillars) || 0));
+    r.runNoHitBosses = Math.max(0, Math.floor(Number(saved.runNoHitBosses) || 0));
+    r.runDefeatedSampo = Boolean(saved.runDefeatedSampo);
+    r.forgeTwinDeathTimes = {};
+    if (saved.forgeTwinDeathTimes && typeof saved.forgeTwinDeathTimes === "object") {
+      for (const [k, v] of Object.entries(saved.forgeTwinDeathTimes)) {
+        const num = Number(v);
+        if (Number.isFinite(num) && num >= 0) r.forgeTwinDeathTimes[k] = num;
+      }
+    }
     r.runUniqueFieldItems = new Set(
       Array.isArray(saved.runUniqueFieldItems) ? saved.runUniqueFieldItems : []
     );
     r.runMinimalistBosses = Math.max(0, Math.floor(Number(saved.runMinimalistBosses) || 0));
     r.runEndlessBosses = Math.max(0, Math.floor(Number(saved.runEndlessBosses) || 0));
-    r.activeBossTracks = new Map(
-      Array.isArray(saved.activeBossTracks) ? saved.activeBossTracks : []
-    );
-    r.touchedMetrics = new Set(
-      Array.isArray(saved.touchedMetrics) ? saved.touchedMetrics : []
-    );
-    r.runMetricValues = new Map(
-      Array.isArray(saved.runMetricValues) ? saved.runMetricValues : []
-    );
+    r.activeBossTracks = new Map();
+    if (Array.isArray(saved.activeBossTracks)) {
+      for (let i = 0; i < saved.activeBossTracks.length; i++) {
+        const entry = saved.activeBossTracks[i];
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const bossId = entry[0];
+        const track = entry[1];
+        if (bossId == null || !track || typeof track !== "object") continue;
+        r.activeBossTracks.set(bossId, {
+          spawnedAt: Math.max(0, Number(track.spawnedAt) || 0),
+          hitsDuringFight: Math.max(0, Math.floor(Number(track.hitsDuringFight) || 0)),
+          type: typeof track.type === "string" ? track.type : "",
+        });
+      }
+    }
+    r.touchedMetrics = new Set();
+    if (Array.isArray(saved.touchedMetrics)) {
+      for (let i = 0; i < saved.touchedMetrics.length; i++) {
+        const m = saved.touchedMetrics[i];
+        if (typeof m === "string" && m) r.touchedMetrics.add(m);
+      }
+    }
+    r.runMetricValues = new Map();
+    if (Array.isArray(saved.runMetricValues)) {
+      for (let i = 0; i < saved.runMetricValues.length; i++) {
+        const entry = saved.runMetricValues[i];
+        if (!Array.isArray(entry) || entry.length < 2) continue;
+        const val = Number(entry[1]);
+        if (typeof entry[0] === "string" && entry[0] && Number.isFinite(val) && val >= 0) {
+          r.runMetricValues.set(entry[0], val);
+        }
+      }
+    }
   }
 
-  onTick({ dt = 0, sim, tick } = {}) {
-    if (this.sandbox || !sim || !tick) return [];
+  onTick({ dt = 0, sim, tick, runRevivesUsed = 0 } = {}) {
+    if (this.sandbox || !sim || !tick) return EMPTY_ARRAY;
 
     let dirty = false;
     const r = this.run;
     const elapsed = sim.elapsedTime || 0;
+    if (!r.singerId && sim.singerId) {
+      r.singerId = sim.singerId;
+    }
 
     // 1. Pelaajan vahinkotapahtuma nollaa osumattomat putket ja merkitsee aktiivisen pomotaistelun
     if (tick.playerDamaged) {
@@ -300,22 +411,35 @@ export class CompendiumManager {
       }
     }
 
-    // 2. Pomo spawnaa -> aloitetaan ajastin ja osumalaskuri (Salamasota & Täydellinen Kaksintaistelu)
-    if (tick.bossSpawned && tick.bossSpawned.id) {
-      r.activeBossTracks.set(tick.bossSpawned.id, {
-        spawnedAt: elapsed,
-        hitsDuringFight: 0,
-        type: tick.bossSpawned.type || "",
-      });
-      if (tick.bossSpawned.type) {
-        this.recordDiscovery("seen_bosses", tick.bossSpawned.type);
+    // 2. Pomo(t) spawnaavat -> aloitetaan ajastin ja osumalaskuri (Salamasota & Täydellinen Kaksintaistelu)
+    if (tick.bossSpawned) {
+      if (Array.isArray(tick.bossSpawned)) {
+        for (let i = 0; i < tick.bossSpawned.length; i++) {
+          const sb = tick.bossSpawned[i];
+          if (!sb || !sb.id) continue;
+          r.activeBossTracks.set(sb.id, {
+            spawnedAt: elapsed,
+            hitsDuringFight: 0,
+            type: sb.type || "",
+          });
+          if (sb.type) this.recordDiscovery("seen_bosses", sb.type);
+        }
+      } else if (tick.bossSpawned.id) {
+        const sb = tick.bossSpawned;
+        r.activeBossTracks.set(sb.id, {
+          spawnedAt: elapsed,
+          hitsDuringFight: 0,
+          type: sb.type || "",
+        });
+        if (sb.type) this.recordDiscovery("seen_bosses", sb.type);
       }
     }
 
-    // 3. Vaiheen vaihtuminen (ilman osumaa / ilman parannusta)
+    // 3. Vaiheen vaihtuminen (ilman osumaa / ilman parannusta + Book II/III rajapyykit)
     const stageIdx = sim.waves.stageIndex || 0;
     if (!sim.waves.endlessMode && stageIdx > r.highestStageIndex) {
       r.highestStageIndex = stageIdx;
+      if (this.recordMax("best_stage_reached", stageIdx + 1)) dirty = true;
       if (!r.cleanStagesBroken && stageIdx <= 3) {
         r.cleanStages = Math.max(r.cleanStages, stageIdx);
         if (this.recordMax("best_clean_stages", r.cleanStages)) dirty = true;
@@ -324,6 +448,40 @@ export class CompendiumManager {
         r.noHealStages = Math.max(r.noHealStages, stageIdx);
         if (this.recordMax("best_no_heal_stages", r.noHealStages)) dirty = true;
       }
+    }
+
+    // 3b. Maastohaasteet (Verse Wall -särky, Resonance Circle -purkaus, suo/jää-sekunnit) & Surge-pyyhkäisy
+    if ((tick.wallsShattered || 0) > 0) {
+      if (this.recordInc("total_walls_shattered", tick.wallsShattered)) dirty = true;
+    }
+    if ((tick.resonancePulses || 0) > 0) {
+      if (this.recordInc("total_resonance_pulses", tick.resonancePulses)) dirty = true;
+    }
+    if ((tick.surgeClearedProj || 0) > 0) {
+      if (this.recordInc("total_surge_proj_cleared", tick.surgeClearedProj)) dirty = true;
+    }
+    if (tick.inHazardTerrain) {
+      r.hazardSec += dt;
+      const wholeHaz = Math.floor(r.hazardSec);
+      if (wholeHaz > r.lastSavedHazardSec) {
+        r.lastSavedHazardSec = wholeHaz;
+        if (this.recordMax("best_run_hazard_sec", wholeHaz)) dirty = true;
+      }
+    }
+    if ((tick.shatterBlastKills || 0) > 0) {
+      r.runShatterBlastKills += tick.shatterBlastKills;
+      if (this.recordMax("best_run_shatter_blast_kills", r.runShatterBlastKills)) dirty = true;
+    }
+    if ((tick.echoKills || 0) > 0) {
+      r.runEchoKills += tick.echoKills;
+      if (this.recordMax("best_run_echo_kills", r.runEchoKills)) dirty = true;
+    }
+    if ((tick.anchorKills || 0) > 0) {
+      r.runAnchorKills += tick.anchorKills;
+      if (this.recordMax("best_run_anchor_kills", r.runAnchorKills)) dirty = true;
+    }
+    if ((tick.sampoMilledCoins || 0) > 0) {
+      if (this.recordInc("total_sampo_milled_coins", tick.sampoMilledCoins)) dirty = true;
     }
 
     // 4. Muodostelmista selviytyminen (15 s kuluttua muodostelman alkamisesta)
@@ -368,12 +526,19 @@ export class CompendiumManager {
     }
 
     // 8. Kaatuneet viholliset & pomot
-    const killed = Array.isArray(tick.killedEnemies) ? tick.killedEnemies : [];
+    const killed = Array.isArray(tick.killedEnemies) ? tick.killedEnemies : EMPTY_ARRAY;
     if (killed.length > 0) {
       let tankDelta = 0;
       let shooterDelta = 0;
       let chargerDelta = 0;
-      const activeWeaponCount = sim.weapons.getActiveWeapons().length;
+      let cantorDelta = 0;
+      let leechDelta = 0;
+      let mirrorDelta = 0;
+      let hexCantorDelta = 0;
+      let book3FoeDelta = 0;
+      let jawboneDelta = 0;
+      let activeWeaponCount = -1;
+      const activeSingerId = r.singerId || sim.singerId || "vaino";
 
       for (const dead of killed) {
         if (!tick.playerDamaged) {
@@ -392,6 +557,19 @@ export class CompendiumManager {
         else if (dead.type === "charger") chargerDelta += 1;
         else if (dead.type === "splitter") r.runSplitters += 1;
         else if (dead.type === "shard") r.runShards += 1;
+        else if (dead.type === "cantor") cantorDelta += 1;
+        else if (dead.type === "mire_leech") leechDelta += 1;
+        else if (dead.type === "mirror_shell") mirrorDelta += 1;
+        else if (dead.type === "hex_cantor") hexCantorDelta += 1;
+        else if (
+          dead.type === "tether_pair" ||
+          dead.type === "burrower" ||
+          dead.type === "shatter_hulk"
+        ) {
+          book3FoeDelta += 1;
+        } else if (dead.type === "jawbone_pillar") {
+          jawboneDelta += 1;
+        }
 
         if (dead.isBoss) {
           if (dead.type === "boss_warden") {
@@ -402,8 +580,54 @@ export class CompendiumManager {
             if (r.isZeroMeta && this.recordMax("zero_meta_boss_vortex", 1)) dirty = true;
           } else if (dead.type === "boss_colossus") {
             if (this.recordMax("defeated_boss_colossus", 1)) dirty = true;
+            if (this.recordSetItem("singers_cleared_book1", activeSingerId, true)) dirty = true;
+            if (activeSingerId === "ilmari" && this.recordMax("book1_clear_ilmari", 1)) dirty = true;
+            else if (activeSingerId === "aino" && this.recordMax("book1_clear_aino", 1)) dirty = true;
+            else if (activeSingerId === "lemmi" && this.recordMax("book1_clear_lemmi", 1)) dirty = true;
+            const bm = r.bookMode || sim.bookMode || "full";
+            if ((runRevivesUsed || 0) === 0 && (bm === "full" || bm === "book_1")) {
+              if (this.recordMax("no_revive_victory", 1)) dirty = true;
+              if (r.isZeroMeta && this.recordMax("zero_meta_victory", 1)) dirty = true;
+              if (r.hitsTaken <= 3 && this.recordMax("flawless_victory", 1)) dirty = true;
+            }
+          } else if (dead.type === "boss_elk") {
+            if (this.recordMax("defeated_boss_elk", 1)) dirty = true;
+          } else if (dead.type === "boss_weaver") {
+            if (this.recordMax("defeated_boss_weaver", 1)) dirty = true;
+          } else if (dead.type === "boss_forge_a" || dead.type === "boss_forge_b") {
+            if (dead.type === "boss_forge_a") {
+              if (this.recordMax("defeated_boss_forge_a", 1)) dirty = true;
+            } else {
+              if (this.recordMax("defeated_boss_forge_b", 1)) dirty = true;
+            }
+            r.forgeTwinDeathTimes[dead.type] = elapsed;
+            if (
+              r.forgeTwinDeathTimes.boss_forge_a !== undefined &&
+              r.forgeTwinDeathTimes.boss_forge_b !== undefined
+            ) {
+              if (this.recordMax("defeated_boss_forge_twins", 1)) dirty = true;
+              if (r.isZeroMeta && this.recordMax("zero_meta_book2_clear", 1)) dirty = true;
+              const twinDelta = Math.abs(
+                r.forgeTwinDeathTimes.boss_forge_a - r.forgeTwinDeathTimes.boss_forge_b
+              );
+              if (twinDelta <= FORGE_TWINS_SYNC_SEC && this.recordMax("feat_forge_twins_sync", 1)) {
+                dirty = true;
+              }
+              r.forgeTwinDeathTimes = {};
+            }
+          } else if (dead.type === "boss_swan") {
+            if (this.recordMax("defeated_boss_swan", 1)) dirty = true;
+          } else if (dead.type === "boss_pike") {
+            if (this.recordMax("defeated_boss_pike", 1)) dirty = true;
+          } else if (dead.type === "boss_sampo") {
+            r.runDefeatedSampo = true;
+            if (this.recordMax("defeated_boss_sampo", 1)) dirty = true;
+            if (this.recordSetItem("singers_cleared_book3", activeSingerId, true)) dirty = true;
           }
 
+          if (activeWeaponCount < 0) {
+            activeWeaponCount = sim.weapons.getActiveWeapons().length;
+          }
           if (activeWeaponCount <= 2) {
             r.runMinimalistBosses += 1;
             if (this.recordMax("best_minimalist_bosses", r.runMinimalistBosses)) dirty = true;
@@ -422,6 +646,11 @@ export class CompendiumManager {
             }
             if (track.hitsDuringFight === 0) {
               if (this.recordMax("no_hit_boss_kill", 1)) dirty = true;
+              r.runNoHitBosses += 1;
+              if (this.recordMax("best_run_no_hit_bosses", r.runNoHitBosses)) dirty = true;
+              if (dead.type === "boss_sampo" && this.recordMax("no_hit_boss_sampo", 1)) {
+                dirty = true;
+              }
             }
             r.activeBossTracks.delete(dead.id);
           }
@@ -431,6 +660,15 @@ export class CompendiumManager {
       if (tankDelta > 0 && this.recordInc("kills_tank", tankDelta)) dirty = true;
       if (shooterDelta > 0 && this.recordInc("kills_shooter", shooterDelta)) dirty = true;
       if (chargerDelta > 0 && this.recordInc("kills_charger", chargerDelta)) dirty = true;
+      if (cantorDelta > 0 && this.recordInc("kills_cantor", cantorDelta)) dirty = true;
+      if (leechDelta > 0 && this.recordInc("kills_mire_leech", leechDelta)) dirty = true;
+      if (mirrorDelta > 0 && this.recordInc("kills_mirror_shell", mirrorDelta)) dirty = true;
+      if (hexCantorDelta > 0 && this.recordInc("kills_hex_cantor", hexCantorDelta)) dirty = true;
+      if (book3FoeDelta > 0 && this.recordInc("kills_book3_foes", book3FoeDelta)) dirty = true;
+      if (jawboneDelta > 0) {
+        r.runJawbonePillars += jawboneDelta;
+        if (this.recordMax("best_run_jawbone_pillars", r.runJawbonePillars)) dirty = true;
+      }
 
       if (this.recordMax("best_no_hit_streak", r.noHitKillStreak)) dirty = true;
       if (this.recordMax("best_run_kills", sim.weapons.kills)) dirty = true;
@@ -445,40 +683,56 @@ export class CompendiumManager {
     }
 
     // 9. Kenttäesineet, EMP, Magneettipulssi & Ylikellotuksen ketjutus
-    const empEvents = Array.isArray(tick.empEvents) ? tick.empEvents : [];
-    for (const emp of empEvents) {
-      if (this.recordMax("best_emp_kills", emp.killedCount || 0)) dirty = true;
-      if (this.recordMax("best_emp_proj", emp.clearedProj || 0)) dirty = true;
+    if (Array.isArray(tick.empEvents) && tick.empEvents.length > 0) {
+      for (let i = 0; i < tick.empEvents.length; i++) {
+        const emp = tick.empEvents[i];
+        if (this.recordMax("best_emp_kills", emp.killedCount || 0)) dirty = true;
+        if (this.recordMax("best_emp_proj", emp.clearedProj || 0)) dirty = true;
+      }
     }
 
-    const magnetPulls = Array.isArray(tick.magnetPulls) ? tick.magnetPulls : [];
-    for (const pull of magnetPulls) {
-      if (this.recordMax("best_magnet_pull", pull.pulledCount || 0)) dirty = true;
+    if (Array.isArray(tick.magnetPulls) && tick.magnetPulls.length > 0) {
+      for (let i = 0; i < tick.magnetPulls.length; i++) {
+        const pull = tick.magnetPulls[i];
+        if (this.recordMax("best_magnet_pull", pull.pulledCount || 0)) dirty = true;
+      }
     }
 
     if (tick.overdriveStacked) {
       if (this.recordMax("overdrive_stacked", 1)) dirty = true;
     }
 
-    const fieldItems = Array.isArray(tick.fieldItemsActivated) ? tick.fieldItemsActivated : [];
+    const fieldItems = Array.isArray(tick.fieldItemsActivated)
+      ? tick.fieldItemsActivated
+      : EMPTY_ARRAY;
     if (fieldItems.length > 0) {
       let specialCount = 0;
+      let shrineCount = 0;
       for (const itemId of fieldItems) {
         r.runUniqueFieldItems.add(itemId);
         if (FIELD_ITEMS[itemId]) {
           this.recordDiscovery("seen_relics", itemId);
+          if (this.recordSetItem("unique_relics_used", itemId, true)) dirty = true;
         }
         if (itemId === "heal") {
           r.noHealBroken = true;
         } else if (
           itemId === "magnet_pulse" ||
           itemId === "emp_bomb" ||
-          itemId === "overdrive"
+          itemId === "overdrive" ||
+          itemId === "verse_shrine" ||
+          itemId === "echo_mirror" ||
+          itemId === "sinking_anchor" ||
+          itemId === "sampo_shard"
         ) {
           specialCount += 1;
+          if (itemId === "verse_shrine") shrineCount += 1;
         }
       }
       if (specialCount > 0 && this.recordInc("total_special_field_items", specialCount)) {
+        dirty = true;
+      }
+      if (shrineCount > 0 && this.recordInc("total_verse_shrines", shrineCount)) {
         dirty = true;
       }
       if (this.recordMax("best_unique_field_run", r.runUniqueFieldItems.size)) {
@@ -486,7 +740,23 @@ export class CompendiumManager {
       }
     }
 
-    return dirty ? this.evaluateAll({ deferSave: true }) : [];
+    if (Array.isArray(tick.shrinePassiveIds) && tick.shrinePassiveIds.length > 0) {
+      for (let i = 0; i < tick.shrinePassiveIds.length; i++) {
+        const pId = tick.shrinePassiveIds[i];
+        if (PASSIVES[pId]) this.recordDiscovery("seen_passives", pId);
+      }
+      let maxedPassives = 0;
+      for (const [pId, cfg] of Object.entries(PASSIVES)) {
+        if ((sim.upgrades.passiveLevels?.[pId] || 0) >= (cfg.maxLevel || 5)) {
+          maxedPassives += 1;
+        }
+      }
+      if (maxedPassives > 0 && this.recordMax("best_maxed_passives_run", maxedPassives)) {
+        dirty = true;
+      }
+    }
+
+    return dirty ? this.evaluateAll({ deferSave: true }) : EMPTY_ARRAY;
   }
 
   onUpgradeApplied({ choiceId = "", upgrades, weapons } = {}) {
@@ -509,6 +779,24 @@ export class CompendiumManager {
       if (evo) {
         this.recordDiscovery("seen_weapons", evo.baseWeaponId);
         this.recordDiscovery("seen_passives", evo.passiveId);
+      }
+    } else if (kind === "reforge" && key && REFORGES[key]) {
+      if (this.recordSetItem("unique_reforges", key, true)) dirty = true;
+    }
+
+    if (upgrades.reforges && typeof upgrades.reforges === "object") {
+      let runReforges = 0;
+      for (const [rk, rv] of Object.entries(upgrades.reforges)) {
+        if (!rv) continue;
+        runReforges += 1;
+        const refId =
+          typeof rv === "string" && REFORGES[rv] ? rv : REFORGES[rk] ? rk : null;
+        if (refId && this.recordSetItem("unique_reforges", refId, true)) {
+          dirty = true;
+        }
+      }
+      if (runReforges > 0 && this.recordMax("best_run_reforges", runReforges)) {
+        dirty = true;
       }
     }
 
@@ -553,15 +841,38 @@ export class CompendiumManager {
 
     let dirty = false;
     const noRevive = runRevivesUsed === 0;
+    const sid = this.run.singerId || sim.singerId || "vaino";
+    const bm = this.run.bookMode || sim.bookMode || "full";
+    const isBook1Eligible = bm === "full" || bm === "book_1";
+    const isFullArc = bm === "full";
 
-    if (noRevive && this.recordMax("no_revive_victory", 1)) {
-      dirty = true;
+    if (isBook1Eligible) {
+      if (noRevive && this.recordMax("no_revive_victory", 1)) {
+        dirty = true;
+      }
+      if (noRevive && this.run.isZeroMeta && this.recordMax("zero_meta_victory", 1)) {
+        dirty = true;
+      }
+      if (noRevive && this.run.hitsTaken <= 3 && this.recordMax("flawless_victory", 1)) {
+        dirty = true;
+      }
     }
-    if (noRevive && this.run.isZeroMeta && this.recordMax("zero_meta_victory", 1)) {
-      dirty = true;
-    }
-    if (noRevive && this.run.hitsTaken <= 3 && this.recordMax("flawless_victory", 1)) {
-      dirty = true;
+
+    const isBook3Victory =
+      IS_FULL_EDITION &&
+      (this.run.runDefeatedSampo ||
+        (bm !== "book_1" && bm !== "book_2" && (sim.waves?.stageIndex || 0) >= 32));
+
+    if (isBook3Victory) {
+      if (this.recordSetItem("singers_cleared_book3", sid, true)) {
+        dirty = true;
+      }
+      if (isFullArc && noRevive && this.run.isZeroMeta && this.recordMax("book3_zero_meta_victory", 1)) {
+        dirty = true;
+      }
+      if (isFullArc && noRevive && this.run.hitsTaken <= 5 && this.recordMax("book3_flawless_victory", 1)) {
+        dirty = true;
+      }
     }
 
     return dirty ? this.evaluateAll() : [];
@@ -581,7 +892,11 @@ export class CompendiumManager {
     }
 
     let maxedCount = 0;
-    for (const cfg of Object.values(META_CONFIG.upgrades || {})) {
+    const availableUpgrades =
+      typeof meta.getAvailableUpgrades === "function"
+        ? meta.getAvailableUpgrades()
+        : Object.values(META_CONFIG.upgrades || {});
+    for (const cfg of availableUpgrades) {
       if (meta.getUpgradeLevel(cfg.id) >= cfg.maxLevel) {
         maxedCount += 1;
       }
@@ -635,6 +950,58 @@ export class CompendiumManager {
     }
     this.storage.setEquippedCosmetic(item.id);
     return { ok: true, cosmetic: item };
+  }
+
+  // --- LAULAJIEN AVAUSEHDOT (v1.9c-1) ---
+
+  isSingerUnlocked(singerId) {
+    const singer = singerId && SINGERS[singerId] ? SINGERS[singerId] : null;
+    if (!singer || !isEditionAllowed(singer)) return false;
+    if (!singer.unlockAchievement) return true;
+    return this.isClaimed(singer.unlockAchievement);
+  }
+
+  isSingerReadyToClaim(singerId) {
+    const singer = singerId && SINGERS[singerId] ? SINGERS[singerId] : null;
+    if (!singer || !isEditionAllowed(singer) || !singer.unlockAchievement) return false;
+    return this.isUnclaimed(singer.unlockAchievement);
+  }
+
+  getSingerUnlockInfo(singerId) {
+    const singer = singerId && SINGERS[singerId] ? SINGERS[singerId] : null;
+    if (!singer || !isEditionAllowed(singer)) {
+      return {
+        unlocked: false,
+        readyToClaim: false,
+        achievementId: null,
+        achievementName: "",
+        achievementDesc: "",
+      };
+    }
+    const achId = singer.unlockAchievement || null;
+    if (!achId) {
+      return {
+        unlocked: true,
+        readyToClaim: false,
+        achievementId: null,
+        achievementName: "",
+        achievementDesc: "",
+      };
+    }
+    const ach = this.byId.get(achId);
+    return {
+      unlocked: this.isClaimed(achId),
+      readyToClaim: this.isUnclaimed(achId),
+      achievementId: achId,
+      achievementName: ach?.name || achId,
+      achievementDesc: ach?.desc || "",
+    };
+  }
+
+  getUnlockedSingers() {
+    return Object.values(SINGERS).filter(
+      (s) => isEditionAllowed(s) && this.isSingerUnlocked(s.id)
+    );
   }
 
   // --- KOKOELMAN TILASTOT & KOUKKUMEKANIIKAT ---
@@ -783,6 +1150,13 @@ export class CompendiumManager {
     if (bossId === "boss_warden") return this.getCounter("defeated_boss_warden") >= 1;
     if (bossId === "boss_vortex") return this.getCounter("defeated_boss_vortex") >= 1;
     if (bossId === "boss_colossus") return this.getCounter("defeated_boss_colossus") >= 1;
+    if (bossId === "boss_elk") return this.getCounter("defeated_boss_elk") >= 1;
+    if (bossId === "boss_weaver") return this.getCounter("defeated_boss_weaver") >= 1;
+    if (bossId === "boss_forge_a") return this.getCounter("defeated_boss_forge_a") >= 1;
+    if (bossId === "boss_forge_b") return this.getCounter("defeated_boss_forge_b") >= 1;
+    if (bossId === "boss_swan") return this.getCounter("defeated_boss_swan") >= 1;
+    if (bossId === "boss_pike") return this.getCounter("defeated_boss_pike") >= 1;
+    if (bossId === "boss_sampo") return this.getCounter("defeated_boss_sampo") >= 1;
     return false;
   }
 
@@ -793,13 +1167,21 @@ export class CompendiumManager {
     if (categoryId === "foes") {
       for (const id of SONGBOOK_CONFIG.foeOrder || []) {
         const cfg = ENEMY_TYPES[id];
-        if (!cfg) continue;
+        if (!cfg || !isEditionAllowed(cfg)) continue;
         const metaInfo = roleMap[id] || {};
         const discovered = this.isDiscovered("seen_foes", id);
         const isMultiLine = Array.isArray(cfg.glyphs) && cfg.glyphs.length > 0;
+        const bookLabel = metaInfo.badge?.startsWith("BOOK III")
+          ? "BOOK III"
+          : cfg.edition === "full"
+            ? "BOOK II"
+            : "BOOK I";
+        const bookName =
+          bookLabel === "BOOK III" ? "Book III" : bookLabel === "BOOK II" ? "Book II" : "Book I";
         entries.push({
           id,
           category: "foes",
+          bookLabel,
           name: cfg.name,
           glyph: isMultiLine ? cfg.glyphs.join("\n") : cfg.ch || "?",
           isMultiLine,
@@ -810,7 +1192,7 @@ export class CompendiumManager {
           verse: "",
           discovered,
           defeated: discovered,
-          hint: "Encounter and fell this foe in Book I to inscribe its verse.",
+          hint: `Encounter and fell this foe in ${bookName} to inscribe its verse.`,
         });
       }
       return entries;
@@ -819,14 +1201,22 @@ export class CompendiumManager {
     if (categoryId === "bosses") {
       for (const id of SONGBOOK_CONFIG.bossOrder || []) {
         const cfg = ENEMY_TYPES[id];
-        if (!cfg) continue;
+        if (!cfg || !isEditionAllowed(cfg)) continue;
         const metaInfo = roleMap[id] || {};
         const defeated = this.isBossDefeated(id);
         const discovered = defeated || this.isDiscovered("seen_bosses", id);
         const isMultiLine = Array.isArray(cfg.glyphs) && cfg.glyphs.length > 0;
+        const bookLabel = metaInfo.badge?.startsWith("BOOK III")
+          ? "BOOK III"
+          : cfg.edition === "full"
+            ? "BOOK II"
+            : "BOOK I";
+        const bookName =
+          bookLabel === "BOOK III" ? "Book III" : bookLabel === "BOOK II" ? "Book II" : "Book I";
         entries.push({
           id,
           category: "bosses",
+          bookLabel,
           name: cfg.name,
           glyph: isMultiLine ? cfg.glyphs.join("\n") : "Ω",
           isMultiLine,
@@ -838,7 +1228,7 @@ export class CompendiumManager {
           verseHint: discovered && !defeated ? "Fell this guardian to inscribe its final verse." : "",
           discovered,
           defeated,
-          hint: "Reach this Book I guardian to inscribe its record.",
+          hint: `Reach this ${bookName} guardian to inscribe its record.`,
         });
       }
       return entries;
@@ -849,13 +1239,16 @@ export class CompendiumManager {
       for (const evo of Object.values(EVOLUTIONS)) {
         evoByBase.set(evo.baseWeaponId, evo);
       }
+
       for (const w of Object.values(WEAPONS)) {
+        if (!isEditionAllowed(w)) continue;
         const discovered = this.isDiscovered("seen_weapons", w.id);
         const evo = evoByBase.get(w.id);
         const pairPassive = evo ? PASSIVES[evo.passiveId] : null;
         entries.push({
           id: w.id,
           category: "weapons",
+          bookLabel: w.edition === "full" ? "FULL" : "BOOK I",
           name: w.name,
           glyph: w.icon || "*",
           isMultiLine: false,
@@ -873,7 +1266,9 @@ export class CompendiumManager {
     }
 
     if (categoryId === "evolutions") {
+
       for (const evo of Object.values(EVOLUTIONS)) {
+        if (!isEditionAllowed(evo)) continue;
         const discovered = this.isDiscovered("unique_evolutions", evo.id);
         const baseWpn = WEAPONS[evo.baseWeaponId];
         const passive = PASSIVES[evo.passiveId];
@@ -882,6 +1277,7 @@ export class CompendiumManager {
         entries.push({
           id: evo.id,
           category: "evolutions",
+          bookLabel: evo.edition === "full" ? "FULL" : "BOOK I",
           name: evo.name,
           glyph: evo.icon || "‡",
           isMultiLine: false,
@@ -899,11 +1295,14 @@ export class CompendiumManager {
     }
 
     if (categoryId === "passives") {
+
       for (const p of Object.values(PASSIVES)) {
+        if (!isEditionAllowed(p)) continue;
         const discovered = this.isDiscovered("seen_passives", p.id);
         entries.push({
           id: p.id,
           category: "passives",
+          bookLabel: p.edition === "full" ? "FULL" : "BOOK I",
           name: p.name,
           glyph: p.icon || "+",
           isMultiLine: false,
@@ -922,10 +1321,17 @@ export class CompendiumManager {
 
     if (categoryId === "relics") {
       for (const item of Object.values(FIELD_ITEMS)) {
+        if (!isEditionAllowed(item)) continue;
         const discovered = this.isDiscovered("seen_relics", item.id);
         entries.push({
           id: item.id,
           category: "relics",
+          bookLabel:
+            item.edition === "full"
+              ? item.id === "sinking_anchor" || item.id === "sampo_shard"
+                ? "BOOK II"
+                : "FULL"
+              : "BOOK I",
           name: item.name,
           glyph: item.icon || "◉",
           isMultiLine: false,
@@ -980,22 +1386,27 @@ export class CompendiumManager {
 
   unlockAllSongbook() {
     for (const id of SONGBOOK_CONFIG.foeOrder || []) {
-      this.storage.addCompendiumSetItem("seen_foes", id, true);
+      if (isEditionAllowed(ENEMY_TYPES[id])) {
+        this.storage.addCompendiumSetItem("seen_foes", id, true);
+      }
     }
     for (const id of SONGBOOK_CONFIG.bossOrder || []) {
-      this.storage.addCompendiumSetItem("seen_bosses", id, true);
+      if (isEditionAllowed(ENEMY_TYPES[id])) {
+        this.storage.addCompendiumSetItem("seen_bosses", id, true);
+      }
     }
-    for (const id of Object.keys(WEAPONS)) {
-      this.storage.addCompendiumSetItem("seen_weapons", id, true);
+
+    for (const [id, w] of Object.entries(WEAPONS)) {
+      if (isEditionAllowed(w)) this.storage.addCompendiumSetItem("seen_weapons", id, true);
     }
-    for (const id of Object.keys(EVOLUTIONS)) {
-      this.storage.addCompendiumSetItem("unique_evolutions", id, true);
+    for (const [id, evo] of Object.entries(EVOLUTIONS)) {
+      if (isEditionAllowed(evo)) this.storage.addCompendiumSetItem("unique_evolutions", id, true);
     }
-    for (const id of Object.keys(PASSIVES)) {
-      this.storage.addCompendiumSetItem("seen_passives", id, true);
+    for (const [id, p] of Object.entries(PASSIVES)) {
+      if (isEditionAllowed(p)) this.storage.addCompendiumSetItem("seen_passives", id, true);
     }
-    for (const id of Object.keys(FIELD_ITEMS)) {
-      this.storage.addCompendiumSetItem("seen_relics", id, true);
+    for (const [id, item] of Object.entries(FIELD_ITEMS)) {
+      if (isEditionAllowed(item)) this.storage.addCompendiumSetItem("seen_relics", id, true);
     }
     this.storage.flush();
     return this.getSongbookSummary();
